@@ -877,45 +877,66 @@ function construirResumen() {
   const m = calcular_(d);
   const h = hojaPropia_(CFG.hojaResumen);
   const filas = [];
+  const cols = 8;
 
-  filas.push(['Resumen de inspecciones', '', '', '', '']);
-  filas.push(['Actualizado', fFecha_(hoy_()), '', '', '']);
-  filas.push(['', '', '', '', '']);
-  filas.push(['Parque', 'Turbinas', 'En plataforma', 'Pendientes', 'Standby']);
+  filas.push(['Resumen de inspecciones', '', '', '', '', '', '', '']);
+  filas.push(['Actualizado', fFecha_(hoy_()), '', '', '', '', '', '']);
+  filas.push(['', '', '', '', '', '', '', '']);
+  filas.push(['Parque', 'Turbinas', 'En plataforma', 'Atrap. t2', 'Med. t2 (d)', 'Score t2', 'Pendientes', 'Standby']);
 
-  m.resumen.forEach(function (r) {
-    filas.push([r.parque, r.total, r.zoom, r.pend, fHoras_(r.standbyMin)]);
+  // Ordenar por score t2 desc (prioridad de subida visible en la hoja).
+  const orden = (m.resumen || []).slice().sort(function (a, b) {
+    return (b.scoreT2 || 0) - (a.scoreT2 || 0) || (b.atrapadaT2 || 0) - (a.atrapadaT2 || 0);
   });
-  filas.push(['TOTAL', m.totWtg, m.totZoom, m.totPend, fHoras_(m.totStandby)]);
+  orden.forEach(function (r) {
+    filas.push([
+      r.parque, r.total, r.zoom,
+      r.atrapadaT2 || 0,
+      r.medDiasT2 != null ? r.medDiasT2 : '',
+      r.scoreT2 || 0,
+      r.pend, fHoras_(r.standbyMin)
+    ]);
+  });
+  filas.push([
+    'TOTAL', m.totWtg, m.totZoom, m.totAtrapadaT2 || 0, '', '',
+    m.totPend, fHoras_(m.totStandby)
+  ]);
 
-  filas.push(['', '', '', '', '']);
-  filas.push(['Antigüedad de lo pendiente', '', '', '', '']);
-  filas.push(['Tramo', 'Turbinas', 'Parques', '', '']);
+  filas.push(['', '', '', '', '', '', '', '']);
+  filas.push(['Antigüedad de lo pendiente', '', '', '', '', '', '', '']);
+  filas.push(['Tramo', 'Turbinas', 'Parques', '', '', '', '', '']);
   m.buckets.forEach(function (b) {
     const ps = {};
     b.wtg.forEach(function (x) { ps[x.parque] = true; });
-    filas.push([b.etq, b.wtg.length, Object.keys(ps).join(', '), '', '']);
+    filas.push([b.etq, b.wtg.length, Object.keys(ps).join(', '), '', '', '', '', '']);
   });
 
   const venc = m.buckets[3].wtg.concat(m.buckets[2].wtg)
     .sort(function (a, b) { return b.dias - a.dias; });
 
   if (venc.length) {
-    filas.push(['', '', '', '', '']);
-    filas.push(['Turbinas más atrasadas', '', '', '', '']);
-    filas.push(['Parque', 'Turbina', 'Inspeccionada', 'Días', 'Vence']);
+    filas.push(['', '', '', '', '', '', '', '']);
+    filas.push(['Turbinas más atrasadas', '', '', '', '', '', '', '']);
+    filas.push(['Parque', 'Turbina', 'Inspeccionada', 'Días', 'Vence', '', '', '']);
     venc.slice(0, 40).forEach(function (x) {
-      filas.push([x.parque, x.wtg, fFecha_(x.fecha), x.dias, fFecha_(x.limite)]);
+      filas.push([x.parque, x.wtg, fFecha_(x.fecha), x.dias, fFecha_(x.limite), '', '', '']);
     });
   }
 
-  h.getRange(1, 1, filas.length, 5).setValues(filas);
+  // Asegurar filas de 8 columnas.
+  filas.forEach(function (row) {
+    while (row.length < cols) row.push('');
+  });
+
+  h.clear();
+  h.getRange(1, 1, filas.length, cols).setValues(filas);
   h.getRange(1, 1).setFontSize(14).setFontWeight('bold');
-  h.getRange(4, 1, 1, 5).setFontWeight('bold').setBackground('#1f2933').setFontColor('#ffffff');
-  h.autoResizeColumns(1, 5);
+  h.getRange(4, 1, 1, cols).setFontWeight('bold').setBackground('#1f2933').setFontColor('#ffffff');
+  h.autoResizeColumns(1, cols);
 
   SpreadsheetApp.getActiveSpreadsheet().toast(
-    m.totPend + ' pendientes · ' + m.buckets[3].wtg.length + ' vencidas', 'Resumen listo', 8);
+    m.totPend + ' pendientes · ' + (m.totAtrapadaT2 || 0) + ' atrapadas t2 · ' +
+    m.buckets[3].wtg.length + ' vencidas', 'Resumen listo', 8);
 
   return m;
 }

@@ -3423,8 +3423,60 @@ function instantanea() {
       ? Math.round(met.pendientes.reduce((a, p) => a + p.dias, 0) / met.pendientes.length) : 0,
     parques: met.resumen.map(r => ({
       p: r.parque, t: r.tipo || "", n: r.total, z: r.zoom, d: r.pend,
-      a: r.atrapadaT2 || 0
+      a: r.atrapadaT2 || 0,
+      sc: r.scoreT2 || 0
     }))
+  };
+}
+
+/**
+ * Diff puro entre dos instantáneas v1 (sin DOM).
+ * Incluye delta de atrapadas t2 y ranking de parques donde el hueco creció.
+ */
+function diffInstantaneas(prev, act) {
+  if (!prev || !act || prev.v !== 1) {
+    return { ok: false, mensaje: "Instantánea no válida (se espera v1 del tablero)." };
+  }
+  const d = (a, b) => (b == null ? 0 : b) - (a == null ? 0 : a);
+  const tP = prev.tot || {}, tA = act.tot || {};
+  const dPend = d(tP.pend, tA.pend);
+  const dVenc = d(tP.venc, tA.venc);
+  const dT2 = d(tP.atrapadaT2, tA.atrapadaT2);
+  const dEdad = d(prev.edad, act.edad);
+  const dZoom = d(tP.zoom, tA.zoom);
+  let titulo;
+  if (dT2 < 0 && dPend <= 0) titulo = "El hueco t2 bajó (se desatrascó subida).";
+  else if (dT2 > 0) titulo = "El hueco t2 creció: hay más atrapadas entre captura y plataforma.";
+  else if (dPend < 0 && dVenc <= 0) titulo = "El atraso bajó.";
+  else if (dPend > 0 || dVenc > 0) titulo = "El atraso subió.";
+  else titulo = "Sin cambios de fondo.";
+
+  const antes = new Map((prev.parques || []).map(x => [x.p + "|" + (x.t || ""), x]));
+  const ahora = new Map((act.parques || []).map(x => [x.p + "|" + (x.t || ""), x]));
+  const claves = [...new Set([...antes.keys(), ...ahora.keys()])];
+  const porParque = claves.map(k => {
+    const a = antes.get(k), b = ahora.get(k);
+    const nom = (b || a).p;
+    const tipo = (b || a).t || "";
+    if (!a) return { parque: nom, tipo, pendAntes: null, pendAhora: b.d, dPend: b.d, t2Antes: null, t2Ahora: b.a || 0, dT2: b.a || 0, nuevo: true };
+    if (!b) return { parque: nom, tipo, pendAntes: a.d, pendAhora: null, dPend: -(a.d || 0), t2Antes: a.a || 0, t2Ahora: null, dT2: -(a.a || 0), desaparece: true };
+    return {
+      parque: nom, tipo,
+      pendAntes: a.d, pendAhora: b.d, dPend: d(a.d, b.d),
+      t2Antes: a.a || 0, t2Ahora: b.a || 0, dT2: d(a.a || 0, b.a || 0)
+    };
+  }).sort((x, y) => (y.dT2 || 0) - (x.dT2 || 0) || (y.dPend || 0) - (x.dPend || 0));
+
+  const empeoraronT2 = porParque.filter(p => (p.dT2 || 0) > 0);
+  const mejoraronT2 = porParque.filter(p => (p.dT2 || 0) < 0);
+
+  return {
+    ok: true,
+    titulo,
+    dPend, dVenc, dT2, dEdad, dZoom,
+    porParque, empeoraronT2, mejoraronT2,
+    fechaPrev: prev.fecha, fechaAct: act.fecha,
+    slaCambio: prev.sla !== act.sla
   };
 }
 
@@ -3437,22 +3489,13 @@ function pintarComparacion() {
     return `<span class="chip ${bueno ? "o" : "a"}">${v > 0 ? "+" : ""}${v}</span>`;
   };
 
-  const dPend = d(prev.tot.pend, act.tot.pend);
-  const dVenc = d(prev.tot.venc, act.tot.venc);
-  const dEdad = d(prev.edad, act.edad);
+  const dif = diffInstantaneas(prev, act);
+  const dPend = dif.dPend, dVenc = dif.dVenc, dEdad = dif.dEdad, dT2 = dif.dT2;
 
-  const antes = new Map(prev.parques.map(x => [x.p + "|" + (x.t || ""), x]));
-  const ahora = new Map(act.parques.map(x => [x.p + "|" + (x.t || ""), x]));
-  const claves = [...new Set([...antes.keys(), ...ahora.keys()])];
-
-  let titulo;
-  if (dPend < 0 && dVenc <= 0) titulo = "El atraso bajó.";
-  else if (dPend > 0 || dVenc > 0) titulo = "El atraso subió.";
-  else titulo = "Sin cambios de fondo.";
-
-  return `<div class="callout ${dPend > 0 || dVenc > 0 ? "c" : ""}">
-      <strong>${titulo}</strong> Comparado con la instantánea del ${esc(prev.fecha)}:
-      pendientes ${dPend > 0 ? "+" : ""}${dPend}, vencidas ${dVenc > 0 ? "+" : ""}${dVenc},
+  return `<div class="callout ${dT2 > 0 || dPend > 0 || dVenc > 0 ? "c" : ""}">
+      <strong>${esc(dif.titulo)}</strong> Comparado con la instantánea del ${esc(prev.fecha)}:
+      pendientes ${dPend > 0 ? "+" : ""}${dPend}, atrapadas t2 ${dT2 > 0 ? "+" : ""}${dT2},
+      vencidas ${dVenc > 0 ? "+" : ""}${dVenc},
       y la antigüedad media de la cola ${dEdad === 0 ? "no se movió" :
         (dEdad > 0 ? `envejeció ${dEdad} día(s)` : `bajó ${-dEdad} día(s)`)}.
       ${prev.sla !== act.sla ? ` <em>Ojo: el límite cambió de ${prev.sla} a ${act.sla} días.</em>` : ""}
@@ -3462,20 +3505,27 @@ function pintarComparacion() {
       [["Turbinas", prev.tot.wtg, act.tot.wtg, sig(d(prev.tot.wtg, act.tot.wtg))],
        ["En plataforma", prev.tot.zoom, act.tot.zoom, sig(d(prev.tot.zoom, act.tot.zoom))],
        ["Pendientes", prev.tot.pend, act.tot.pend, sig(dPend, true)],
-       ["Atrapadas t2", prev.tot.atrapadaT2 || 0, act.tot.atrapadaT2 || 0,
-         sig(d(prev.tot.atrapadaT2 || 0, act.tot.atrapadaT2 || 0), true)],
+       ["Atrapadas t2", prev.tot.atrapadaT2 || 0, act.tot.atrapadaT2 || 0, sig(dT2, true)],
        ["Vencidas", prev.tot.venc, act.tot.venc, sig(dVenc, true)],
        ["Por vencer", prev.tot.porVencer, act.tot.porVencer, sig(d(prev.tot.porVencer, act.tot.porVencer), true)],
        ["Reinspecciones", prev.tot.reinsp, act.tot.reinsp, sig(d(prev.tot.reinsp, act.tot.reinsp), true)],
        ["Antigüedad media de la cola", prev.edad + " d", act.edad + " d", sig(dEdad, true)]]) +
-    `<h3 class="blk">Por parque</h3>` +
-    tabla([{ t: "Parque" }, { t: "Pendientes antes", num: true }, { t: "Pendientes ahora", num: true }, { t: "Cambio", num: true }],
-      claves.map(k => {
-        const a = antes.get(k), b = ahora.get(k);
-        const nom = (b || a).p + ((b || a).t ? ` <span class="chip i">${esc((b || a).t)}</span>` : "");
-        if (!a) return [esc((b || a).p) + ` <span class="chip i">nuevo</span>`, "—", b.d, sig(b.d, true)];
-        if (!b) return [esc(a.p) + ` <span class="chip i">ya no aparece</span>`, a.d, "—", ""];
-        return [nom, a.d, b.d, sig(d(a.d, b.d), true)];
+    `<h3 class="blk">Por parque (pendientes y t2)</h3>` +
+    tabla([{ t: "Parque" }, { t: "Pend. antes", num: true }, { t: "Pend. ahora", num: true },
+           { t: "Δ pend", num: true }, { t: "t2 antes", num: true }, { t: "t2 ahora", num: true }, { t: "Δ t2", num: true }],
+      dif.porParque.map(p => {
+        const nom = esc(p.parque) + (p.tipo ? ` <span class="chip i">${esc(p.tipo)}</span>` : "") +
+          (p.nuevo ? ` <span class="chip i">nuevo</span>` : "") +
+          (p.desaparece ? ` <span class="chip i">ya no aparece</span>` : "");
+        return [
+          nom,
+          p.pendAntes == null ? "—" : p.pendAntes,
+          p.pendAhora == null ? "—" : p.pendAhora,
+          p.dPend == null ? "" : sig(p.dPend, true),
+          p.t2Antes == null ? "—" : p.t2Antes,
+          p.t2Ahora == null ? "—" : p.t2Ahora,
+          p.dT2 == null ? "" : sig(p.dT2, true)
+        ];
       }));
 }
 

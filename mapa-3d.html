@@ -511,10 +511,14 @@ function turbinasDe(d) {
 function muestra(motivo) {
   return {
     muestra: true, motivo: motivo || null, v: VERSION_TRASPASO, sla: 14,
-    parques: DEMOS.map(d => ({
-      nombre: d.nombre, region: d.region, desc: d.desc, potencia: d.potencia,
-      turbinas: turbinasDe(d)
-    }))
+    parques: DEMOS.map(d => {
+      const v = vientoMedioRegion(d.region);
+      return {
+        nombre: d.nombre, region: d.region, desc: d.desc, potencia: d.potencia,
+        vientoMs: v.ms, vientoEtq: v.etq, vientoClase: v.clase,
+        turbinas: turbinasDe(d)
+      };
+    })
   };
 }
 
@@ -551,11 +555,15 @@ function resumenParque(p) {
   // Etiqueta del pin: atrasadas si hay; si no, total (parque al día).
   const etiquetaPin = atrasadas > 0 ? String(atrasadas) : String(total || 0);
   const pctAtraso = total ? Math.round(atrasadas / total * 100) : 0;
+  const v = (p && p.vientoMs != null)
+    ? { ms: p.vientoMs, etq: p.vientoEtq || (p.vientoMs + " m/s"), clase: p.vientoClase || "" }
+    : vientoMedioRegion(p && p.region);
   return {
     nombre: p && p.nombre || "Parque",
     region: p && p.region || "",
     desc: p && p.desc || "",
     potencia: p && p.potencia || "",
+    vientoMs: v.ms, vientoEtq: v.etq, vientoClase: v.clase,
     estado, ok, pend, venc, total, maxDias, atrasadas, pctAtraso, etiquetaPin,
     lat: c.lat, lon: c.lon
   };
@@ -564,6 +572,39 @@ function resumenParque(p) {
 const COLOR_HEX = { ok: "#32D296", pend: "#F2B134", venc: "#FF5C50" };
 function colorEstado(estado) {
   return COLOR_HEX[estado] || COLOR_HEX.pend;
+}
+
+/**
+ * Proxy de recurso eólico medio (~100 m) por región de Chile.
+ * No es un GeoTIFF de Global Wind Atlas: es un valor de orden de magnitud
+ * a partir de rangos públicos regionales (GWA / CNE / prensa sectorial).
+ * Sirve para comparar zonas en el mapa demo, no para diseño de aerogenerador.
+ */
+function vientoMedioRegion(region) {
+  const s = String(region || "")
+    .toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  let ms = 6.5, clase = "medio", zona = "centro-sur";
+  if (/magallanes|punta arenas|patagon/.test(s)) {
+    ms = 10.5; clase = "muy_alto"; zona = "Magallanes";
+  } else if (/antofagasta|calama|taltal|sierra gorda|loa/.test(s)) {
+    ms = 8.5; clase = "alto"; zona = "Antofagasta";
+  } else if (/atacama|freirina|copiapo|vallenar/.test(s)) {
+    ms = 8.0; clase = "alto"; zona = "Atacama";
+  } else if (/coquimbo|canela|ovalle|la higuera|talinay|totoral/.test(s)) {
+    ms = 7.5; clase = "alto"; zona = "Coquimbo";
+  } else if (/los lagos|aysen|chiloe|osorno|puerto montt/.test(s)) {
+    ms = 7.0; clase = "medio"; zona = "Los Lagos/Aysén";
+  } else if (/biobio|araucania|nuble|renai|negrete|lebu|malleco|collipulli/.test(s)) {
+    ms = 6.5; clase = "medio"; zona = "Biobío/Araucanía";
+  } else if (/ohiggins|valparaiso|maule|litueche|estrella/.test(s)) {
+    ms = 6.0; clase = "medio"; zona = "centro";
+  }
+  return {
+    ms, clase, zona,
+    etq: ms.toFixed(1) + " m/s · " + clase.replace("_", " "),
+    fuente: "proxy regional público (~100 m; no GWA punto a punto)"
+  };
 }
 
 /**
@@ -1833,6 +1874,7 @@ function colocarPinsPais() {
     const et = r.estado === "ok" ? "al día" : r.estado === "venc" ? "con vencidas" : "con pendientes";
     const titulo = `${r.nombre} · ${et} · ${r.ok}/${r.total} en plataforma` +
       (r.atrasadas ? ` · ${r.atrasadas} atrapada(s) (${r.pctAtraso}%)` : "") +
+      (r.vientoEtq ? ` · viento ~${r.vientoEtq}` : "") +
       (r.maxDias ? ` · peor ${r.maxDias} d` : "") +
       (anclado ? " · anclado OSM" : "");
     if (m.title !== undefined) m.title = titulo;
@@ -2116,12 +2158,14 @@ function contar() {
   if (VISTA_PAIS) {
     ctx.hidden = false;
     ctx.innerHTML = `<b>Chile · catálogo demo</b>` +
-      `<span class="d">Cada pin es un parque. Color = peor estado entre sus turbinas (vencido gana a pendiente).</span>`;
+      `<span class="d">Color = peor estado · tamaño ∝ % atrasadas · tooltip con viento regional (~100 m, proxy público).</span>`;
   } else if (PARQUE && (PARQUE.region || PARQUE.desc)) {
+    const v = PARQUE.vientoEtq || (PARQUE.region ? vientoMedioRegion(PARQUE.region).etq : "");
     ctx.hidden = false;
     ctx.innerHTML =
       (PARQUE.region ? `<b>${esc(PARQUE.region)}</b>` : "") +
       (PARQUE.potencia ? ` · ${esc(PARQUE.potencia)}` : "") +
+      (v ? ` · viento ~${esc(v)}` : "") +
       (PARQUE.desc ? `<span class="d">${esc(PARQUE.desc)}</span>` : "");
   } else {
     ctx.hidden = true;

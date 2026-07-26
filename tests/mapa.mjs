@@ -31,6 +31,7 @@ const localStorage = {
 src += `
 globalThis.__M = {
   centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS, tamanoPinPais,
+  vientoMedioRegion,
   consultaOverpassViento, parsearOverpass, OVERPASS_URLS,
   haversineM, desfaseOsmDemo, centroidePts, reanclarLayout,
   aplicarOffsetTurbinas, aplicarOffsetsGuardados,
@@ -104,6 +105,30 @@ console.log("— tamaño pin país (coropleto % atrasadas) —");
   eq("scale crece", t100.scale > t0.scale, true);
   eq("clamp >100", M.tamanoPinPais(200).px, 36);
   eq("clamp neg", M.tamanoPinPais(-5).px, 18);
+}
+
+console.log("— viento medio regional (proxy GWA) —");
+{
+  const mag = M.vientoMedioRegion("Punta Arenas · Magallanes");
+  const ant = M.vientoMedioRegion("Calama · Antofagasta");
+  const bio = M.vientoMedioRegion("Negrete · Biobío");
+  eq("Magallanes muy alto", mag.clase, "muy_alto");
+  eq("Magallanes > Antofagasta", mag.ms > ant.ms, true);
+  eq("Antofagasta alto", ant.clase, "alto");
+  eq("Biobío medio", bio.clase, "medio");
+  eq("etq tiene m/s", /m\/s/.test(ant.etq), true);
+  eq("fuente declara proxy", /proxy|GWA/i.test(ant.fuente), true);
+
+  const pV = {
+    nombre: "PE Test", region: "Magallanes",
+    turbinas: [
+      { estado: "ok", dias: 0, lat: -53, lon: -70.9 },
+      { estado: "venc", dias: 20, lat: -53.01, lon: -70.91 }
+    ]
+  };
+  const rV = M.resumenParque(pV);
+  eq("resumen lleva vientoMs", rV.vientoMs >= 10, true);
+  eq("resumen vientoEtq", /m\/s/.test(rV.vientoEtq), true);
 }
 
 {

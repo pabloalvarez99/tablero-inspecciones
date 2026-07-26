@@ -4,48 +4,50 @@
 
 | URL | Qué |
 |-----|-----|
-| https://tablero-iner.vercel.app | Tablero (prod mid-sesión #48; #50+ puede estar solo en `main`) |
-| `?demo&tab=avance` | Ranking t2 + copiar texto |
+| https://tablero-iner.vercel.app | Tablero (intentar redeploy; free tier intermitente) |
+| `?demo&tab=avance` | Ranking t2 + copiar |
 | `?demo&tab=subidas` | PE Echo · informe HTML t2 |
-| mapa-3d · Vista país | Tamaño ∝ % atrasadas · **Solo con atrasadas** |
+| `?demo` + comparar instantánea | Diff con **Δ t2** por parque |
+| mapa-3d · Vista país | Tamaño % atrasadas · tooltip **viento ~m/s regional** |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 527 ok (267 tablero + 113 sheets + 76 mapa + 17 checklist + 33 xlsx + 21 clima)
+→ 543 ok (272 tablero + 116 sheets + 84 mapa + 17 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- #48 prod OK (`8656bf0`). Luego free tier 100/día de nuevo.
-- **Copiar `Codigo.gs`** al workbook (score t2).
+- Free Vercel: a veces OK, a veces `api-deployments-free-per-day`.
+- **Copiar `Codigo.gs`**: columnas t2/score en hoja resumen.
 
-## Entregado (#48–50)
+## Entregado (#48–51)
 
 | # | Mejora |
 |---|--------|
-| 48 | Ranking score t2 en Avance + coropleto tamaño pin |
-| 49 | Informe HTML hueco t2 + score GS paridad |
-| 50 | Copiar ranking (texto plano) + filtro mapa «Solo con atrasadas» |
+| 48 | Ranking score t2 + coropleto tamaño pin |
+| 49 | Informe HTML hueco t2 + score GS |
+| 50 | Copiar ranking + filtro solo atrasadas |
+| 51 | **diffInstantaneas** (Δ t2) · resumen GS con score · **vientoMedioRegion** proxy GWA |
 
 ## Siguiente cola
 
-1. Global Wind Atlas / recurso medio estático Chile  
-2. Diff instantáneas con delta t2  
-3. Redeploy Vercel  
+1. GeoTIFF/API GWA punto a punto (si hay clave o tiles públicos)  
+2. Optgroup región con subtotal atrasadas en selector mapa  
+3. Share API informe t2 móvil  
 
 ### Ideas nuevas
 
-1. Optgroup vista país por región con subtotal de atrasadas.  
-2. Web Share API del informe t2 en móvil.  
-3. Columna score t2 en hoja resumen de Apps Script.
+1. Semáforo de viento regional junto al pin (clase alto/medio sin ampliar tamaño).  
+2. Instantánea v2 con scoreT2 total en `tot`.  
+3. Hoja GS «Prioridad subida» solo ranking t2.
 
 ### API / fuente
 
-- Open-Meteo · Overpass OSM — en uso.  
-- **Global Wind Atlas**.  
-- ERA5-Land multi-año.
+- Open-Meteo · Overpass — en uso.  
+- Proxy regional GWA-like en mapa (estático, sin red).  
+- Siguiente real: **Global Wind Atlas** tiles o DTU API.
 
 ```bash
 cd C:\Users\Administrator\Desktop\tablero-iner

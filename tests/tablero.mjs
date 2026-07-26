@@ -70,6 +70,7 @@ globalThis.__T = {
   csvPronosticoDual, instantaneaClima, contrastarInstantaneasClima,
   parseWorker, enAppCaptura, estacionCadena, resumenHuecoT2, csvHuecoT2,
   scoreDesatascarT2, rankingDesatascarT2, textoRankingT2, informeHuecoT2Html,
+  diffInstantaneas,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
@@ -791,6 +792,30 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("html t2 sin obs planilla", !/capturada en Worker, pendiente de subida/i.test(htmlT2), true);
   eq("html t2 no lista personas", !/\bEquipo 1\b|\bpiloto\b/i.test(htmlT2), true);
   eq("html t2 sin scripts ext", !/https?:\/\/cdn|unpkg/i.test(htmlT2), true);
+
+  // Diff de instantáneas con delta t2
+  const snapA = {
+    v: 1, fecha: "2026-07-01", sla: 14, edad: 10,
+    tot: { wtg: 30, zoom: 10, pend: 20, atrapadaT2: 18, venc: 5, porVencer: 3, reinsp: 1, standby: 100 },
+    parques: [
+      { p: "PE Echo", t: "", n: 25, z: 5, d: 20, a: 19 },
+      { p: "PE Costa", t: "", n: 5, z: 5, d: 0, a: 0 }
+    ]
+  };
+  const snapB = {
+    v: 1, fecha: "2026-07-15", sla: 14, edad: 8,
+    tot: { wtg: 30, zoom: 20, pend: 10, atrapadaT2: 8, venc: 2, porVencer: 2, reinsp: 1, standby: 80 },
+    parques: [
+      { p: "PE Echo", t: "", n: 25, z: 15, d: 10, a: 8 },
+      { p: "PE Costa", t: "", n: 5, z: 5, d: 0, a: 0 }
+    ]
+  };
+  const dif = T.diffInstantaneas(snapA, snapB);
+  eq("diff ok", dif.ok, true);
+  eq("diff t2 bajó", dif.dT2, -10);
+  eq("diff titulo desatrasco", /hueco t2 bajó|desatrasc/i.test(dif.titulo), true);
+  eq("diff Echo mejoró t2", dif.porParque.find(p => p.parque === "PE Echo").dT2, -11);
+  eq("diff basura", T.diffInstantaneas(null, snapB).ok, false);
 }
 
 console.log("— informe en markdown y HTML con heatmap —");

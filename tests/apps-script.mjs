@@ -359,6 +359,38 @@ eq("hoja _Errores creada", !!HOJAS["_Errores"], true);
 eq("encabezado escrito", ESCRITO["_Errores:1,1,1,4"][0][0], "Fila");
 eq("formato condicional aplicado", ESCRITO["_Errores:reglas"], 3);
 
+// Resumen con columnas t2
+{
+  HOJAS["Detalle WTG"] = hojaFalsa("Detalle WTG", [
+    ["Parque", "WTG", "Fecha de Inspección", "Worker", "Zoomable", "Stand by"],
+    ["PE Echo", "1", dm(20), "sí", dm(5), "0:00"],
+    ["PE Echo", "2", dm(19), "sí", "", "0:00"],
+    ["PE Echo", "3", dm(18), "sí", "", "0:00"],
+  ]);
+  ESCRITO = {};
+  G.construirResumen();
+  const hojaR = Object.keys(ESCRITO).find(k => k.includes("1,1,") && Array.isArray(ESCRITO[k]) && ESCRITO[k][0] && /Resumen/.test(String(ESCRITO[k][0][0])));
+  eq("resumen escrito", !!hojaR, true);
+  if (hojaR) {
+    const rows = ESCRITO[hojaR];
+    const cab = rows.find(r => r[0] === "Parque");
+    eq("cabecera Atrap. t2", cab && cab.indexOf("Atrap. t2") >= 0, true);
+    eq("cabecera Score t2", cab && cab.indexOf("Score t2") >= 0, true);
+  }
+}
+
+// Restaurar planilla con GWO (planificable) para el correo final de salida.
+HOJAS["Detalle WTG"] = hojaFalsa("Detalle WTG", [
+  ["Auditoría de inspecciones", "", "", "", "", ""],
+  ["row_id", "Parque", "WTG", "Fecha de Inspección", "Zoomable", "Stand by", "Observaciones"],
+  ["a1", "PE Alfa", "1",  dm(40), dm(26), "0:00", ""],
+  ["b1", "PE Beta", "1",  dm(20), "",     "4:25", "Niebla sin STOP"],
+  ["b2", "PE Beta", "2",  dm(20), "",     "4:25", "Niebla sin STOP"],
+  ["b4", "PE Beta", "4",  dm(9),  "",     "3:00", "STANDBY POR RENOVACION GWO"],
+  ["TOTAL", "", "", "", "", "", ""],
+]);
+CORREOS.length = 0;
+
 G.construirResumen();
 eq("hoja _Resumen creada", !!HOJAS["_Resumen"], true);
 
