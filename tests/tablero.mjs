@@ -69,7 +69,7 @@ globalThis.__T = {
   compararAlturasViento, lecturaContamClima, firmaJornadasClima,
   csvPronosticoDual, instantaneaClima, contrastarInstantaneasClima,
   parseWorker, enAppCaptura, estacionCadena, resumenHuecoT2, csvHuecoT2,
-  scoreDesatascarT2, rankingDesatascarT2,
+  scoreDesatascarT2, rankingDesatascarT2, informeHuecoT2Html,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
@@ -775,6 +775,14 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("ranking B primero", rk[0].parque, "B");
   eq("ranking tiene score", rk[0].score > rk[1].score, true);
   eq("met scoreT2 en resumen", (mT2.resumen[0].scoreT2 || 0) > 0, true);
+
+  const htmlT2 = T.informeHuecoT2Html(bT2.filas, mT2, opt);
+  eq("html t2 doctype", /<!doctype html>/i.test(htmlT2), true);
+  eq("html t2 título hueco", /Hueco captura/.test(htmlT2), true);
+  eq("html t2 prioridad", /Prioridad de subida/.test(htmlT2), true);
+  eq("html t2 sin obs planilla", !/capturada en Worker, pendiente de subida/i.test(htmlT2), true);
+  eq("html t2 no lista personas", !/\bEquipo 1\b|\bpiloto\b/i.test(htmlT2), true);
+  eq("html t2 sin scripts ext", !/https?:\/\/cdn|unpkg/i.test(htmlT2), true);
 }
 
 console.log("— informe en markdown y HTML con heatmap —");

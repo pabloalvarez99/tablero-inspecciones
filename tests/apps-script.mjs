@@ -70,7 +70,7 @@ const ScriptApp = {
 src += `
 globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, aMinutosONull_,
                    aHora_, mediana_, estimarCampana_, clasificar_, aWorker_, enAppCaptura_,
-                   estacionCadena_,
+                   estacionCadena_, scoreDesatascarT2_,
                    claveParque_, normalizarWtg_, mapearColumnas_, minutosDelTexto_,
                    validarAhora, construirResumen, enviarResumen, CFG };`;
 
@@ -336,6 +336,9 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   eq("CFG.umbralAtrapadaT2", G.CFG.umbralAtrapadaT2 >= 1, true);
   eq("correo Prioridad t2", /Prioridad:/.test(CORREOS[0].htmlBody), true);
   eq("GS medDiasT2 en resumen", mHueco.resumen[0].medDiasT2 != null, true);
+  eq("GS scoreT2 en resumen", (mHueco.resumen[0].scoreT2 || 0) > 0, true);
+  eq("GS score fórmula", G.scoreDesatascarT2_(19, 20, 14), Math.round(19 * (1 + 20 / 14) * 100) / 100);
+  eq("correo sc en prioridad", /sc /.test(CORREOS[0].htmlBody), true);
 }
 
 // Restaurar la hoja original para las pruebas de salida

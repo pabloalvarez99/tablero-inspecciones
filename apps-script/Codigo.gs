@@ -196,6 +196,15 @@ function estacionCadena_(t, tieneWorker) {
   return 'sin_vuelo';
 }
 
+/** Misma fórmula que el tablero: n × (1 + medDías / sla). */
+function scoreDesatascarT2_(n, medDias, sla) {
+  const atr = Math.max(0, +n || 0);
+  if (!atr) return 0;
+  const med = Math.max(0, medDias == null ? 0 : +medDias || 0);
+  const s = Math.max(1, +sla || 14);
+  return Math.round(atr * (1 + med / s) * 100) / 100;
+}
+
 /** Devuelve minutos. Acepta un Date de duración, "4:25", "31:05:00" o un número. */
 function aMinutos_(v) {
   if (v instanceof Date && !isNaN(v)) return v.getHours() * 60 + v.getMinutes();
@@ -594,6 +603,7 @@ function calcular_(d) {
     resumen.push({ parque: p.nombre, total: ts.length, zoom: zoom,
                    pend: ts.length - zoom, atrapadaT2: atrapada, sinCaptura: sinCaptura,
                    medDiasT2: medDiasT2,
+                   scoreT2: scoreDesatascarT2_(atrapada, medDiasT2, CFG.slaDias),
                    standbyMin: sb, eventos: p.eventos });
     totWtg += ts.length; totZoom += zoom; totPend += ts.length - zoom; totStandby += sb;
     totAtrapadaT2 += atrapada;
@@ -1002,23 +1012,19 @@ function enviarResumen() {
 
   /* Hueco t2: capturadas / inspeccionadas sin Zoomable (atasco real de la cadena). */
   if (m.totAtrapadaT2 > 0 || m.totSinCaptura > 0) {
-    // Score simple: atrapadas × (1 + mediana días/14) → qué parque desatascar primero.
+    // Misma fórmula que el tablero (scoreDesatascarT2_).
     const topHueco = (m.resumen || [])
       .filter(function (r) { return r.atrapadaT2 > 0; })
       .map(function (r) {
         const med = r.medDiasT2 != null ? r.medDiasT2 : 0;
-        return {
-          parque: r.parque,
-          n: r.atrapadaT2,
-          med: med,
-          score: r.atrapadaT2 * (1 + med / 14)
-        };
+        const sc = r.scoreT2 != null ? r.scoreT2 : scoreDesatascarT2_(r.atrapadaT2, med, CFG.slaDias);
+        return { parque: r.parque, n: r.atrapadaT2, med: med, score: sc };
       })
       .sort(function (a, b) { return b.score - a.score; })
       .slice(0, 6)
       .map(function (r) {
         return r.parque + ' ' + r.n +
-          (r.med ? ' (med. ' + r.med + ' d)' : '');
+          (r.med ? ' (med. ' + r.med + ' d · sc ' + r.score + ')' : ' (sc ' + r.score + ')');
       })
       .join(' · ');
     const pctT2 = m.totWtg ? Math.round(m.totAtrapadaT2 / m.totWtg * 100) : 0;

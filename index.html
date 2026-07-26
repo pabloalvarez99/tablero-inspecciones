@@ -2765,7 +2765,8 @@ function render() {
       </div>
       <p class="note" style="margin-top:0">
         <button type="button" id="btnCsvHuecoT2" style="font-size:12px">Exportar hueco t2 .csv</button>
-        (parque, turbina, estación, días — sin observaciones ni personas)
+        <button type="button" id="btnHtmlHuecoT2" style="font-size:12px;margin-left:6px" title="HTML autocontenido para el canal de subidas">Informe t2 .html</button>
+        (sin observaciones ni personas)
       </p>`;
     }
   }
@@ -2825,6 +2826,13 @@ function render() {
     btnHueco.onclick = () => {
       const csv = csvHuecoT2(ESTADO.filas, ESTADO.met);
       bajar(`hueco-t2-${isoDia(new Date()) || "hoy"}.csv`, "\uFEFF" + csv, "text/csv");
+    };
+  }
+  const btnHtmlHueco = $("#btnHtmlHuecoT2");
+  if (btnHtmlHueco) {
+    btnHtmlHueco.onclick = () => {
+      const html = informeHuecoT2Html(ESTADO.filas, ESTADO.met, ESTADO.opt);
+      bajar(`hueco-t2-${isoDia(new Date()) || "hoy"}.html`, html, "text/html");
     };
   }
 
@@ -3500,6 +3508,87 @@ const TITULOS = {
   causa: "Standby por causa", contam: "Jornadas con traslado contaminado",
   errores: "Filas con error de datos", todas: "Todas las filas"
 };
+
+/**
+ * HTML autocontenido del hueco t2 para reenviar al canal de subidas.
+ * Solo ranking, conteos y tabla parque/wtg/días — sin obs ni personas.
+ */
+function informeHuecoT2Html(filas, met, opt) {
+  const m = met || {};
+  const o = opt || { sla: 14 };
+  const rank = rankingDesatascarT2(m.resumen || [], o.sla);
+  const csv = csvHuecoT2(filas, m);
+  const lineas = csv.trim().split("\n").slice(1).filter(Boolean);
+  const filasTabla = lineas.slice(0, 80).map(line => {
+    // CSV simple: "parque","turbina",fecha,worker,zoomable,estacion,dias
+    const parts = [];
+    let cur = "", inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') { inQ = !inQ; continue; }
+      if (ch === "," && !inQ) { parts.push(cur); cur = ""; continue; }
+      cur += ch;
+    }
+    parts.push(cur);
+    return parts;
+  });
+  const atr = m.totAtrapadaT2 || 0;
+  const pct = m.totWtg ? Math.round(atr / m.totWtg * 100) : 0;
+  const H = hoy();
+  const fecha = `${H.getFullYear()}-${String(H.getMonth() + 1).padStart(2, "0")}-${String(H.getDate()).padStart(2, "0")}`;
+  const rankRows = rank.map((r, i) =>
+    `<tr><td class="n">${i + 1}</td><td>${esc(r.parque)}</td>` +
+    `<td class="n">${r.atrapadaT2}</td>` +
+    `<td class="n">${r.medDiasT2 != null ? r.medDiasT2 : "—"}</td>` +
+    `<td class="n">${r.score}</td></tr>`).join("");
+  const detRows = filasTabla.map(p =>
+    `<tr><td>${esc(p[0] || "")}</td><td><code>${esc(p[1] || "")}</code></td>` +
+    `<td>${esc(p[2] || "")}</td><td>${esc(p[5] || "")}</td>` +
+    `<td class="n">${esc(p[6] || "")}</td></tr>`).join("");
+  return `<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hueco t2 · captura → plataforma · ${fecha}</title>
+<style>
+body{margin:0;background:#0A0E13;color:#DDE6F0;font:15px/1.5 system-ui,Segoe UI,sans-serif;padding:28px 22px 60px}
+.w{max-width:720px;margin:0 auto}
+h1{font:700 20px Bahnschrift,Segoe UI,sans-serif;letter-spacing:.04em;text-transform:uppercase;margin:0 0 6px}
+.sub{color:#8093A6;font:12px Cascadia Mono,Consolas,monospace;margin:0 0 18px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:1px;background:#253140;border:1px solid #253140;border-radius:3px;overflow:hidden;margin-bottom:18px}
+.k{background:#111820;padding:12px 14px}.k b{display:block;font:600 22px Cascadia Mono,Consolas,monospace}
+.k span{font:10px Cascadia Mono,Consolas,monospace;color:#5A6B7D;letter-spacing:.08em;text-transform:uppercase}
+.a{color:#FF5C50}.c{color:#F2B134}.o{color:#32D296}
+h2{font:700 11px Cascadia Mono,Consolas,monospace;letter-spacing:.12em;text-transform:uppercase;color:#8093A6;margin:24px 0 10px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:8px}
+th,td{text-align:left;padding:7px 9px;border-bottom:1px solid #1B242F}
+th{font:10px Cascadia Mono,Consolas,monospace;color:#5A6B7D;letter-spacing:.08em;text-transform:uppercase}
+td.n,th.n{font-family:Cascadia Mono,Consolas,monospace;text-align:right}
+.note{color:#8093A6;font-size:13px;margin:0 0 14px;max-width:62ch}
+.foot{margin-top:28px;padding-top:12px;border-top:1px solid #253140;font:11px Cascadia Mono,Consolas,monospace;color:#5A6B7D}
+@media print{body{background:#fff;color:#111}.k{background:#f4f6f8}.a{color:#a8201a}}
+</style></head><body><div class="w">
+<h1>Hueco captura → plataforma (t2)</h1>
+<p class="sub">${fecha} · ${atr} atrapada(s) · ${pct}% del parque · SLA ${o.sla} d
+${m.tieneWorker ? " · con columna Worker" : " · sin Worker (proxy = fecha inspección)"}</p>
+<div class="kpis">
+  <div class="k"><span>Atrapadas t2</span><b class="a">${atr}</b></div>
+  <div class="k"><span>En plataforma</span><b class="o">${m.totZoom || 0}</b></div>
+  <div class="k"><span>Turbinas</span><b>${m.totWtg || 0}</b></div>
+  <div class="k"><span>% atrapadas</span><b class="${pct >= 15 ? "a" : "c"}">${pct}%</b></div>
+</div>
+<p class="note">Worker (app de captura) y Zoomable (plataforma) son productos distintos.
+El atasco real está entre ambos. Esto no se resuelve volando otra vez: hay que <em>subir</em>.</p>
+${rank.length ? `<h2>Prioridad de subida</h2>
+<p class="note">Score = atrapadas × (1 + mediana días / ${o.sla}).</p>
+<table><thead><tr><th class="n">#</th><th>Parque</th><th class="n">Atrap.</th><th class="n">Med. d</th><th class="n">Score</th></tr></thead>
+<tbody>${rankRows}</tbody></table>` : ""}
+${detRows ? `<h2>Detalle (máx. 80)</h2>
+<table><thead><tr><th>Parque</th><th>Turbina</th><th>Inspección</th><th>Estación</th><th class="n">Días</th></tr></thead>
+<tbody>${detRows}</tbody></table>
+${lineas.length > 80 ? `<p class="note">Se muestran 80 de ${lineas.length}. El CSV lleva todas.</p>` : ""}` : ""}
+<p class="foot">HTML autocontenido · sin red · sin observaciones ni personas · generado en el navegador</p>
+</div></body></html>`;
+}
 
 /**
  * CSV del hueco t2: una fila por turbina en estado actual (última por WTG).
