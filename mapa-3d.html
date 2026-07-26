@@ -271,22 +271,16 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
 <div id="cargando">cargando…</div>
 <div id="aviso"></div>
 
+<!-- Diagnóstico de servicios. No muestra ni acepta identificadores: la
+     configuración vive en el servidor, y enseñarla aquí solo la expone. -->
 <div id="ajustes" hidden>
   <div class="caja">
-    <h2>Claves y Map ID</h2>
-    <p>Las claves viven en el servidor y no se pueden editar desde aquí. El <b>Map ID</b> sí:
-       si lo pegas, se guarda en este navegador y activa los tiles fotorrealistas al instante.</p>
+    <h2>Servicios</h2>
+    <p>Qué puede hacer esta página según lo que haya configurado el servidor.
+       Las claves y el Map ID no se editan desde aquí ni se muestran.</p>
     <div class="est" id="estado"></div>
-    <div class="campo">
-      <label for="inMapId">Map ID</label>
-      <input id="inMapId" type="text" placeholder="a1b2c3d4e5f6g7h8" autocomplete="off" spellcheck="false">
-      <small>Google Cloud › Google Maps Platform › Map Management. Tipo JavaScript, vectorial,
-             con inclinación y rotación activadas.</small>
-    </div>
     <div class="fila">
-      <button class="b go" id="btnGuardarMapId">Guardar y aplicar</button>
-      <button class="b" id="btnQuitarMapId">Quitar</button>
-      <button class="b" id="btnCerrarAj">Cerrar</button>
+      <button class="b go" id="btnCerrarAj">Cerrar</button>
     </div>
   </div>
 </div>
@@ -4106,21 +4100,21 @@ $("#btnCentrar").onclick = () => {
 };
 $("#btnEntorno").onclick = verEntorno;
 $("#btnRuta").onclick = verAcceso;
-/* ── Ajustes: el Map ID se puede pegar aquí ────────────────────
-   Google no expone API para crear ni listar Map IDs, así que no hay forma
-   de descubrirlo automáticamente. Pegarlo aquí lo activa al instante sin
-   tener que redesplegar. */
+/* ── Diagnóstico de servicios ──────────────────────────────────
+   Dice qué está disponible, sin revelar cómo. Antes este panel mostraba y
+   aceptaba el Map ID: era útil cuando no había servidor que lo entregara,
+   pero ahora solo lo expone a quien tenga la pantalla delante. */
 function pintarAjustes() {
-  const si = v => v ? `<b style="color:var(--nominal)">sí</b>` : `<b style="color:var(--alarm)">no</b>`;
+  const si = v => v ? `<b style="color:var(--nominal)">disponible</b>`
+                    : `<b style="color:var(--alarm)">no</b>`;
   $("#estado").innerHTML =
-    `<div class="r"><span>Clave de Google JavaScript</span>${si(!!CFG.mapsKey)}</div>
-     <div class="r"><span>Map ID · tiles fotorrealistas</span>${si(!!CFG.mapId)}</div>
+    `<div class="r"><span>Mapa de Google</span>${si(!!CFG.mapsKey)}</div>
+     <div class="r"><span>Tiles fotorrealistas 3D</span>${si(!!CFG.mapId)}</div>
      <div class="r"><span>Elevación y rutas</span>${si(!!CFG.servicios.rutas)}</div>
      <div class="r"><span>Calidad del aire</span>${si(!!CFG.servicios.calidadAire)}</div>
-     <div class="r"><span>Street View</span>${si(!!CFG.servicios.calles)}</div>`;
-  $("#inMapId").value = CFG.mapId || "";
+     <div class="r"><span>Street View</span>${si(!!CFG.servicios.calles)}</div>
+     <div class="r"><span>Terreno propio</span><b style="color:var(--nominal)">siempre</b></div>`;
   $("#ajustes").hidden = false;
-  setTimeout(() => $("#inMapId").focus(), 30);
 }
 
 $("#btnClave").onclick = pintarAjustes;
@@ -4169,34 +4163,10 @@ if ($("#fileImportViento")) {
   };
 }
 $("#btnCerrarAj").onclick = () => { $("#ajustes").hidden = true; };
-$("#btnGuardarMapId").onclick = async () => {
-  const v = $("#inMapId").value.trim();
-  if (!v) { avisar("Pega un Map ID o pulsa Quitar."); return; }
-  try { localStorage.setItem("mapa3d-mapid", v); } catch (e) { /* modo privado */ }
-  CFG.mapId = v;
-  $("#ajustes").hidden = true;
-  // Google cachea el mapa por Map ID: hay que reconstruirlo entero.
-  MAPA = null; $("#mapa").innerHTML = "";
-  $("#selMotor").value = "google3d";
-  await aplicarMotor();
-  avisar("Map ID aplicado. Si el mapa no cambia, revisa que sea vectorial y con inclinación.", 7000);
-};
-$("#btnQuitarMapId").onclick = async () => {
-  try { localStorage.removeItem("mapa3d-mapid"); } catch (e) { /* ignorar */ }
-  CFG.mapId = null;
-  $("#inMapId").value = "";
-  $("#ajustes").hidden = true;
-  MAPA = null; $("#mapa").innerHTML = "";
-  await aplicarMotor();
-};
-
 addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   if (!$("#ajustes").hidden) { $("#ajustes").hidden = true; return; }
   SEL = null; $("#ficha").classList.remove("on"); $("#windy").classList.remove("on");
-});
-$("#inMapId").addEventListener("keydown", e => {
-  if (e.key === "Enter") { e.preventDefault(); $("#btnGuardarMapId").click(); }
 });
 
 /* ── Inicio ────────────────────────────────────────────────── */
@@ -4225,12 +4195,9 @@ $("#inMapId").addEventListener("keydown", e => {
     if (r.ok) CFG = await r.json();
   } catch (e) { /* sin servidor: solo motor propio */ }
 
-  // Un Map ID pegado a mano manda sobre el del servidor: sirve para probar
-  // sin redesplegar, y para que cada persona use el suyo.
-  try {
-    const local = localStorage.getItem("mapa3d-mapid");
-    if (local) CFG.mapId = local;
-  } catch (e) { /* ignorar */ }
+  // El Map ID solo viene del servidor. Se limpia el que pudiera haber quedado
+  // guardado por versiones anteriores de esta página.
+  try { localStorage.removeItem("mapa3d-mapid"); } catch (e) { /* ignorar */ }
 
   const hayGoogle = !!CFG.mapsKey;
   $("#selMotor").querySelectorAll("option").forEach(o => {
