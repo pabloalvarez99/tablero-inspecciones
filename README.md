@@ -13,7 +13,18 @@ llamadas de red.** El archivo funciona igual abierto desde el escritorio sin con
 
 ---
 
-## Uso
+## Las dos piezas
+
+| | Dónde corre | Para qué |
+|---|---|---|
+| **`index.html`** | navegador, se abre con doble clic | investigar: auditar, proyectar, armar el informe |
+| **`apps-script/`** | dentro de Google Sheets | no olvidarse: revisa solo todos los días y avisa por correo |
+
+El tablero se usa cuando alguien quiere mirar. El script corre aunque nadie lo abra.
+
+---
+
+## Uso del tablero
 
 Abre `index.html`. Doble clic basta — no requiere instalar nada.
 
@@ -22,12 +33,29 @@ Abre `index.html`. Doble clic basta — no requiere instalar nada.
 3. Revisa el mapeo de columnas. Lo que detectó solo queda con borde verde.
 4. Ve a la pestaña **Informe** y copia el texto.
 
-También acepta arrastrar un `.csv` o `.tsv` (Archivo › Descargar › Valores separados
-por comas).
+También acepta arrastrar uno o varios `.csv` / `.tsv` (Archivo › Descargar › Valores
+separados por comas).
+
+### Los dos libros a la vez
+
+Externa e interna tienen esquemas distintos, así que **cada fuente conserva su propio
+mapeo de columnas**.
+
+Pega la primera y presiona **Analizar**. Pega la segunda y presiona **Agregar como
+fuente**. Aparece una tira de fuentes donde cada una se puede etiquetar como `externa`
+o `interna`.
+
+La etiqueta importa: la misma turbina inspeccionada por fuera y por dentro el mismo día
+es **trabajo distinto**. Con el tipo puesto cuentan como dos campañas separadas; sin él,
+se marcaría como duplicado.
+
+### Enlaces
+
+- `?demo` carga el ejemplo solo — sirve para mandar un enlace que se explica por sí mismo
+- `?tab=proyeccion` abre una pestaña concreta; combinables: `?demo&tab=subidas`
 
 El botón **Datos de ejemplo** carga un conjunto ficticio con problemas plantados a
-propósito, para ver cómo se comporta sin usar información real. Agregar `?demo` a la
-dirección lo carga solo — sirve para compartir un enlace que se explica por sí mismo.
+propósito, para ver cómo se comporta sin usar información real.
 
 ### Columnas que reconoce
 
@@ -119,6 +147,48 @@ son causas opuestas que comparten palabra clave — el viento alto impide volar,
 viento bajo impide el bloqueo hidráulico de la pala — y el clasificador las
 distingue.
 
+Un episodio cuenta **aunque no tenga horas anotadas**. En la captura interna la columna
+de standby está vacía y el motivo vive solo en el texto: si se exigiera que hubiera
+horas, una jornada perdida completa desaparecería del análisis.
+
+---
+
+## Proyección
+
+La pestaña que convierte la auditoría en planificación.
+
+**Calendario de vencimientos.** Fecha de inspección más el límite. Cada fila es un día
+en que algo rompe si no se sube antes. Es aritmética sobre la cola pendiente, no una
+estimación, y por eso encabeza con la frase que sirve en una reunión: *próximo quiebre
+en N días*.
+
+**Adónde se va el tiempo.** Reparto de lo medible entre inspección efectiva,
+reinspección, standby por clima y standby planificable.
+
+La separación entre clima y planificable es la que decide algo. El viento no se
+negocia; capacitación y acreditación se agendan. En los datos observados, la mitad de
+las jornadas perdidas completas fueron capacitación.
+
+**Curva de aprendizaje.** Mediana de duración de la primera mitad de las inspecciones
+contra la segunda, ordenadas por fecha. Una regresión sobre pocas muestras ruidosas
+sobreajusta; esta comparación no.
+
+Importa porque un promedio de campaña la borra: mezcla la fase de aprendizaje con la
+de régimen, y cualquier plazo estimado con ese promedio sale equivocado para un parque
+nuevo.
+
+---
+
+## El parque en movimiento
+
+Una turbina dibujada por cada WTG, en canvas, sin librerías.
+
+La velocidad de giro **es el dato**: a pleno si la inspección llegó a la plataforma,
+cada vez más lenta mientras espera, detenida al vencer.
+
+No es adorno. Una máquina parada es una inspección que no está produciendo valor, y de
+un vistazo se ve cuánto del parque está quieto.
+
 ---
 
 ## Ajustes
@@ -146,24 +216,41 @@ Tema claro y oscuro, siguiendo el del sistema, con conmutador manual. Respeta
 Lo único que se guarda en el navegador es el mapeo de columnas y la preferencia de
 tema. **Los datos nunca se guardan.**
 
+Tema claro y oscuro, navegación por flechas entre pestañas, y una hoja de impresión
+que saca **todas** las pestañas al papel, no solo la visible.
+
 ### Estructura
 
 ```
-index.html                    la aplicación completa
+index.html                    el tablero completo, un solo archivo
 docs/modelo-planillas.md      ingeniería inversa del sistema actual
+apps-script/
+  Codigo.gs                   el validador que corre dentro de la planilla
+  INSTALACION.md              paso a paso
+  Formulas.md                 12 celdas de reemplazo, listas para pegar
 ```
 
 `docs/modelo-planillas.md` reconstruye cómo funcionan las planillas hoy: fórmulas
 verificadas celda por celda, el modelo de datos implícito, dónde se rompen los
-totales y por qué. Es el documento de fondo; el tablero es la herramienta que sale
-de él.
+totales y por qué. Cada afirmación va marcada como **verificado**, **inferido** o
+**por confirmar**. Es el documento de fondo; todo lo demás sale de él.
 
 ### Pruebas
 
-La lógica de cálculo está cubierta por un arnés que carga el archivo, extrae las
-funciones y las ejercita con casos derivados de las planillas reales: 73 pruebas
-sobre fechas latinas, duraciones de más de 24 h, el clasificador de causas, el mapeo
-difuso de encabezados, la detección de lotes, la reinspección y el doble conteo.
+Un arnés carga cada archivo, extrae las funciones y las ejercita con casos derivados
+de las planillas reales.
+
+```
+90 pruebas   tablero
+40 pruebas   validador de Google Sheets
+```
+
+Cubren fechas latinas, duraciones de más de 24 h, el clasificador de causas, el mapeo
+difuso de encabezados, la detección de lotes, la reinspección, el doble conteo, las
+grafías múltiples de un mismo parque y la separación entre externa e interna.
+
+Una de ellas demuestra el hallazgo del lote directamente: campaña de 20 días, latencia
+real 5 días, lectura de la planilla 25.
 
 ---
 

@@ -185,6 +185,32 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .stat-line { font-family: var(--data); font-size: 11.5px; color: var(--faint); }
 
+/* ── Fuentes cargadas ──────────────────────────────────────── */
+.fuentes {
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  margin-top: 13px; padding-top: 13px; border-top: 1px solid var(--rule-soft);
+}
+.fuentes > span.lbl {
+  font-family: var(--data); font-size: 10px; color: var(--muted);
+  letter-spacing: .1em; text-transform: uppercase;
+}
+.fuente {
+  display: inline-flex; align-items: center; gap: 7px;
+  background: var(--panel-2); border: 1px solid var(--rule);
+  border-radius: var(--r); padding: 4px 5px 4px 10px; font-size: 12px;
+}
+.fuente.on { border-color: var(--beam); }
+.fuente b { font-weight: 600; }
+.fuente .n { font-family: var(--data); font-size: 10.5px; color: var(--faint); }
+.fuente select {
+  width: auto; padding: 2px 5px; font-size: 11px; background: var(--panel);
+}
+.fuente button {
+  padding: 0; width: 19px; height: 19px; line-height: 1; font-size: 13px;
+  border: none; background: none; color: var(--faint); border-radius: 3px;
+}
+.fuente button:hover { color: var(--alarm); background: var(--panel); }
+
 /* ── Mapeo ─────────────────────────────────────────────────── */
 .mapgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 10px; }
 .mapfield label {
@@ -482,12 +508,14 @@ También puedes arrastrar un .csv o .tsv exportado desde la planilla
 (Archivo › Descargar › Valores separados por comas)."></textarea>
     <div class="row">
       <button class="go" id="btnParse">Analizar</button>
+      <button id="btnAdd" title="Suma esta tabla a lo ya cargado, con su propio mapeo">Agregar como fuente</button>
       <label class="btn" for="file" tabindex="0">Abrir archivo</label>
       <input type="file" id="file" accept=".csv,.tsv,.txt">
       <button id="btnDemo">Datos de ejemplo</button>
       <button id="btnClear">Limpiar</button>
       <span class="stat-line" id="parseInfo"></span>
     </div>
+    <div class="fuentes" id="fuentes" hidden></div>
   </div>
 
   <section id="stepMap" hidden>
@@ -981,7 +1009,8 @@ function metricas(filas, opt) {
   for (const f of filas) {
     if (!f.parque || !f.wtg) continue;
     if (!parques.has(f.clave)) {
-      parques.set(f.clave, { parque: f.parque, clave: f.clave, turbinas: new Map(), equipos: new Set(),
+      parques.set(f.clave, { parque: f.parque, clave: f.clave, tipo: f.tipo || "",
+                             turbinas: new Map(), equipos: new Set(),
                              primera: null, ultima: null, eventos: 0, duraciones: [] });
     }
     const p = parques.get(f.clave);
@@ -1046,7 +1075,7 @@ function metricas(filas, opt) {
       .reduce((a, [, v]) => a + v, 0);
 
     resumen.push({
-      parque: p.parque, clave: p.clave, total: ts.length, zoom, pend,
+      parque: p.parque, clave: p.clave, tipo: p.tipo, total: ts.length, zoom, pend,
       pct: ts.length ? zoom / ts.length : 0,
       standbyMin: opt.standbyDia ? sbParque
         : filas.filter(f => f.clave === p.clave).reduce((a, f) => a + f.standbyMin, 0),
@@ -1610,7 +1639,8 @@ function render() {
     ]), { vacio: "No se encontró ningún problema." });
 
   h += `<h3 class="blk">Detalle</h3>
-    <p class="note">La columna <em>Fila</em> es el número de fila en la planilla original, contando el encabezado.</p>`;
+    <p class="note">La columna <em>Fila</em> es el número de fila en la planilla original, contando el
+    encabezado.${FUENTES.length > 1 ? " Con varias fuentes cargadas, el número corresponde a la hoja de cada una." : ""}</p>`;
   h += tabla([{ t: "Fila", num: true }, { t: "Severidad" }, { t: "Tipo" }, { t: "Detalle", wide: true }],
     errs.map(e => [e.fila || "—",
       `<span class="chip ${e.sev === "bad" ? "a" : e.sev === "warn" ? "c" : "i"}">${e.sev === "bad" ? "error" : e.sev === "warn" ? "aviso" : "info"}</span>`,
@@ -1628,7 +1658,8 @@ function render() {
      { t: "Avance" }, { t: "Reinsp.", num: true }, { t: "Standby", num: true },
      { t: "Duración med.", num: true }, { t: "Primera" }, { t: "Última" }],
     met.resumen.map(r => [
-      esc(r.parque), r.total, r.zoom,
+      esc(r.parque) + (r.tipo ? ` <span class="chip i">${esc(r.tipo)}</span>` : ""),
+      r.total, r.zoom,
       r.pend ? `<span class="chip ${r.pend > 5 ? "a" : "c"}">${r.pend}</span>` : `<span class="chip o">0</span>`,
       `<div style="display:flex;align-items:center;gap:9px"><div class="meter" style="flex:1"><i class="${r.pct === 1 ? "o" : r.pct > .6 ? "" : "a"}" style="width:${(r.pct * 100).toFixed(1)}%"></i></div><span style="font-family:var(--data);font-size:11px;min-width:32px">${(r.pct * 100).toFixed(0)}%</span></div>`,
       r.reinsp ? `<span class="chip ${r.reinsp / r.total > .15 ? "c" : "i"}">${r.reinsp}</span>` : "0",
@@ -2056,7 +2087,11 @@ $("#tabs").addEventListener("keydown", e => {
   activarTab(bs[(i + salto + bs.length) % bs.length], true);
 });
 
-let TABLA = null;
+/* Varias fuentes a la vez: los dos libros (externa e interna) tienen esquemas
+   distintos, así que cada uno conserva su propio mapeo de columnas. */
+let FUENTES = [];
+let ACTIVA = 0;
+let SEQ = 0;
 
 function leerOpciones() {
   return {
@@ -2091,28 +2126,82 @@ function mapeoActual() {
   return m;
 }
 
-function recalcular() {
-  if (!TABLA) return;
-  const opt = leerOpciones();
-  const map = mapeoActual();
+function pintarFuentes() {
+  const c = $("#fuentes");
+  c.hidden = FUENTES.length < 2;
+  if (c.hidden) return;
+  c.innerHTML = `<span class="lbl">Fuentes</span>` + FUENTES.map((f, i) => `
+    <span class="fuente ${i === ACTIVA ? "on" : ""}" data-i="${i}">
+      <b>${esc(f.nombre)}</b>
+      <span class="n">${f.rows.length}</span>
+      <select data-tipo="${i}" title="Etiqueta el tipo de inspección de esta fuente">
+        <option value="" ${!f.tipo ? "selected" : ""}>sin tipo</option>
+        <option value="externa" ${f.tipo === "externa" ? "selected" : ""}>externa</option>
+        <option value="interna" ${f.tipo === "interna" ? "selected" : ""}>interna</option>
+      </select>
+      <button data-quitar="${i}" title="Quitar" aria-label="Quitar ${esc(f.nombre)}">×</button>
+    </span>`).join("");
+}
 
-  if (map.parque == null || map.wtg == null) {
+$("#fuentes").addEventListener("click", e => {
+  const q = e.target.closest("[data-quitar]");
+  if (q) {
+    FUENTES.splice(+q.dataset.quitar, 1);
+    ACTIVA = Math.min(ACTIVA, FUENTES.length - 1);
+    if (!FUENTES.length) { $("#btnClear").click(); return; }
+    pintarFuentes(); pintarMapeo(FUENTES[ACTIVA].headers, FUENTES[ACTIVA].map); recalcular();
+    return;
+  }
+  const f = e.target.closest(".fuente");
+  if (f && !e.target.matches("select")) {
+    ACTIVA = +f.dataset.i;
+    pintarFuentes(); pintarMapeo(FUENTES[ACTIVA].headers, FUENTES[ACTIVA].map);
+  }
+});
+$("#fuentes").addEventListener("change", e => {
+  const s = e.target.closest("[data-tipo]");
+  if (!s) return;
+  FUENTES[+s.dataset.tipo].tipo = s.value;
+  recalcular();
+});
+
+function recalcular() {
+  if (!FUENTES.length) return;
+  const opt = leerOpciones();
+  if (FUENTES[ACTIVA]) FUENTES[ACTIVA].map = mapeoActual();
+
+  const listas = FUENTES.filter(f => f.map.parque != null && f.map.wtg != null);
+  if (!listas.length) {
     $("#stepOut").hidden = true;
     $("#parseInfo").textContent = "Faltan columnas obligatorias: parque y turbina.";
     return;
   }
 
-  const { filas, excluidas, ambiguas } = construir(TABLA.rows, TABLA.headers, map, opt);
+  let filas = [], excluidas = [], ambiguas = 0;
+  for (const fu of listas) {
+    const r = construir(fu.rows, fu.headers, fu.map, opt);
+    for (const x of r.filas) {
+      x.fuente = fu.nombre;
+      // El tipo separa campañas: la misma turbina inspeccionada por fuera y por
+      // dentro es trabajo distinto y no debe fundirse en un solo registro.
+      if (fu.tipo) { x.tipo = fu.tipo; x.clave += "#" + fu.tipo; }
+    }
+    filas = filas.concat(r.filas);
+    excluidas = excluidas.concat(r.excluidas);
+    ambiguas += r.ambiguas;
+  }
+
   const errs = validar(filas, excluidas, ambiguas, opt);
   const met = metricas(filas, opt);
   ESTADO = { filas, errs, met, opt };
 
   $("#stepOut").hidden = false;
   render();
-  try { localStorage.setItem("tablero-map", JSON.stringify(map)); } catch (e) { /* modo privado */ }
+  try { localStorage.setItem("tablero-map", JSON.stringify(FUENTES[ACTIVA].map)); }
+  catch (e) { /* modo privado */ }
 }
 
-function cargar(texto) {
+function cargar(texto, agregar, nombre) {
   const t = String(texto || "").replace(/^﻿/, "");
   if (!t.trim()) { $("#parseInfo").textContent = "No hay nada que leer."; return; }
 
@@ -2132,31 +2221,51 @@ function cargar(texto) {
   const headers = grid[hIdx].map((h, i) => String(h).trim() || `col ${i + 1}`);
   const rows = grid.slice(hIdx + 1);
 
-  TABLA = { headers, rows };
   let map = autoMap(headers);
-  try {
-    const g = JSON.parse(localStorage.getItem("tablero-map") || "null");
-    if (g && Object.values(g).every(v => v < headers.length)) map = Object.assign(map, g);
-  } catch (e) { /* ignorar */ }
+  if (!agregar) {
+    try {                                          // el mapeo recordado solo aplica
+      const g = JSON.parse(localStorage.getItem("tablero-map") || "null");
+      if (g && Object.values(g).every(v => v < headers.length)) map = Object.assign(map, g);
+    } catch (e) { /* ignorar */ }
+  }
 
+  const fu = { id: ++SEQ, nombre: nombre || `Fuente ${(agregar ? FUENTES.length : 0) + 1}`,
+               headers, rows, map, tipo: "" };
+  if (agregar) FUENTES.push(fu); else FUENTES = [fu];
+  ACTIVA = FUENTES.length - 1;
+
+  pintarFuentes();
   pintarMapeo(headers, map);
   $("#stepMap").hidden = false;
   const nom = { "\t": "tabulaciones", ",": "comas", ";": "punto y coma" }[delim];
-  $("#parseInfo").textContent = `${rows.length} filas · ${headers.length} columnas · separado por ${nom}`;
+  const totF = FUENTES.reduce((a, f) => a + f.rows.length, 0);
+  $("#parseInfo").textContent = FUENTES.length > 1
+    ? `${FUENTES.length} fuentes · ${totF} filas en total`
+    : `${rows.length} filas · ${headers.length} columnas · separado por ${nom}`;
   recalcular();
 }
 
 $("#btnParse").onclick = () => cargar($("#raw").value);
+$("#btnAdd").onclick = () => {
+  if (!FUENTES.length) return cargar($("#raw").value);
+  cargar($("#raw").value, true);
+  $("#raw").value = "";
+  $("#raw").focus();
+};
 $("#btnClear").onclick = () => {
-  $("#raw").value = ""; TABLA = null; ESTADO = null;
-  $("#stepMap").hidden = true; $("#stepOut").hidden = true; $("#parseInfo").textContent = "";
+  $("#raw").value = ""; FUENTES = []; ACTIVA = 0; ESTADO = null;
+  $("#stepMap").hidden = true; $("#stepOut").hidden = true;
+  $("#fuentes").hidden = true; $("#parseInfo").textContent = "";
+  pintarRegla(); armarParque(); pintarParque(false);
   $("#raw").focus();
 };
 $("#file").onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   const r = new FileReader();
-  r.onload = () => { $("#raw").value = r.result; cargar(r.result); };
+  const nom = f.name.replace(/\.[^.]+$/, "");
+  r.onload = () => { $("#raw").value = r.result; cargar(r.result, FUENTES.length > 0, nom); };
   r.readAsText(f, "utf-8");
+  e.target.value = "";                             // permite reabrir el mismo archivo
 };
 ["optDayFirst", "optSla", "optWarn", "optExcludeSummary", "optStandbyDia"].forEach(id => {
   $("#" + id).addEventListener("change", recalcular);
@@ -2171,10 +2280,16 @@ ta.addEventListener("paste", () => setTimeout(() => cargar(ta.value), 0));
 ["dragenter", "dragover"].forEach(ev => ta.addEventListener(ev, e => { e.preventDefault(); ta.classList.add("drag"); }));
 ["dragleave", "drop"].forEach(ev => ta.addEventListener(ev, e => { e.preventDefault(); ta.classList.remove("drag"); }));
 ta.addEventListener("drop", e => {
-  const f = e.dataTransfer.files[0]; if (!f) return;
-  const r = new FileReader();
-  r.onload = () => { ta.value = r.result; cargar(r.result); };
-  r.readAsText(f, "utf-8");
+  const fs = [...e.dataTransfer.files];
+  if (!fs.length) return;
+  fs.forEach((f, i) => {                           // varios archivos de una vez
+    const r = new FileReader();
+    r.onload = () => {
+      ta.value = r.result;
+      cargar(r.result, FUENTES.length > 0 || i > 0, f.name.replace(/\.[^.]+$/, ""));
+    };
+    r.readAsText(f, "utf-8");
+  });
 });
 
 /* Tema */
@@ -2241,7 +2356,10 @@ iniciarParque();                                  // el parque también, en repo
   $("#" + id).addEventListener("input", () => { if (!ESTADO) { pintarRegla(); armarParque(); } }));
 
 // ?demo carga el ejemplo solo: sirve para compartir un enlace que se explica solo.
+// ?tab=<id> abre una pestaña concreta, para enlazar directo a un hallazgo.
 if (/(^|[?&])demo(=|&|$)/.test(location.search)) $("#btnDemo").click();
+const pedida = (location.search.match(/[?&]tab=([a-z]+)/) || [])[1];
+if (pedida && $("#tab-" + pedida)) activarTab($("#tab-" + pedida), false);
 </script>
 </body>
 </html>
