@@ -184,6 +184,7 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
 
   <label class="chk"><input type="checkbox" id="chkGirar" checked> Girar los rotores</label>
   <label class="chk"><input type="checkbox" id="chkSolo"> Solo pendientes</label>
+  <label class="chk" title="En vista país: oculta parques al día (0 atrasadas). Ayuda a ver dónde hay cola de subida."><input type="checkbox" id="chkSoloAtrasadas"> Solo con atrasadas</label>
 
   <div class="sep"></div>
   <h4 style="margin-top:12px">Consultar</h4>
@@ -1778,9 +1779,12 @@ function colocarPinsPais() {
   const offsOsm = cargarOffsetsOsm();
   let nAnclados = 0;
 
+  const soloAtr = !!( $("#chkSoloAtrasadas") && $("#chkSoloAtrasadas").checked );
   for (const { p, i } of parquesFiltrados()) {
     const r = resumenParque(p);
     if (!coordOk(r.lat, r.lon)) continue;
+    // Filtro de decisión: solo parques con cola de subida (atrasadas > 0).
+    if (soloAtr && !(r.atrasadas > 0)) continue;
     const col = colorEstado(r.estado);
     const tam = tamanoPinPais(r.pctAtraso);
     const pos = { lat: r.lat, lng: r.lon };
@@ -1863,7 +1867,9 @@ function colocarPinsPais() {
       { lat: CHILE_BOUNDS.north, lng: CHILE_BOUNDS.east }
     ));
   }
-  $("#pie").innerHTML = `${nPins} parque(s) · color = peor estado · <b>tamaño ∝ % atrasadas</b>` +
+  $("#pie").innerHTML = `${nPins} parque(s)` +
+    (soloAtr ? " con atrasadas" : "") +
+    ` · color = peor estado · <b>tamaño ∝ % atrasadas</b>` +
     (nAnclados ? ` · <span style="color:#9ec5ff">${nAnclados} anclado(s) OSM</span>` : "") +
     `<br>Clic en un pin para entrar · etiqueta = nº atrasadas (o total si al día)` +
     (nAnclados ? " · anillo celeste = re-anclado OSM" : "");
@@ -2048,7 +2054,7 @@ async function toggleVistaPais() {
   contar();
   await aplicarMotor();
   if (VISTA_PAIS) {
-    avisar("Vista país: un pin por parque. El color es el <b>peor</b> estado de subida. Doble clic para entrar.", 7000);
+    avisar("Vista país: color = peor estado · tamaño = % atrasadas · etiqueta = nº atrasadas. «Solo con atrasadas» oculta los al día.", 8000);
   }
 }
 
@@ -2205,6 +2211,11 @@ $("#selMotor").onchange = () => {
   aplicarMotor();
 };
 $("#btnPais").onclick = toggleVistaPais;
+if ($("#chkSoloAtrasadas")) {
+  $("#chkSoloAtrasadas").onchange = () => {
+    if (VISTA_PAIS) colocarPinsPais();
+  };
+}
 $("#btnOsm").onclick = toggleOsm;
 function syncBotonesOffset() {
   const offs = cargarOffsetsOsm();

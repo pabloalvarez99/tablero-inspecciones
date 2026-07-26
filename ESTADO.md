@@ -4,53 +4,48 @@
 
 | URL | Qué |
 |-----|-----|
-| https://tablero-iner.vercel.app | Tablero (prod aliasado mid-sesión #48; cupo free volvió a cortar) |
-| `?demo&tab=subidas` | Demo PE Echo · 19 atrapadas t2 |
-| `?demo&tab=avance` | Ranking prioridad de subida (score t2) |
-| https://tablero-iner.vercel.app/mapa-3d.html | Pin: color estado · **tamaño % atrasadas** · badge OSM |
-| https://tablero-iner.vercel.app/prevuelo | Checklist + huella |
+| https://tablero-iner.vercel.app | Tablero (prod mid-sesión #48; #50+ puede estar solo en `main`) |
+| `?demo&tab=avance` | Ranking t2 + copiar texto |
+| `?demo&tab=subidas` | PE Echo · informe HTML t2 |
+| mapa-3d · Vista país | Tamaño ∝ % atrasadas · **Solo con atrasadas** |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 523 ok (263 tablero + 113 sheets + 76 mapa + 17 checklist + 33 xlsx + 21 clima)
+→ 527 ok (267 tablero + 113 sheets + 76 mapa + 17 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- Prod actualizado en ronda #48 (`8656bf0` → alias tablero-iner.vercel.app).
-- Ronda #49: de nuevo tope free `api-deployments-free-per-day`. Código en `main`.
-- **Re-copiar `Codigo.gs`** (score t2 en resumen y correo).
+- #48 prod OK (`8656bf0`). Luego free tier 100/día de nuevo.
+- **Copiar `Codigo.gs`** al workbook (score t2).
 
-## Entregado (#37–49)
+## Entregado (#48–50)
 
 | # | Mejora |
 |---|--------|
-| 37–47 | Dual clima, auto-cruce, t2 Worker→Zoomable, PE Echo, CSV/drill, GS |
-| 48 | **Ranking score t2** en Avance + coropleto **tamaño pin** por % atrasadas |
-| 49 | **Informe HTML hueco t2** + `scoreDesatascarT2_` paridad GS |
+| 48 | Ranking score t2 en Avance + coropleto tamaño pin |
+| 49 | Informe HTML hueco t2 + score GS paridad |
+| 50 | Copiar ranking (texto plano) + filtro mapa «Solo con atrasadas» |
 
 ## Siguiente cola
 
-1. Global Wind Atlas / recurso medio estático catálogo Chile  
-2. Leyenda visual tamaño pin (0 % / 50 % / 100 %) en panel  
-3. Diff instantáneas operativas con delta t2  
-4. Redeploy Vercel si hay cupo  
+1. Global Wind Atlas / recurso medio estático Chile  
+2. Diff instantáneas con delta t2  
+3. Redeploy Vercel  
 
 ### Ideas nuevas
 
-1. Botón “copiar ranking t2” al portapapeles (texto plano para WhatsApp/Teams).  
-2. Filtro vista país: solo parques con atrasadas > 0.  
-3. Score t2 en export CSV de hallazgos / informe markdown.
+1. Optgroup vista país por región con subtotal de atrasadas.  
+2. Web Share API del informe t2 en móvil.  
+3. Columna score t2 en hoja resumen de Apps Script.
 
 ### API / fuente
 
-- Open-Meteo 10/100 · Overpass OSM — en uso.  
-- **Global Wind Atlas** (valores medios públicos por región Chile).  
-- ERA5-Land multi-año Open-Meteo archive.
-
-## Cómo seguir
+- Open-Meteo · Overpass OSM — en uso.  
+- **Global Wind Atlas**.  
+- ERA5-Land multi-año.
 
 ```bash
 cd C:\Users\Administrator\Desktop\tablero-iner

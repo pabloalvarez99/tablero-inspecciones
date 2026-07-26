@@ -1585,6 +1585,19 @@ function rankingDesatascarT2(resumen, sla) {
     .sort((a, b) => b.score - a.score || b.atrapadaT2 - a.atrapadaT2);
 }
 
+/** Texto plano del ranking para WhatsApp/Teams (sin HTML). */
+function textoRankingT2(resumen, sla) {
+  const rk = rankingDesatascarT2(resumen, sla);
+  if (!rk.length) return "Sin atrapadas t2.";
+  const lineas = ["Prioridad de subida (t2)", "score = atrapadas × (1 + med días / " + (sla || 14) + ")", ""];
+  rk.forEach((r, i) => {
+    lineas.push((i + 1) + ". " + r.parque + " — " + r.atrapadaT2 + " atrap." +
+      (r.medDiasT2 != null ? ", med " + r.medDiasT2 + " d" : "") +
+      ", sc " + r.score);
+  });
+  return lineas.join("\n");
+}
+
 /**
  * Resumen del hueco Worker → Zoomable sobre el estado actual por turbina.
  * atrapada ≈ Worker×WTG − Zoomable cuando hay columna Worker (o inspeccionadas sin Zoomable si no).
@@ -2642,7 +2655,9 @@ function render() {
     h += `<h3 class="blk">Prioridad de subida (hueco t2)</h3>
       <p class="note">Score = atrapadas × (1 + mediana de días / ${opt.sla}).
       Más turbinas y más antiguas suben en la lista. No es un KPI de productividad: es
-      <em>dónde conviene empujar la subida a Zoomable hoy</em>.</p>`;
+      <em>dónde conviene empujar la subida a Zoomable hoy</em>.
+      <button type="button" id="btnCopiarRankT2" style="font-size:12px;margin-left:8px">Copiar ranking</button>
+      <span class="stat-line" id="rankT2Msg"></span></p>`;
     h += tabla(
       [{ t: "#" }, { t: "Parque" }, { t: "Atrapadas", num: true }, { t: "Med. días", num: true },
        { t: "Score", num: true }],
@@ -2716,6 +2731,19 @@ function render() {
   h += lineaTiempoCampana(filas, met, opt);
 
   $("#v-avance").innerHTML = h;
+  if ($("#btnCopiarRankT2")) {
+    $("#btnCopiarRankT2").onclick = async () => {
+      const txt = textoRankingT2(met.resumen, opt.sla);
+      const msg = $("#rankT2Msg");
+      try {
+        await navigator.clipboard.writeText(txt);
+        if (msg) msg.textContent = "Ranking copiado.";
+      } catch (e) {
+        if (msg) msg.textContent = "No se pudo copiar. Seleccioná el texto a mano.";
+      }
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
+    };
+  }
 
   /* ── Subidas ── */
   h = barraH(
