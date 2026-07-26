@@ -75,7 +75,8 @@ globalThis.__T = {
   csvPronosticoDual, instantaneaClima, contrastarInstantaneasClima,
   parseWorker, enAppCaptura, estacionCadena, resumenHuecoT2, csvHuecoT2,
   scoreDesatascarT2, rankingDesatascarT2, textoRankingT2, tsvRankingT2, informeHuecoT2Html,
-  parseTsvRankingT2, filasDesdeRankingT2, diffRankingT2, textoDiffRankingT2, htmlDiffRankingT2,
+  parseTsvRankingT2, filasDesdeRankingT2, diffRankingT2, diffTsvRankingT2Textos,
+  textoDiffRankingT2, htmlDiffRankingT2,
   packRankingT2Local, parseRankingT2Local, guardarRankingT2Local, cargarRankingT2Local,
   diffInstantaneas, scoreTotalT2,
   CAUSAS_USER,
@@ -864,6 +865,19 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("cargar local Echo", cargado.filas[0].parque, "PE Echo");
   const dLocal = T.diffRankingT2(cargado.filas, ahoraRk);
   eq("diff vs local dAtr", dLocal.dAtr, (8 + 6 + 5) - (19 + 3 + 4));
+
+  const tsvAntes = T.tsvRankingT2([
+    { parque: "PE Echo", atrapadaT2: 19, medDiasT2: 20 },
+    { parque: "PE Costa", atrapadaT2: 3, medDiasT2: 5 }
+  ], 14);
+  const tsvAhora = T.tsvRankingT2([
+    { parque: "PE Echo", atrapadaT2: 8, medDiasT2: 12 },
+    { parque: "PE Costa", atrapadaT2: 5, medDiasT2: 6 }
+  ], 14);
+  const dTxt = T.diffTsvRankingT2Textos(tsvAntes, tsvAhora);
+  eq("diff textos ok", dTxt.ok, true);
+  eq("diff textos Echo bajó", dTxt.porParque.find(p => p.parque === "PE Echo").dAtr, -11);
+  eq("diff textos basura", T.diffTsvRankingT2Textos("xxx", tsvAhora).ok, false);
 
   const htmlT2 = T.informeHuecoT2Html(bT2.filas, mT2, opt);
   eq("html t2 doctype", /<!doctype html>/i.test(htmlT2), true);

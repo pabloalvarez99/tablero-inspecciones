@@ -226,6 +226,21 @@ function rankingPrioridadT2_(resumen, sla) {
 }
 
 /**
+ * TSV del ranking t2 (paridad con el tablero). Sin personas ni observaciones:
+ * sirve para pegar en Sheets o guardar como «ranking de la semana».
+ */
+function tsvRankingT2_(resumen, sla) {
+  const prio = rankingPrioridadT2_(resumen, sla);
+  const cab = 'rank\tparque\tatrapadas\tmed_dias\tscore';
+  if (!prio.list.length) return cab + '\n';
+  const lineas = prio.list.map(function (r, i) {
+    return [i + 1, r.parque, r.atrapadaT2,
+      r.medDiasT2 != null ? r.medDiasT2 : '', r.score].join('\t');
+  });
+  return cab + '\n' + lineas.join('\n');
+}
+
+/**
  * Recorta el asunto del correo para la bandeja (Gmail corta ~100 caracteres).
  * Conserva prefijos de triage ([Subida], [Calidad dato]) al inicio y, si cabe,
  * el tramo « · 1º Parque» al final: es lo que decide la acción al abrir.
@@ -1072,12 +1087,21 @@ function enviarResumen() {
              (rojo ? 'color:#c0392b' : '') + '">' + v + '</td>';
     }).join('') + '</tr></table>';
   if (prioHead.top) {
-    html += '<p style="margin:0 0 16px;font-size:13px;color:#616e7c">' +
+    html += '<p style="margin:0 0 8px;font-size:13px;color:#616e7c">' +
             'Prioridad de subida #1: <b>' + prioHead.top.parque + '</b> · ' +
             prioHead.top.atrapadaT2 + ' atrapadas · sc ' + prioHead.top.score +
             (prioHead.list.length > 1 ? ' · ' + prioHead.list.length + ' parques con hueco t2' : '') +
             (porVencer ? ' · ' + porVencer + ' por vencer' : '') +
             '.</p>';
+    // Bloque TSV: quien solo lee el correo puede pegarlo en Sheets y
+    // compararlo la semana siguiente con «Comparar con .tsv» del tablero.
+    const tsvRank = tsvRankingT2_(m.resumen, CFG.slaDias);
+    html += '<p style="margin:0 0 4px;font-size:12px;color:#9aa5b1">' +
+            'Ranking t2 (TSV, sin personas — copiar y pegar en Sheets):</p>';
+    html += '<pre style="margin:0 0 16px;padding:10px 12px;background:#f5f7fa;' +
+            'border:1px solid #e4e7eb;border-radius:3px;font-size:11px;' +
+            'font-family:ui-monospace,Consolas,monospace;white-space:pre;overflow:auto">' +
+            tsvRank.replace(/</g, '&lt;') + '</pre>';
   }
 
   if (urgentes.length) {

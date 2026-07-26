@@ -71,7 +71,7 @@ src += `
 globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, aMinutosONull_,
                    aHora_, mediana_, estimarCampana_, clasificar_, aWorker_, enAppCaptura_,
                    estacionCadena_, scoreDesatascarT2_, rankingPrioridadT2_,
-                   truncarAsuntoCorreo_, construirAsuntoResumen_,
+                   truncarAsuntoCorreo_, construirAsuntoResumen_, tsvRankingT2_,
                    claveParque_, normalizarWtg_, mapearColumnas_, minutosDelTexto_,
                    validarAhora, construirResumen, enviarResumen, CFG };`;
 
@@ -365,6 +365,12 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   eq("construir asunto ≤ max", asu.length <= (G.CFG.maxAsunto || 100), true);
   eq("construir tiene 1º o sc", /1º |sc /.test(asu), true);
   eq("construir prefijo Subida", asu.indexOf("[Subida]") === 0, true);
+
+  const tsvGs = G.tsvRankingT2_(mHueco.resumen, 14);
+  eq("tsv GS cabecera", tsvGs.indexOf("rank\tparque") === 0, true);
+  eq("tsv GS Echo", /PE Echo/.test(tsvGs), true);
+  eq("correo incluye pre TSV", /<pre[\s\S]*rank\tparque/.test(CORREOS[0].htmlBody), true);
+  eq("correo TSV ranking título", /Ranking t2 \(TSV/.test(CORREOS[0].htmlBody), true);
 }
 
 // Restaurar la hoja original para las pruebas de salida

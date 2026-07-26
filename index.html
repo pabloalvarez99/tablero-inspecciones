@@ -1790,6 +1790,23 @@ function diffRankingT2(antes, ahora) {
   };
 }
 
+/**
+ * Diff directo entre dos textos TSV (p. ej. el del correo GS de dos semanas).
+ * No requiere planilla cargada: solo conteos exportados.
+ */
+function diffTsvRankingT2Textos(antesTxt, ahoraTxt) {
+  const a = parseTsvRankingT2(antesTxt);
+  if (!a.ok) return { ok: false, mensaje: "TSV anterior: " + (a.mensaje || "inválido") };
+  const b = parseTsvRankingT2(ahoraTxt);
+  if (!b.ok) return { ok: false, mensaje: "TSV actual: " + (b.mensaje || "inválido") };
+  const dif = diffRankingT2(a.filas, b.filas);
+  if (dif.ok) {
+    dif.nAntes = a.n;
+    dif.nAhora = b.n;
+  }
+  return dif;
+}
+
 /** Texto plano del diff (copiable a chat/correo; sin filas de planilla). */
 function textoDiffRankingT2(dif) {
   if (!dif || !dif.ok) return (dif && dif.mensaje) || "Diff no válido.";
