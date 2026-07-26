@@ -60,6 +60,25 @@ button.go { background: var(--beam); border-color: var(--beam); color: #04070B; 
 }
 .firmas .tools { display: flex; gap: 6px; margin-top: 8px; }
 .firmas .tools button { padding: 4px 10px; font-size: 12px; }
+.huella-box {
+  display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+  margin-top: 18px; padding: 14px 16px; background: var(--panel);
+  border: 1px solid var(--rule); border-radius: 3px;
+}
+.huella-box .lbl {
+  font-family: var(--data); font-size: 10px; color: var(--faint);
+  letter-spacing: .1em; text-transform: uppercase; display: block; margin-bottom: 6px;
+}
+.huella-box .hint { font-size: 12.5px; color: var(--muted); margin: 0 0 8px; max-width: 48ch; }
+.huella-box code {
+  font-family: var(--data); font-size: 14px; letter-spacing: .06em;
+  color: var(--beam); background: color-mix(in srgb, var(--ink) 50%, var(--panel));
+  padding: 4px 8px; border-radius: 2px;
+}
+#huellaCanvas {
+  width: 96px; height: 96px; border: 1px solid var(--rule); border-radius: 2px;
+  image-rendering: pixelated; background: #fff;
+}
 .foot { margin-top: 24px; font-family: var(--data); font-size: 11px; color: var(--faint); }
 @media print {
   body { background: #fff; color: #000; padding: 0; }
@@ -109,8 +128,20 @@ button.go { background: var(--beam); border-color: var(--beam); color: #04070B; 
       <div class="tools no-print"><button type="button" data-clear="firmaObs">Borrar firma</button></div>
     </div>
   </div>
+
+  <div class="huella-box">
+    <div>
+      <span class="lbl">Huella del pre-vuelo</span>
+      <p class="hint">Código local derivado del contenido (parque, fecha, casillas). Cambia si se marca o desmarca algo.
+        No sale a ningún servidor. Sirve para comparar dos capturas o dos turnos.</p>
+      <code id="huellaTxt">—</code>
+      <button type="button" class="no-print" id="btnCopiarHuella" style="margin-left:8px;padding:4px 10px;font-size:12px">Copiar</button>
+    </div>
+    <canvas id="huellaCanvas" width="120" height="120" aria-label="Patrón visual de la huella"></canvas>
+  </div>
+
   <p class="foot">Checklist de demostración · no sustituye el manual del operador ni la normativa DGAC/ANAC.
-    Firmas y marcas se guardan solo en este navegador. Exportar PNG no sube nada a un servidor.</p>
+    Firmas, marcas y huella se guardan solo en este navegador. Exportar PNG no sube nada a un servidor.</p>
 </div>
 <script>
 "use strict";
@@ -250,6 +281,82 @@ function contar() {
   const on = boxes.filter(b => b.checked).length;
   $("#pct").textContent = String(on);
   $("#restan").textContent = on === boxes.length ? "listo para despegar (si el go es sí)" : `${boxes.length - on} pendientes`;
+  actualizarHuella();
+}
+
+/**
+ * Hash FNV-1a 32-bit del contenido operativo (sin firmas canvas).
+ * Estable entre navegadores para el mismo set de casillas + meta.
+ */
+function fnv1a(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+/** Cadena canónica del pre-vuelo: meta + casillas ordenadas. */
+function canonChecklist() {
+  const checks = [];
+  document.querySelectorAll("#listas input[type=checkbox]").forEach(b => {
+    checks.push(b.dataset.k + "=" + (b.checked ? "1" : "0"));
+  });
+  checks.sort();
+  return [
+    "v1",
+    "p=" + ($("#parque").value || "").trim().toLowerCase(),
+    "f=" + ($("#fecha").value || ""),
+    "e=" + ($("#equipo").value || "").trim().toLowerCase(),
+    "d=" + ($("#drone").value || "").trim().toLowerCase(),
+    "c=" + checks.join("&")
+  ].join("|");
+}
+
+function huellaChecklist() {
+  return fnv1a(canonChecklist());
+}
+
+/** Patrón 12×12 a partir del hash: huella visual, no es un QR ISO. */
+function dibujarHuella(canvas, hex) {
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  const n = 12;
+  const cell = Math.floor(Math.min(canvas.width, canvas.height) / n);
+  const pad = Math.floor((canvas.width - cell * n) / 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // Expandir hex a bits
+  let bits = "";
+  for (let i = 0; i < hex.length; i++) {
+    bits += parseInt(hex[i], 16).toString(2).padStart(4, "0");
+  }
+  // Mezcla determinística para llenar 144 celdas
+  let seed = parseInt(hex, 16) || 1;
+  const next = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed;
+  };
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const i = y * n + x;
+      const on = i < bits.length ? bits[i] === "1" : (next() & 1) === 1;
+      // Finder-like corners for visual orientation
+      const corner = (x < 2 && y < 2) || (x >= n - 2 && y < 2) || (x < 2 && y >= n - 2);
+      ctx.fillStyle = corner ? "#0B5FCC" : (on ? "#0A0E13" : "#ffffff");
+      if (corner || on) {
+        ctx.fillRect(pad + x * cell, pad + y * cell, cell - 1, cell - 1);
+      }
+    }
+  }
+}
+
+function actualizarHuella() {
+  const h = huellaChecklist();
+  const el = $("#huellaTxt");
+  if (el) el.textContent = h;
+  dibujarHuella($("#huellaCanvas"), h);
 }
 
 function estado() {
@@ -262,7 +369,8 @@ function estado() {
   });
   return {
     parque: $("#parque").value, fecha: $("#fecha").value,
-    equipo: $("#equipo").value, drone: $("#drone").value, checks, firmas
+    equipo: $("#equipo").value, drone: $("#drone").value, checks, firmas,
+    huella: huellaChecklist()
   };
 }
 
@@ -400,9 +508,19 @@ function exportarPng() {
     }
   });
   y += 150;
+  // Huella + patrón
+  const hu = huellaChecklist();
+  const hc = document.getElementById("huellaCanvas");
   ctx.fillStyle = muted;
   ctx.font = "11px ui-monospace,Consolas,monospace";
-  ctx.fillText("Generado en el navegador · no se envió a ningún servidor", pad, y);
+  ctx.fillText("Huella: " + hu, pad, y);
+  if (hc) {
+    try { ctx.drawImage(hc, W - pad - 72, y - 14, 64, 64); } catch (e) { /* ignore */ }
+  }
+  y += 72;
+  ctx.fillStyle = muted;
+  ctx.font = "11px ui-monospace,Consolas,monospace";
+  ctx.fillText("Generado en el navegador · no se envió a ningún servidor · huella " + hu, pad, y);
 
   c.toBlob(blob => {
     if (!blob) return;
@@ -417,17 +535,30 @@ function exportarPng() {
 }
 
 ["parque","fecha","equipo","drone"].forEach(id => {
-  document.getElementById(id).addEventListener("input", persistir);
+  document.getElementById(id).addEventListener("input", () => { persistir(); actualizarHuella(); });
 });
 $("#btnPrint").onclick = () => print();
 $("#btnPng").onclick = () => exportarPng();
-$("#btnGuardar").onclick = () => { persistir(); alert("Guardado en este navegador (casillas y firmas)."); };
+$("#btnGuardar").onclick = () => { persistir(); alert("Guardado en este navegador (casillas, firmas y huella " + huellaChecklist() + ")."); };
 $("#btnLimpiar").onclick = () => {
   document.querySelectorAll("#listas input[type=checkbox]").forEach(b => { b.checked = false; });
   FIRMAS.forEach(limpiarFirma);
   contar(); persistir();
 };
+if ($("#btnCopiarHuella")) {
+  $("#btnCopiarHuella").onclick = async () => {
+    const h = huellaChecklist();
+    try {
+      await navigator.clipboard.writeText(h);
+      $("#btnCopiarHuella").textContent = "Copiado";
+      setTimeout(() => { $("#btnCopiarHuella").textContent = "Copiar"; }, 1500);
+    } catch (e) {
+      $("#btnCopiarHuella").textContent = h;
+    }
+  };
+}
 pintar();
+actualizarHuella();
 </script>
 </body>
 </html>

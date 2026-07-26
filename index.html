@@ -2800,7 +2800,9 @@ function render() {
       if (cr.sospechosa > 0) {
         h += `<div class="callout a"><strong>${cr.sospechosa} jornada(s) contaminada(s) con clima bueno.</strong>
           Ese día el viento/visibilidad no justifican la espera. Revisar si el standby debió
-          anotarse aparte o si la hora de inicio está mal.</div>`;
+          anotarse aparte o si la hora de inicio está mal.
+          <button type="button" id="btnCsvSospechosas" style="margin-left:10px;font-size:12px">Exportar sospechosas .csv</button>
+        </div>`;
       }
       h += `<p class="note">Sitio: ${esc(CRUCE_CLIMA.sitio || "—")} ·
         ${esc(CRUCE_CLIMA.rango?.start || "")} → ${esc(CRUCE_CLIMA.rango?.end || "")}
@@ -2863,6 +2865,13 @@ function render() {
   const btnCruce = $("#btnCruceClima");
   if (btnCruce) {
     btnCruce.onclick = () => contrastarClimaHistorico();
+  }
+  const btnCsvS = $("#btnCsvSospechosas");
+  if (btnCsvS && CRUCE_CLIMA && CRUCE_CLIMA.cruce) {
+    btnCsvS.onclick = () => {
+      const csv = csvSospechosas(CRUCE_CLIMA.cruce);
+      bajar(`sospechosas-${isoDia(new Date()) || "hoy"}.csv`, "\uFEFF" + csv, "text/csv");
+    };
   }
 
   /* ── Standby ── */
@@ -3397,29 +3406,39 @@ function calendarioContaminadas(jornadas) {
   return [...porMes.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
 
-/** SVG heatmap mensual: filas = meses, columnas = días 1–31. */
-function heatmapContaminadas(meses, ancho) {
+/**
+ * SVG heatmap mensual: filas = meses, columnas = días 1–31.
+ * opt.hex = true fuerza colores fijos (informe HTML autocontenido sin CSS vars).
+ */
+function heatmapContaminadas(meses, ancho, opt) {
   ancho = ancho || 520;
   if (!meses || !meses.length) return "";
+  const hex = !!(opt && opt.hex);
+  const col = {
+    contam: hex ? "#F2B134" : "var(--caution)",
+    limpia: hex ? "#32D296" : "var(--nominal)",
+    vacio:  hex ? "#2A3644" : "var(--rule)",
+    faint:  hex ? "#5A6B7D" : "var(--faint)",
+    muted:  hex ? "#8093A6" : "var(--muted)"
+  };
   const cel = 14, gap = 2, labelW = 64, topH = 18;
   const maxDias = Math.max(...meses.map(m => m.dias.length));
   const W = labelW + maxDias * (cel + gap);
   const H = topH + meses.length * (cel + gap) + 4;
-  let svg = `<svg width="${Math.min(ancho, W)}" height="${H}" viewBox="0 0 ${W} ${H}"
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.min(ancho, W)}" height="${H}" viewBox="0 0 ${W} ${H}"
     role="img" aria-label="Calendario de jornadas con traslado contaminado">`;
-  // cabecera días 1, 5, 10...
   for (let d = 1; d <= maxDias; d += d === 1 ? 4 : 5) {
     const x = labelW + (d - 1) * (cel + gap);
     svg += `<text x="${x + cel / 2}" y="11" text-anchor="middle"
-      fill="var(--faint)" font-size="9" font-family="var(--data)">${d}</text>`;
+      fill="${col.faint}" font-size="9" font-family="ui-monospace,Consolas,monospace">${d}</text>`;
   }
   meses.forEach((mes, mi) => {
     const y = topH + mi * (cel + gap);
-    svg += `<text x="0" y="${y + cel - 3}" fill="var(--muted)" font-size="10"
-      font-family="var(--data)">${mes.etq}</text>`;
+    svg += `<text x="0" y="${y + cel - 3}" fill="${col.muted}" font-size="10"
+      font-family="ui-monospace,Consolas,monospace">${mes.etq}</text>`;
     mes.dias.forEach((v, di) => {
       const x = labelW + di * (cel + gap);
-      const fill = v === 2 ? "var(--caution)" : v === 1 ? "var(--nominal)" : "var(--rule)";
+      const fill = v === 2 ? col.contam : v === 1 ? col.limpia : col.vacio;
       const op = v === 0 ? "0.35" : "0.95";
       svg += `<rect x="${x}" y="${y}" width="${cel}" height="${cel}" rx="2"
         fill="${fill}" opacity="${op}">
@@ -3429,6 +3448,60 @@ function heatmapContaminadas(meses, ancho) {
   });
   svg += `</svg>`;
   return svg;
+}
+
+/**
+ * Sitios de clima sugeridos desde lat/lon de la planilla.
+ * Un punto por parque = centroide de las turbinas con coordenadas.
+ * No sale a la red: solo prepara {nombre, lat, lon} locales.
+ */
+function sitiosDesdePlanilla(filas) {
+  const map = new Map();
+  for (const f of filas || []) {
+    if (!f || f.lat == null || f.lon == null) continue;
+    if (!Number.isFinite(f.lat) || !Number.isFinite(f.lon)) continue;
+    if (Math.abs(f.lat) > 90 || Math.abs(f.lon) > 180) continue;
+    if (f.lat === 0 && f.lon === 0) continue;
+    const k = f.clave || claveParque(f.parque || "");
+    if (!k) continue;
+    if (!map.has(k)) {
+      map.set(k, { nombre: f.parque || k, lat: 0, lon: 0, n: 0, clave: k });
+    }
+    const g = map.get(k);
+    g.lat += f.lat; g.lon += f.lon; g.n++;
+    if (f.parque) g.nombre = f.parque;
+  }
+  return [...map.values()]
+    .filter(g => g.n > 0)
+    .map(g => ({
+      nombre: g.nombre,
+      lat: g.lat / g.n,
+      lon: g.lon / g.n,
+      n: g.n,
+      clave: g.clave,
+      dePlanilla: true
+    }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/**
+ * CSV de jornadas sospechosas (contaminadas con clima verde).
+ * Solo fecha, parque, horas y lectura: sin observaciones ni personas.
+ */
+function csvSospechosas(cruce) {
+  const rows = (cruce && cruce.rows) || [];
+  const sus = rows.filter(r => r.lectura === "sospechosa");
+  const cab = "fecha,parque,traslado_min,standby_min,volables,total_h,lectura";
+  const lineas = sus.map(r => {
+    const f = r.dia || isoDia(r.fecha) || "";
+    const p = String(r.parque || "").replace(/"/g, '""');
+    const tr = r.trasPrim != null ? Math.round(r.trasPrim) : "";
+    const sb = r.standby != null ? Math.round(r.standby) : "";
+    const vol = r.clima ? r.clima.volables : "";
+    const tot = r.clima ? r.clima.total : "";
+    return `${f},"${p}",${tr},${sb},${vol},${tot},sospechosa`;
+  });
+  return cab + "\n" + lineas.join("\n");
 }
 
 /* ── Clima histórico × jornadas contaminadas ─────────────────
@@ -3740,6 +3813,35 @@ function informeHtml() {
     `<tr><td>${esc(l.parque)}</td><td>${fmtFecha(l.fecha)}</td><td class="n">${l.n}</td>` +
     `<td class="n">${l.campana == null ? "—" : l.campana + " d"}</td>` +
     `<td class="n">${l.latencia == null ? "—" : l.latencia + " d"}</td></tr>`).join("");
+
+  // Heatmap embebido con colores fijos: el HTML se abre offline sin el CSS del tablero.
+  const calCont = calendarioContaminadas(met.jornadas || []);
+  const totCont = calCont.reduce((a, m) => a + m.nCont, 0);
+  const totLimp = calCont.reduce((a, m) => a + m.nLimp, 0);
+  const bloqueHeat = calCont.length
+    ? `<h2>Calendario de contaminación (traslado ≈ standby)</h2>
+<p class="note">Verde = jornada limpia · ámbar = primer traslado ≈ standby (±30 min) ·
+${totCont + totLimp} día(s) con actividad · <strong>${totCont}</strong> contaminado(s).</p>
+<div class="heat">${heatmapContaminadas(calCont, 640, { hex: true })}</div>`
+    : "";
+
+  let bloqueCruce = "";
+  if (CRUCE_CLIMA && CRUCE_CLIMA.cruce) {
+    const cr = CRUCE_CLIMA.cruce;
+    bloqueCruce = `<h2>Clima histórico × contaminadas</h2>
+<p class="note">Sitio ${esc(CRUCE_CLIMA.sitio || "—")} ·
+${esc(CRUCE_CLIMA.rango?.start || "")} → ${esc(CRUCE_CLIMA.rango?.end || "")}.
+<strong>${cr.sospechosa}</strong> sospechosa(s) (clima verde) ·
+<strong>${cr.explicable}</strong> explicable(s) por clima adverso.</p>
+<table><thead><tr><th>Fecha</th><th>Parque</th><th class="n">Traslado</th><th class="n">Standby</th><th>Lectura</th></tr></thead>
+<tbody>${cr.rows.filter(r => r.contaminada).slice(0, 30).map(r =>
+  `<tr><td>${esc(r.dia || "")}</td><td>${esc(r.parque || "")}</td>` +
+  `<td class="n">${r.trasPrim != null ? Math.round(r.trasPrim) : "—"}</td>` +
+  `<td class="n">${r.standby != null ? Math.round(r.standby) : "—"}</td>` +
+  `<td class="${r.lectura === "sospechosa" ? "a" : r.lectura === "explicable" ? "c" : ""}">${esc(r.lectura)}</td></tr>`
+).join("")}</tbody></table>`;
+  }
+
   return `<!doctype html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -3759,6 +3861,7 @@ th,td{text-align:left;padding:7px 9px;border-bottom:1px solid #1B242F}
 th{font:10px Cascadia Mono,Consolas,monospace;color:#5A6B7D;letter-spacing:.08em;text-transform:uppercase}
 td.n{font-family:Cascadia Mono,Consolas,monospace;text-align:right}
 .note{color:#8093A6;font-size:13px;margin:0 0 14px;max-width:62ch}
+.heat{overflow-x:auto;margin:0 0 8px;padding:8px 0}
 .foot{margin-top:36px;padding-top:14px;border-top:1px solid #253140;font:11px Cascadia Mono,Consolas,monospace;color:#5A6B7D}
 pre.md{white-space:pre-wrap;background:#111820;border:1px solid #253140;border-radius:3px;padding:14px;font:12px Cascadia Mono,Consolas,monospace;color:#B8C4D0;max-height:40vh;overflow:auto}
 @media print{body{background:#fff;color:#111}.k,.pre.md{background:#f4f6f8;border-color:#ccc}th,td{border-color:#ddd}.a{color:#a8201a}.c{color:#7a5500}.o{color:#0a6b48}}
@@ -3773,6 +3876,9 @@ pre.md{white-space:pre-wrap;background:#111820;border:1px solid #253140;border-r
   <div class="k"><span>Reinspecciones</span><b>${met.reinspecciones}</b></div>
   <div class="k"><span>Errores</span><b class="${nBad ? "a" : "o"}">${nBad}</b></div>
   <div class="k"><span>Standby</span><b>${fmtHoras(met.totStandby)} h</b></div>
+  ${met.jorn && met.jorn.contaminadas
+    ? `<div class="k"><span>Traslado contaminado</span><b class="c">${met.jorn.contaminadas}</b></div>`
+    : ""}
 </div>
 ${met.lotes && met.lotes.length ? `<p class="note">Latencia de subida medida <strong>por lote</strong>, no por turbina: restar por máquina suma los días de campaña.</p>` : ""}
 <h2>Avance por parque</h2>
@@ -3781,6 +3887,8 @@ ${met.lotes && met.lotes.length ? `<p class="note">Latencia de subida medida <st
 ${filasLote ? `<h2>Lotes de subida</h2>
 <table><thead><tr><th>Parque</th><th>Fecha lote</th><th class="n">WTG</th><th class="n">Campaña</th><th class="n">Latencia real</th></tr></thead>
 <tbody>${filasLote}</tbody></table>` : ""}
+${bloqueHeat}
+${bloqueCruce}
 <h2>Texto completo (Markdown)</h2>
 <pre class="md">${esc(md)}</pre>
 <p class="foot">HTML autocontenido · sin red · sin datos de planilla crudos · generado en el navegador</p>
@@ -3982,9 +4090,26 @@ function pintarClima() {
       <input type="text" id="climaQ" placeholder="Buscar por nombre, o pegar &quot;-33.45, -70.66&quot;">
       <button class="go" id="climaBuscar">Agregar sitio</button>
       ${CLIMA.sitios.length ? `<button id="climaRefrescar">${CLIMA.cargando ? "Consultando…" : "Actualizar pronóstico"}</button>` : ""}
+      <button type="button" id="climaDesdePlanilla" title="Usa el centroide lat/lon de cada parque en la planilla cargada. Solo se guardan coords en este navegador.">Desde la planilla</button>
       <span class="stat-line" id="climaMsg"></span>
     </div>
     <div id="climaResultados"></div>`;
+
+  // Sugerencias desde coordenadas de la planilla (sin red todavía).
+  if (ESTADO && ESTADO.filas) {
+    const sug = sitiosDesdePlanilla(ESTADO.filas);
+    const ya = new Set(CLIMA.sitios.map(s =>
+      s.lat.toFixed(3) + "," + s.lon.toFixed(3)));
+    const nuevas = sug.filter(s => !ya.has(s.lat.toFixed(3) + "," + s.lon.toFixed(3)));
+    if (sug.length) {
+      h += `<p class="note" style="margin-top:10px">La planilla trae coordenadas en
+        <strong>${sug.length}</strong> parque(s)` +
+        (nuevas.length
+          ? ` · <strong>${nuevas.length}</strong> aún no están en la lista de sitios.`
+          : " · todos ya están agregados.") +
+        ` «Desde la planilla» agrega los que faltan (máx. 12 sitios).</p>`;
+    }
+  }
 
   h += `<h3 class="blk">Umbrales de vuelo</h3>
     <p class="note">El semáforo se calcula con estos límites sobre la ventana de 07:00 a 18:00.
@@ -4061,6 +4186,43 @@ function pintarClima() {
   $("#climaBuscar").onclick = agregarSitio;
   $("#climaQ").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); agregarSitio(); } };
   if ($("#climaRefrescar")) $("#climaRefrescar").onclick = traerPronostico;
+  if ($("#climaDesdePlanilla")) {
+    $("#climaDesdePlanilla").onclick = () => {
+      const msg = $("#climaMsg");
+      if (!ESTADO || !ESTADO.filas || !ESTADO.filas.length) {
+        if (msg) msg.textContent = "Carga una planilla con columnas de latitud y longitud.";
+        return;
+      }
+      const sug = sitiosDesdePlanilla(ESTADO.filas);
+      if (!sug.length) {
+        if (msg) msg.textContent = "La planilla no trae coordenadas usables por parque.";
+        return;
+      }
+      const ya = new Set(CLIMA.sitios.map(s => s.lat.toFixed(3) + "," + s.lon.toFixed(3)));
+      let n = 0;
+      for (const s of sug) {
+        if (CLIMA.sitios.length >= 12) break;
+        const k = s.lat.toFixed(3) + "," + s.lon.toFixed(3);
+        if (ya.has(k)) continue;
+        CLIMA.sitios.push({
+          nombre: s.nombre.slice(0, 48),
+          lat: s.lat,
+          lon: s.lon,
+          parque: s.nombre
+        });
+        ya.add(k);
+        n++;
+      }
+      guardarClima();
+      if (msg) {
+        msg.textContent = n
+          ? `Agregados ${n} sitio(s) desde la planilla.`
+          : "Nada nuevo: esos parques ya estaban en la lista.";
+      }
+      if (n) traerPronostico();
+      else pintarClima();
+    };
+  }
   cont.querySelectorAll("[data-quitarsitio]").forEach(b => {
     b.onclick = () => {
       const s = CLIMA.sitios.splice(+b.dataset.quitarsitio, 1)[0];

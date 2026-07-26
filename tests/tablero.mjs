@@ -64,7 +64,7 @@ globalThis.__T = {
   parseDelimited, sniffDelim, autoMap, construir, validar, metricas,
   parseFecha, parseDur, clasificar, minutosDelTexto, normWtg, expandirListaWtg, informe, informeHtml, tabla, huellaDe,
   serializarReglasCausa, parsearReglasCausa, diffReglasCausa, chispa, estimarCampana,
-  calendarioContaminadas, heatmapContaminadas, CONSULTAS,
+  calendarioContaminadas, heatmapContaminadas, sitiosDesdePlanilla, csvSospechosas, CONSULTAS,
   isoDia, rangoFechasJornadas, urlArchivoClima, agregarClimaPorDia, cruzarContaminadasClima,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
@@ -561,12 +561,52 @@ console.log("— cruce clima histórico × contaminadas —");
   eq("1 sospechosa (clima ok)", cr.sospechosa, 1);
   eq("lectura sospechosa en 22", cr.rows.find(r => r.dia === "2026-06-22").lectura, "sospechosa");
   eq("lectura explicable en 20", cr.rows.find(r => r.dia === "2026-06-20").lectura, "explicable");
+
+  const csv = T.csvSospechosas(cr);
+  eq("csv tiene cabecera", csv.startsWith("fecha,parque"), true);
+  eq("csv una sospechosa", csv.split("\n").length, 2);
+  eq("csv sin obs", !/niebla|observ/i.test(csv), true);
 }
 
-console.log("— informe en markdown —");
-T.setEstado({ filas: bb.filas, errs: ee, met: mm, opt });
+console.log("— sitios desde planilla + heatmap hex —");
+{
+  const filas = [
+    { parque: "PE Alfa", clave: "PEALFA", lat: -22.5, lon: -68.7 },
+    { parque: "PE Alfa", clave: "PEALFA", lat: -22.52, lon: -68.72 },
+    { parque: "PE Beta", clave: "PEBETA", lat: -33.4, lon: -70.6 },
+    { parque: "PE Gamma", clave: "PEGAMMA" }, // sin coords
+    { parque: "PE Cero", clave: "PECERO", lat: 0, lon: 0 },
+  ];
+  const s = T.sitiosDesdePlanilla(filas);
+  eq("dos parques con coords", s.length, 2);
+  eq("centroide alfa lat", Math.abs(s.find(x => x.clave === "PEALFA").lat - (-22.51)) < 1e-9, true);
+  eq("beta n=1", s.find(x => x.clave === "PEBETA").n, 1);
+  eq("vacío seguro", T.sitiosDesdePlanilla([]).length, 0);
+  eq("null seguro", T.sitiosDesdePlanilla(null).length, 0);
+
+  const cal = T.calendarioContaminadas([
+    { fecha: new Date(2026, 5, 20), contaminada: true },
+    { fecha: new Date(2026, 5, 17), contaminada: false }
+  ]);
+  const svgHex = T.heatmapContaminadas(cal, 400, { hex: true });
+  eq("heatmap hex usa #F2B134", /#F2B134/.test(svgHex), true);
+  eq("heatmap hex sin var(--", !/var\(--/.test(svgHex), true);
+  eq("heatmap hex xmlns", /xmlns=/.test(svgHex), true);
+}
+
+console.log("— informe en markdown y HTML con heatmap —");
+// met con jornadas para forzar el bloque de contaminación en el HTML.
+const metConJ = Object.assign({}, mm, {
+  jornadas: [
+    { fecha: new Date(2026, 5, 20), parque: "PE Beta", contaminada: true, trasPrim: 281, standby: 265 },
+    { fecha: new Date(2026, 5, 17), parque: "PE Beta", contaminada: false, trasPrim: 80, standby: 0 }
+  ],
+  jorn: { contaminadas: 1, n: 2, entradaMediana: 16, saltoMedio: 7, pctEntrada: 0.7, nSaltos: 1, sumEntrada: 16, sumSaltos: 12 }
+});
+T.setEstado({ filas: bb.filas, errs: ee, met: metConJ, opt });
 const md = T.informe();
 eq("tiene encabezado", md.startsWith("# Auditoría"), true);
+
 eq("tiene tabla de avance", md.includes("## Avance por parque"), true);
 eq("tiene separación de relojes", md.includes("## Separación de relojes"), true);
 eq("longitud razonable", md.length > 800, true);
@@ -578,6 +618,9 @@ eq("trae kpis", htmlInf.includes("Vuelos reales"), true);
 eq("menciona latencia por lote", /por lote/i.test(htmlInf), true);
 eq("incluye el markdown embebido", htmlInf.includes("## Avance por parque"), true);
 eq("sin scripts externos", !/https?:\/\/cdn|unpkg|jsdelivr/i.test(htmlInf), true);
+eq("html incluye heatmap contaminación", /Calendario de contaminación/.test(htmlInf), true);
+eq("html heatmap con color fijo", /#F2B134/.test(htmlInf), true);
+eq("html KPI traslado contaminado", /Traslado contaminado/.test(htmlInf), true);
 
 console.log(`\n${ok} pruebas ok, ${fail} fallas`);
 process.exit(fail ? 1 : 0);
