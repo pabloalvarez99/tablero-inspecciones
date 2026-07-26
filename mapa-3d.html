@@ -775,33 +775,67 @@ function mTRS(tx, ty, tz, s) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════
-   Motor propio en WebGL
+   Motor propio en WebGL — terreno eólico + aerogeneradores
    ═══════════════════════════════════════════════════════════════════ */
 const VS = `
 attribute vec3 pos; attribute vec3 nor; attribute vec3 col;
 uniform mat4 uVP; uniform mat4 uM;
-varying vec3 vNor; varying vec3 vCol; varying float vDist;
+varying vec3 vNor; varying vec3 vCol; varying vec3 vWPos; varying float vH;
 void main(){
-  vec4 p = uM * vec4(pos,1.0);
-  vNor = mat3(uM) * nor; vCol = col;
-  gl_Position = uVP * p;
-  vDist = gl_Position.z;
+  vec4 w = uM * vec4(pos, 1.0);
+  vWPos = w.xyz;
+  // Normal en espacio mundo (uM es TRS uniforme: basta la parte 3x3).
+  vNor = mat3(uM) * nor;
+  vCol = col;
+  vH = pos.y;
+  gl_Position = uVP * w;
 }`;
+
 const FS = `
 precision mediump float;
-varying vec3 vNor; varying vec3 vCol; varying float vDist;
-uniform vec3 uLuz;
+varying vec3 vNor; varying vec3 vCol; varying vec3 vWPos; varying float vH;
+uniform vec3 uLuz;      // dirección hacia el sol
+uniform vec3 uCam;      // posición de la cámara
+uniform vec3 uTint;     // tinte del rotor / 1,1,1 en el resto
+uniform float uSpec;    // brillo especular (0 terreno, >0 metal)
+uniform vec3 uFogCol;
 void main(){
   vec3 n = normalize(vNor);
-  float d = max(dot(n, normalize(uLuz)), 0.0);
-  vec3 c = vCol * (0.34 + d * 0.78);
-  float niebla = clamp((vDist - 1.6) / 5.0, 0.0, 0.55);
-  c = mix(c, vec3(0.039,0.055,0.075), niebla);
+  // Evita caras negras si la normal sale invertida al escalar.
+  if (!all(equal(n, n))) n = vec3(0.0, 1.0, 0.0);
+
+  vec3 L = normalize(uLuz);
+  vec3 V = normalize(uCam - vWPos);
+  vec3 H = normalize(L + V);
+
+  // Luz hemisferio: cielo frío arriba, suelo cálido abajo.
+  float hemi = n.y * 0.5 + 0.5;
+  vec3 amb = mix(vec3(0.10, 0.09, 0.08), vec3(0.22, 0.28, 0.38), hemi);
+
+  float ndl = max(dot(n, L), 0.0);
+  // Relleno suave del lado en sombra (evita siluetas planas).
+  float wrap = max(dot(n, L) * 0.5 + 0.5, 0.0);
+  vec3 dif = vec3(1.0, 0.96, 0.88) * (ndl * 0.72 + wrap * 0.18);
+
+  float spec = pow(max(dot(n, H), 0.0), 48.0) * uSpec;
+  vec3 base = vCol * uTint;
+  vec3 c = base * (amb + dif) + vec3(1.0, 0.97, 0.92) * spec;
+
+  // Niebla de distancia + tinte de horizonte (cielo crepuscular).
+  float dist = length(uCam - vWPos);
+  float niebla = smoothstep(1.8, 7.5, dist);
+  // Cielo un poco más claro arriba del horizonte.
+  float sky = smoothstep(-0.15, 0.85, vWPos.y);
+  vec3 fog = mix(uFogCol, vec3(0.12, 0.18, 0.28), sky * 0.55);
+  c = mix(c, fog, niebla * 0.72);
+
+  // Gamma aproximada para que no se vea “lavado” en monitores sRGB.
+  c = pow(max(c, 0.0), vec3(0.92));
   gl_FragColor = vec4(c, 1.0);
 }`;
 
 const G = { gl:null, prog:null, buf:{}, listo:false, turbinas:[], giro:0, raf:0,
-            cam:{ az:0.7, el:0.42, dist:2.6 } };
+            cam:{ az:0.7, el:0.42, dist:2.6 }, t0: performance.now() };
 
 function compilar(gl, tipo, src) {
   const s = gl.createShader(tipo);
@@ -811,9 +845,13 @@ function compilar(gl, tipo, src) {
 }
 
 function iniciarGL() {
-  const gl = $("#lienzo").getContext("webgl", { antialias: true, alpha: false });
+  const gl = $("#lienzo").getContext("webgl", {
+    antialias: true, alpha: false, depth: true, powerPreference: "high-performance"
+  });
   if (!gl) throw new Error("Este navegador no tiene WebGL.");
   G.gl = gl;
+  // Extensiones útiles: índices 32-bit y anisotropía no hace falta sin texturas.
+  G.ext32 = gl.getExtension("OES_element_index_uint");
   const p = gl.createProgram();
   gl.attachShader(p, compilar(gl, gl.VERTEX_SHADER, VS));
   gl.attachShader(p, compilar(gl, gl.FRAGMENT_SHADER, FS));
@@ -821,32 +859,44 @@ function iniciarGL() {
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   G.prog = p; gl.useProgram(p);
   gl.enable(gl.DEPTH_TEST);
-  gl.clearColor(0.039, 0.055, 0.075, 1);
+  gl.enable(gl.CULL_FACE);
+  gl.cullFace(gl.BACK);
+  // Cielo de fondo: azul-gris de sala de control, no negro plano.
+  gl.clearColor(0.055, 0.085, 0.12, 1);
   G.loc = {
     pos: gl.getAttribLocation(p, "pos"), nor: gl.getAttribLocation(p, "nor"),
-    col: gl.getAttribLocation(p, "col"), uVP: gl.getUniformLocation(p, "uVP"),
-    uM: gl.getUniformLocation(p, "uM"), uLuz: gl.getUniformLocation(p, "uLuz")
+    col: gl.getAttribLocation(p, "col"),
+    uVP: gl.getUniformLocation(p, "uVP"), uM: gl.getUniformLocation(p, "uM"),
+    uLuz: gl.getUniformLocation(p, "uLuz"), uCam: gl.getUniformLocation(p, "uCam"),
+    uTint: gl.getUniformLocation(p, "uTint"), uSpec: gl.getUniformLocation(p, "uSpec"),
+    uFogCol: gl.getUniformLocation(p, "uFogCol")
   };
+  gl.uniform3f(G.loc.uTint, 1, 1, 1);
+  gl.uniform1f(G.loc.uSpec, 0);
+  gl.uniform3f(G.loc.uFogCol, 0.055, 0.085, 0.12);
   G.listo = true;
 }
 
 function subir(nombre, pos, nor, col, idx) {
   const gl = G.gl;
   const grande = pos.length / 3 > 65535;
+  if (grande && !G.ext32) throw new Error("Malla demasiado grande para este WebGL.");
   const b = { pos:gl.createBuffer(), nor:gl.createBuffer(), col:gl.createBuffer(),
               idx:gl.createBuffer(), n:idx.length, u32:grande };
   gl.bindBuffer(gl.ARRAY_BUFFER, b.pos); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER, b.nor); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(nor), gl.STATIC_DRAW);
-  gl.bindBuffer(gl.ARRAY_BUFFER, b.col); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(col), gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, b.col); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(col), gl.STATIC_DRAW);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.idx);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, grande ? new Uint32Array(idx) : new Uint16Array(idx), gl.STATIC_DRAW);
   G.buf[nombre] = b;
   return b;
 }
 
-function dibujar(b, M) {
+function dibujar(b, M, tint, spec) {
   const gl = G.gl, L = G.loc;
   gl.uniformMatrix4fv(L.uM, false, M);
+  gl.uniform3f(L.uTint, tint[0], tint[1], tint[2]);
+  gl.uniform1f(L.uSpec, spec == null ? 0 : spec);
   gl.bindBuffer(gl.ARRAY_BUFFER, b.pos); gl.enableVertexAttribArray(L.pos); gl.vertexAttribPointer(L.pos,3,gl.FLOAT,false,0,0);
   gl.bindBuffer(gl.ARRAY_BUFFER, b.nor); gl.enableVertexAttribArray(L.nor); gl.vertexAttribPointer(L.nor,3,gl.FLOAT,false,0,0);
   gl.bindBuffer(gl.ARRAY_BUFFER, b.col); gl.enableVertexAttribArray(L.col); gl.vertexAttribPointer(L.col,3,gl.FLOAT,false,0,0);
@@ -854,7 +904,24 @@ function dibujar(b, M) {
   gl.drawElements(gl.TRIANGLES, b.n, b.u32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
 }
 
-const SUB = 5;
+/** Interpola color en una rampa de paradas {t, c:[r,g,b]}. */
+function rampa(t, stops) {
+  t = Math.max(0, Math.min(1, t));
+  for (let i = 1; i < stops.length; i++) {
+    if (t <= stops[i].t) {
+      const a = stops[i-1], b = stops[i];
+      const u = (t - a.t) / Math.max(1e-6, b.t - a.t);
+      return [
+        a.c[0] + (b.c[0]-a.c[0])*u,
+        a.c[1] + (b.c[1]-a.c[1])*u,
+        a.c[2] + (b.c[2]-a.c[2])*u
+      ];
+    }
+  }
+  return stops[stops.length-1].c.slice();
+}
+
+const SUB = 7; // malla más densa: el relieve se lee sin “bloques”
 function construirTerreno() {
   if (!ELEV) return;
   const n = (MALLA - 1) * SUB + 1, hs = [], { bbox } = ELEV;
@@ -866,88 +933,205 @@ function construirTerreno() {
   G.hMin = hMin; G.hMax = hMax;
   const rango = Math.max(1, hMax - hMin);
 
-  /* Exageración vertical adaptativa. Una meseta con 20 m de desnivel se vería
-     completamente plana sin exagerar; una zona con 350 m se convierte en un
-     acantilado si se exagera igual. Se fija el alto que debe ocupar en pantalla
-     y se deriva el factor. */
-  const objetivo = 0.22 + 0.38 * Math.min(1, rango / 300);
+  /* Exageración vertical adaptativa: meseta baja se “abre”; sierra no se vuelve
+     acantilado de videojuego. */
+  const objetivo = 0.26 + 0.42 * Math.min(1, rango / 280);
   const exa = objetivo / rango;
   G.exa = exa;
 
   const pos = [], nor = [], col = [], idx = [], paso = 2 / (n - 1);
+  // Rampa de altitud: valle → pastizal → ocre → roca → cresta clara
+  const stops = [
+    { t: 0.00, c: [0.12, 0.20, 0.14] },
+    { t: 0.22, c: [0.22, 0.32, 0.18] },
+    { t: 0.48, c: [0.38, 0.34, 0.20] },
+    { t: 0.72, c: [0.42, 0.36, 0.28] },
+    { t: 1.00, c: [0.55, 0.54, 0.50] }
+  ];
+
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-    pos.push((j/(n-1)-0.5)*2, (hs[i*n+j]-hMin)*exa, (i/(n-1)-0.5)*2);
+    const h = hs[i*n+j];
+    const x = (j/(n-1)-0.5)*2, z = (i/(n-1)-0.5)*2, y = (h-hMin)*exa;
+    pos.push(x, y, z);
 
     const hL = hs[i*n+Math.max(0,j-1)], hR = hs[i*n+Math.min(n-1,j+1)];
     const hD = hs[Math.max(0,i-1)*n+j], hU = hs[Math.min(n-1,i+1)*n+j];
-    const dx = (hR-hL)*exa, dz = (hU-hD)*exa;
-    nor.push(...vNorm([-dx, 2*paso, -dz]));
+    // Normal por diferencias centrales (más suave que 1 paso).
+    const dx = (hR-hL)*exa / (2*paso), dz = (hU-hD)*exa / (2*paso);
+    nor.push(...vNorm([-dx, 1, -dz]));
 
-    /* Paleta de terreno: verde seco abajo, ocre arriba, roca gris en la
-       pendiente fuerte. Se interpola entre tres colores en vez de sumar
-       términos sueltos, que era lo que teñía las laderas de magenta. */
-    const t = (hs[i*n+j]-hMin)/rango;
-    const pend = Math.min(1, Math.hypot(dx, dz) / paso * 1.6);
-    const bajo = [0.17, 0.27, 0.18], alto = [0.34, 0.31, 0.22], roca = [0.30, 0.30, 0.31];
-    const base = [
-      bajo[0] + (alto[0]-bajo[0]) * t,
-      bajo[1] + (alto[1]-bajo[1]) * t,
-      bajo[2] + (alto[2]-bajo[2]) * t
-    ];
+    const t = (h-hMin)/rango;
+    const pend = Math.min(1, Math.hypot(dx, dz) * 0.55);
+    const base = rampa(t, stops);
+    // Pendiente fuerte → roca; micro-variación por posición (evita “plástico”).
+    const roca = [0.36, 0.36, 0.37];
+    const noise = (Math.sin(x*17.1 + z*13.7) * Math.cos(x*9.3 - z*11.2)) * 0.035;
     col.push(
-      base[0] + (roca[0]-base[0]) * pend,
-      base[1] + (roca[1]-base[1]) * pend,
-      base[2] + (roca[2]-base[2]) * pend
+      Math.min(1, base[0] + (roca[0]-base[0])*pend*0.85 + noise),
+      Math.min(1, base[1] + (roca[1]-base[1])*pend*0.85 + noise*0.7),
+      Math.min(1, base[2] + (roca[2]-base[2])*pend*0.85 + noise*0.5)
     );
   }
+
+  // Índices del terreno
   for (let i = 0; i < n-1; i++) for (let j = 0; j < n-1; j++) {
     const a = i*n+j;
     idx.push(a, a+n, a+1, a+1, a+n, a+n+1);
   }
+
+  // Falda vertical en el borde: cierra el “mantel flotante” y da volumen.
+  const ySuelo = -0.08;
+  const borde = [];
+  for (let j = 0; j < n; j++) borde.push([0, j]);           // sur
+  for (let i = 1; i < n; i++) borde.push([i, n-1]);         // este
+  for (let j = n-2; j >= 0; j--) borde.push([n-1, j]);      // norte
+  for (let i = n-2; i >= 1; i--) borde.push([i, 0]);        // oeste
+  const baseFalda = pos.length / 3;
+  for (let k = 0; k < borde.length; k++) {
+    const [i, j] = borde[k];
+    const vi = i*n+j;
+    const x = pos[vi*3], y = pos[vi*3+1], z = pos[vi*3+2];
+    // Arriba (borde del terreno) y abajo (falda)
+    pos.push(x, y, z); nor.push(0, -0.2, 0); col.push(0.08, 0.09, 0.10);
+    pos.push(x, ySuelo, z); nor.push(0, -1, 0); col.push(0.05, 0.055, 0.06);
+  }
+  for (let k = 0; k < borde.length; k++) {
+    const a = baseFalda + k*2;
+    const b = baseFalda + ((k+1) % borde.length)*2;
+    idx.push(a, a+1, b, a+1, b+1, b);
+  }
+
   G.terreno = subir("terreno", pos, nor, col, idx);
 }
 
-function cil(pos, nor, col, idx, y0, r0, r1, alto, c, lados) {
+/** Cilindro/cono truncado con normales radiales correctas y tapas opcionales. */
+function cil(pos, nor, col, idx, y0, r0, r1, alto, c, lados, tapas) {
   const base = pos.length / 3;
+  const ny = (r0 - r1) / Math.max(1e-6, alto); // componente Y de la normal del cono
   for (let i = 0; i <= lados; i++) {
     const a = (i/lados)*Math.PI*2, ca = Math.cos(a), sa = Math.sin(a);
-    pos.push(ca*r0, y0, sa*r0); nor.push(ca, 0.18, sa); col.push(c[0],c[1],c[2]);
-    pos.push(ca*r1, y0+alto, sa*r1); nor.push(ca, 0.18, sa); col.push(c[0],c[1],c[2]);
+    const n = vNorm([ca, ny, sa]);
+    pos.push(ca*r0, y0, sa*r0); nor.push(n[0], n[1], n[2]); col.push(c[0],c[1],c[2]);
+    pos.push(ca*r1, y0+alto, sa*r1); nor.push(n[0], n[1], n[2]); col.push(c[0],c[1],c[2]);
   }
   for (let i = 0; i < lados; i++) {
     const a = base + i*2;
+    idx.push(a, a+2, a+1, a+1, a+2, a+3);
+  }
+  if (tapas) {
+    // Tapa superior
+    const cTop = pos.length / 3;
+    pos.push(0, y0+alto, 0); nor.push(0,1,0); col.push(c[0],c[1],c[2]);
+    for (let i = 0; i <= lados; i++) {
+      const a = (i/lados)*Math.PI*2;
+      pos.push(Math.cos(a)*r1, y0+alto, Math.sin(a)*r1); nor.push(0,1,0); col.push(c[0],c[1],c[2]);
+    }
+    for (let i = 0; i < lados; i++) idx.push(cTop, cTop+1+i, cTop+2+i);
+  }
+}
+
+/** Disco horizontal (base / sombra). */
+function disco(pos, nor, col, idx, y, r, c, lados) {
+  const base = pos.length / 3;
+  pos.push(0, y, 0); nor.push(0, 1, 0); col.push(c[0], c[1], c[2]);
+  for (let i = 0; i <= lados; i++) {
+    const a = (i/lados)*Math.PI*2;
+    pos.push(Math.cos(a)*r, y, Math.sin(a)*r); nor.push(0,1,0); col.push(c[0],c[1],c[2]);
+  }
+  for (let i = 0; i < lados; i++) idx.push(base, base+1+i, base+2+i);
+}
+
+/**
+ * Pala con perfil: ancha en el bulbo, se estrecha hacia la punta, ligera
+ * curvatura (camber) y twist. Doble cara con normales opuestas.
+ */
+function pala(pos, nor, col, idx, ang, L, c) {
+  const segs = 8;
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+  // Marco local de la pala: eje radial U, ancho V, espesor N
+  const ux = ca, uy = sa, uz = 0;
+  const vx = -sa, vy = ca, vz = 0;
+  const strip = pos.length / 3;
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    // Ancho: bulbo → cuerda media → punta fina
+    const w = 0.038 * (1 - t*0.82) * (0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, t*1.15)));
+    const twist = (t - 0.15) * 0.35; // rad
+    const ct = Math.cos(twist), st = Math.sin(twist);
+    // Camber hacia el “viento”
+    const camber = Math.sin(t * Math.PI) * 0.012;
+    const px = ux * (t * L) + vx * 0 + 0 * camber;
+    const py = uy * (t * L) + vy * 0;
+    const pz = uz * (t * L) + camber;
+    // Vértices de borde de ataque / salida en el plano rotado por twist
+    const ox = vx * w * ct;
+    const oy = vy * w * ct;
+    const oz = w * st;
+    // Normal aproximada del perfil
+    const nx = -sa * st + 0 * ct, ny = ca * st, nz = ct;
+    const nn = vNorm([nx || 0.01, ny, nz]);
+    pos.push(px - ox, py - oy, pz - oz); nor.push(nn[0], nn[1], nn[2]); col.push(c[0],c[1],c[2]);
+    pos.push(px + ox, py + oy, pz + oz); nor.push(nn[0], nn[1], nn[2]); col.push(c[0]*0.92,c[1]*0.92,c[2]*0.92);
+  }
+  for (let i = 0; i < segs; i++) {
+    const a = strip + i*2;
     idx.push(a, a+1, a+2, a+1, a+3, a+2);
+    // Cara trasera
+    idx.push(a, a+2, a+1, a+1, a+2, a+3);
   }
 }
 
 function construirTurbina() {
-  const pos = [], nor = [], col = [], idx = [], gris = [0.86,0.89,0.92];
-  cil(pos, nor, col, idx, 0, 0.035, 0.018, 1.0, gris, 12);
-  cil(pos, nor, col, idx, 1.0, 0.030, 0.030, 0.055, gris, 8);
+  // Torre cónica blanca + góndola + buje + 3 palas con perfil.
+  const pos = [], nor = [], col = [], idx = [];
+  const blanco = [0.90, 0.92, 0.94];
+  const acero = [0.72, 0.76, 0.80];
+  const sombra = [0.05, 0.06, 0.07];
+
+  // Base / zapata
+  disco(pos, nor, col, idx, 0.002, 0.07, sombra, 16);
+  cil(pos, nor, col, idx, 0.002, 0.055, 0.048, 0.04, acero, 16, true);
+  // Torre (cónica, más anillos = silueta limpia)
+  cil(pos, nor, col, idx, 0.04, 0.038, 0.016, 0.96, blanco, 18, false);
+  // Góndola
+  cil(pos, nor, col, idx, 0.98, 0.028, 0.026, 0.07, acero, 12, true);
+  // Morro hacia +Z del rotor
+  cil(pos, nor, col, idx, 1.02, 0.022, 0.012, 0.05, blanco, 12, true);
+
   G.torre = subir("torre", pos, nor, col, idx);
 
+  // Rotor: buje + 3 palas. Color base blanco; el tinte de estado va por uniform.
   const p = [], nr = [], c = [], ix = [];
+  const hub = [0.95, 0.96, 0.97];
+  // Buje esférico aproximado (dos conos)
+  cil(p, nr, c, ix, -0.02, 0.018, 0.028, 0.04, hub, 12, true);
+  cil(p, nr, c, ix, 0.02, 0.028, 0.01, 0.035, hub, 12, true);
   for (let k = 0; k < 3; k++) {
-    const a = (k/3)*Math.PI*2, ca = Math.cos(a), sa = Math.sin(a);
-    const b = p.length/3, L = 0.44, W = 0.030;
-    p.push(-sa*W, ca*W, 0);   nr.push(0,0,1); c.push(1,1,1);
-    p.push(sa*W, -ca*W, 0);   nr.push(0,0,1); c.push(1,1,1);
-    p.push(ca*L-sa*W*0.26, sa*L+ca*W*0.26, 0); nr.push(0,0,1); c.push(1,1,1);
-    p.push(ca*L+sa*W*0.26, sa*L-ca*W*0.26, 0); nr.push(0,0,1); c.push(1,1,1);
-    ix.push(b, b+1, b+2, b+1, b+3, b+2);
+    pala(p, nr, c, ix, (k/3)*Math.PI*2 + Math.PI/2, 0.52, [0.97, 0.98, 0.99]);
   }
-  const b = p.length/3;
-  for (let i = 0; i <= 8; i++) {
-    const a = (i/8)*Math.PI*2;
-    p.push(Math.cos(a)*0.022, Math.sin(a)*0.022, 0.012); nr.push(0,0,1); c.push(1,1,1);
-  }
-  for (let i = 1; i < 8; i++) ix.push(b, b+i, b+i+1);
   G.rotor = subir("rotor", p, nr, c, ix);
-  G.rotorVerts = p.length / 3;
+
+  // Anillo de estado en el suelo (se tintea por uniform)
+  const bp = [], bn = [], bc = [], bi = [];
+  disco(bp, bn, bc, bi, 0.004, 0.11, [1,1,1], 24);
+  // Anillo = disco grande - no restamos; usamos un anillo grueso con dos radios
+  const ring = bp.length / 3;
+  const rIn = 0.075, rOut = 0.105;
+  for (let i = 0; i <= 24; i++) {
+    const a = (i/24)*Math.PI*2, ca = Math.cos(a), sa = Math.sin(a);
+    bp.push(ca*rIn, 0.005, sa*rIn); bn.push(0,1,0); bc.push(1,1,1);
+    bp.push(ca*rOut, 0.005, sa*rOut); bn.push(0,1,0); bc.push(1,1,1);
+  }
+  for (let i = 0; i < 24; i++) {
+    const a = ring + i*2;
+    bi.push(a, a+2, a+1, a+1, a+2, a+3);
+  }
+  G.base = subir("base", bp, bn, bc, bi);
 }
 
-const COLOR = { ok:[0.20,0.82,0.59], pend:[0.95,0.69,0.21], venc:[1.0,0.36,0.31] };
-const ESC = 0.085;
+const COLOR = { ok:[0.22,0.86,0.62], pend:[0.98,0.72,0.22], venc:[1.0,0.38,0.32] };
+const ESC = 0.092;
+const BLANCO = [1, 1, 1];
 
 function colocar() {
   if (!ELEV || !PARQUE) return;
@@ -963,10 +1147,19 @@ function colocar() {
   });
 }
 
-function vpActual(w, h) {
+function ojoCam() {
   const C = G.cam;
-  const ojo = [Math.cos(C.az)*Math.cos(C.el)*C.dist, Math.sin(C.el)*C.dist, Math.sin(C.az)*Math.cos(C.el)*C.dist];
-  return mMul(mPersp(50*Math.PI/180, w/h, 0.02, 40), mMirar(ojo, [0,0.12,0], [0,1,0]));
+  return [
+    Math.cos(C.az)*Math.cos(C.el)*C.dist,
+    Math.sin(C.el)*C.dist,
+    Math.sin(C.az)*Math.cos(C.el)*C.dist
+  ];
+}
+
+function vpActual(w, h) {
+  const ojo = ojoCam();
+  // FOV un poco más cerrado: menos distorsión en los bordes del terreno.
+  return mMul(mPersp(46*Math.PI/180, w/h, 0.03, 50), mMirar(ojo, [0, 0.10, 0], [0,1,0]));
 }
 
 function pintar() {
@@ -976,41 +1169,48 @@ function pintar() {
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
   gl.viewport(0, 0, w, h);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  gl.uniformMatrix4fv(G.loc.uVP, false, vpActual(w, h));
-  gl.uniform3f(G.loc.uLuz, 0.45, 0.82, 0.36);
 
-  dibujar(G.terreno, mIdent());
+  const ojo = ojoCam();
+  gl.uniformMatrix4fv(G.loc.uVP, false, vpActual(w, h));
+  gl.uniform3f(G.loc.uCam, ojo[0], ojo[1], ojo[2]);
+  // Sol de tarde: calienta el relieve y marca laderas.
+  gl.uniform3f(G.loc.uLuz, 0.55, 0.78, 0.32);
+  gl.uniform3f(G.loc.uFogCol, 0.055, 0.085, 0.12);
+
+  // Terreno: sin brillo metálico
+  dibujar(G.terreno, mIdent(), BLANCO, 0.04);
 
   const solo = $("#chkSolo").checked, girar = $("#chkGirar").checked;
   const sla = DATOS.sla || 14;
+  const pulso = 0.85 + 0.15 * Math.sin((performance.now() - G.t0) / 420);
+
   for (const t of G.turbinas) {
     if (solo && t.estado === "ok") continue;
-    dibujar(G.torre, mTRS(t.x, t.y, t.z, ESC));
-
     const c = COLOR[t.estado] || COLOR.pend;
     const esSel = SEL && SEL.wtg === t.wtg;
-    const arr = new Float32Array(G.rotorVerts * 3);
-    for (let i = 0; i < G.rotorVerts; i++) {
-      arr[i*3] = esSel ? 1 : c[0];
-      arr[i*3+1] = esSel ? 1 : c[1];
-      arr[i*3+2] = esSel ? 1 : c[2];
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, G.rotor.col);
-    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.DYNAMIC_DRAW);
+    const tintRotor = esSel ? [1, 1, 1] : c;
+    // Anillo de estado en el suelo (vencidas latean un poco)
+    const tintBase = t.estado === "venc"
+      ? [c[0]*pulso, c[1]*pulso, c[2]*pulso]
+      : [c[0]*0.85, c[1]*0.85, c[2]*0.85];
+    dibujar(G.base, mTRS(t.x, t.y, t.z, ESC), tintBase, 0.15);
+    // Torre blanca con brillo suave
+    dibujar(G.torre, mTRS(t.x, t.y, t.z, ESC), BLANCO, 0.35);
 
-    // La velocidad de giro es el dato: a pleno si llegó, frenando mientras
-    // espera, detenida al vencer.
+    // Velocidad de giro = dato operativo
     const vel = t.estado === "ok" ? 1 : t.estado === "venc" ? 0
-              : Math.max(0.12, 1 - (t.dias || 0) / sla);
+              : Math.max(0.10, 1 - (t.dias || 0) / sla);
     const ang = girar ? G.giro * vel + t.fase : t.fase;
     const ca = Math.cos(ang), sa = Math.sin(ang);
-    const M = mTRS(t.x, t.y + 1.0 * ESC, t.z, ESC);
-    const R = new Float32Array([ca,sa,0,0, -sa,ca,0,0, 0,0,1,0, 0,0,0.06,1]);
-    dibujar(G.rotor, mMul(M, R));
+    // Buje a la altura de la góndola; rotor en plano vertical (X-Y)
+    // Rotor en plano X-Y; tz saca el buje un poco del mástil.
+    const M = mTRS(t.x, t.y + 1.05 * ESC, t.z, ESC);
+    const R = new Float32Array([ca, sa, 0, 0, -sa, ca, 0, 0, 0, 0, 1, 0, 0, 0, 0.04, 1]);
+    dibujar(G.rotor, mMul(M, R), tintRotor, esSel ? 0.85 : 0.55);
   }
 }
 
-function bucle() { G.giro += 0.026; pintar(); G.raf = requestAnimationFrame(bucle); }
+function bucle() { G.giro += 0.022; pintar(); G.raf = requestAnimationFrame(bucle); }
 
 function armarCamara() {
   const cv = $("#lienzo");
