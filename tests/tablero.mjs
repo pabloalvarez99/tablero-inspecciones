@@ -41,7 +41,12 @@ const document = {
   hidden: false,
 };
 const getComputedStyle = () => ({ getPropertyValue: () => "#000000" });
-const localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+const _ls = Object.create(null);
+const localStorage = {
+  getItem: k => (k in _ls ? _ls[k] : null),
+  setItem: (k, v) => { _ls[k] = String(v); },
+  removeItem: k => { delete _ls[k]; }
+};
 const navigator = { clipboard: { writeText: async () => {} } };
 const URL = { createObjectURL: () => "blob:x", revokeObjectURL: () => {} };
 class Blob { constructor(a) { this.parts = a; } }
@@ -71,6 +76,7 @@ globalThis.__T = {
   parseWorker, enAppCaptura, estacionCadena, resumenHuecoT2, csvHuecoT2,
   scoreDesatascarT2, rankingDesatascarT2, textoRankingT2, tsvRankingT2, informeHuecoT2Html,
   parseTsvRankingT2, filasDesdeRankingT2, diffRankingT2, textoDiffRankingT2, htmlDiffRankingT2,
+  packRankingT2Local, parseRankingT2Local, guardarRankingT2Local, cargarRankingT2Local,
   diffInstantaneas, scoreTotalT2,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
@@ -841,6 +847,23 @@ console.log("— hueco Worker → Zoomable (t2) —");
   const same = T.diffRankingT2(parseOk.filas, parseOk.filas);
   eq("diff idéntico dAtr 0", same.dAtr, 0);
   eq("diff idéntico dSc 0", same.dSc, 0);
+
+  // Pack local (preferencia: solo conteos) + round-trip guardar/cargar
+  const pack = T.packRankingT2Local(antesRk, "2026-07-01");
+  eq("pack tipo", pack.tipo, "tablero-rank-t2");
+  eq("pack n filas", pack.filas.length, 3);
+  eq("pack fecha", pack.fecha, "2026-07-01");
+  const packParsed = T.parseRankingT2Local(JSON.stringify(pack));
+  eq("parse pack ok", packParsed.ok, true);
+  eq("parse pack n", packParsed.n, 3);
+  eq("parse pack basura", T.parseRankingT2Local({ tipo: "otra" }).ok, false);
+  const g = T.guardarRankingT2Local(antesRk, "2026-07-01");
+  eq("guardar local ok", g.ok, true);
+  const cargado = T.cargarRankingT2Local();
+  eq("cargar local ok", cargado.ok, true);
+  eq("cargar local Echo", cargado.filas[0].parque, "PE Echo");
+  const dLocal = T.diffRankingT2(cargado.filas, ahoraRk);
+  eq("diff vs local dAtr", dLocal.dAtr, (8 + 6 + 5) - (19 + 3 + 4));
 
   const htmlT2 = T.informeHuecoT2Html(bT2.filas, mT2, opt);
   eq("html t2 doctype", /<!doctype html>/i.test(htmlT2), true);

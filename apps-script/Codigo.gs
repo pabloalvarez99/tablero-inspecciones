@@ -31,7 +31,9 @@ const CFG = {
   // % de jornadas contaminadas del mes a partir del cual el correo marca alerta.
   umbralContamMes: 25,
   // % de atrapadas t2 sobre turbinas totales que dispara prefijo [Subida] en el asunto.
-  umbralAtrapadaT2: 15
+  umbralAtrapadaT2: 15,
+  // Gmail recorta la bandeja ~100 caracteres; se conserva «1º parque» al final.
+  maxAsunto: 100
 };
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -221,6 +223,61 @@ function rankingPrioridadT2_(resumen, sla) {
     total: Math.round(total * 100) / 100,
     top: list.length ? list[0] : null
   };
+}
+
+/**
+ * Recorta el asunto del correo para la bandeja (Gmail corta ~100 caracteres).
+ * Conserva prefijos de triage ([Subida], [Calidad dato]) al inicio y, si cabe,
+ * el tramo « · 1º Parque» al final: es lo que decide la acción al abrir.
+ */
+function truncarAsuntoCorreo_(s, max) {
+  max = max == null ? 100 : (+max || 100);
+  s = String(s == null ? '' : s);
+  if (max < 8) return s.slice(0, Math.max(0, max));
+  if (s.length <= max) return s;
+
+  const colaMatch = s.match(/ · 1º .+$/);
+  const cola = colaMatch ? colaMatch[0] : '';
+  // Solo reubicar la cola si deja espacio útil al cuerpo del asunto.
+  if (cola && cola.length <= max - 24) {
+    const cuerpo = s.slice(0, s.length - cola.length);
+    const room = max - cola.length;
+    if (cuerpo.length <= room) return cuerpo + cola;
+    let cabeza = cuerpo.slice(0, Math.max(0, room - 1));
+    const sp = cabeza.lastIndexOf(' ');
+    if (sp > room * 0.5) cabeza = cabeza.slice(0, sp);
+    cabeza = cabeza.replace(/[,\s·]+$/g, '') + '…';
+    // Si aún se pasa (ellipsis + cola), recortar más.
+    while (cabeza.length + cola.length > max && cabeza.length > 4) {
+      cabeza = cabeza.slice(0, -2).replace(/[,\s·…]+$/g, '') + '…';
+    }
+    return (cabeza + cola).slice(0, max);
+  }
+
+  let out = s.slice(0, max - 1);
+  const sp = out.lastIndexOf(' ');
+  if (sp > max * 0.55) out = out.slice(0, sp);
+  return out.replace(/[,\s·]+$/g, '') + '…';
+}
+
+/**
+ * Arma el asunto del resumen diario (prefijos + KPIs + 1º del ranking t2).
+ * Separado del envío para poder probarlo y truncarlo con una sola regla.
+ */
+function construirAsuntoResumen_(m, venc, prefijo) {
+  m = m || {};
+  let asunto = String(prefijo || '') + 'Inspecciones · ' + (m.totPend || 0) +
+    ' pendientes, ' + (venc || 0) + ' vencidas';
+  if ((m.totAtrapadaT2 || 0) > 0) {
+    asunto += ', ' + m.totAtrapadaT2 + ' atrapadas t2';
+    const prio = rankingPrioridadT2_(m.resumen, CFG.slaDias);
+    if (prio.total > 0) asunto += ', sc ' + prio.total;
+    if (prio.top) {
+      asunto += ' · 1º ' + String(prio.top.parque).slice(0, 28);
+    }
+  }
+  const max = CFG.maxAsunto != null ? CFG.maxAsunto : 100;
+  return truncarAsuntoCorreo_(asunto, max);
 }
 
 /** Devuelve minutos. Acepta un Date de duración, "4:25", "31:05:00" o un número. */
@@ -1286,16 +1343,7 @@ function enviarResumen() {
     }
   }
 
-  let asunto = prefijoAsunto + 'Inspecciones · ' + m.totPend + ' pendientes, ' + venc + ' vencidas';
-  if (m.totAtrapadaT2 > 0) {
-    asunto += ', ' + m.totAtrapadaT2 + ' atrapadas t2';
-    const prio = rankingPrioridadT2_(m.resumen, CFG.slaDias);
-    if (prio.total > 0) asunto += ', sc ' + prio.total;
-    // Primer parque del ranking: acción inmediata al abrir el correo.
-    if (prio.top) {
-      asunto += ' · 1º ' + String(prio.top.parque).slice(0, 28);
-    }
-  }
+  const asunto = construirAsuntoResumen_(m, venc, prefijoAsunto);
   MailApp.sendEmail({
     to: destinos.join(','),
     subject: asunto,

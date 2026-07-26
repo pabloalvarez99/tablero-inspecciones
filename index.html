@@ -1824,6 +1824,71 @@ function textoDiffRankingT2(dif) {
   return lineas.join("\n");
 }
 
+/** Empaqueta ranking t2 para localStorage (solo conteos y nombres de parque). */
+function packRankingT2Local(filas, fecha) {
+  return {
+    v: 1,
+    tipo: "tablero-rank-t2",
+    fecha: fecha || (typeof isoDia === "function" ? isoDia(new Date()) : null) || new Date().toISOString().slice(0, 10),
+    filas: (filas || []).map(r => ({
+      rank: r.rank,
+      parque: String(r.parque || "").slice(0, 80),
+      atrapadas: r.atrapadas || 0,
+      medDias: r.medDias != null ? r.medDias : null,
+      score: r.score != null ? r.score : 0
+    }))
+  };
+}
+
+/** Valida un pack de ranking local (o JSON string). */
+function parseRankingT2Local(raw) {
+  let obj = raw;
+  if (typeof raw === "string") {
+    try { obj = JSON.parse(raw); } catch (e) {
+      return { ok: false, mensaje: "JSON de ranking no válido." };
+    }
+  }
+  if (!obj || obj.tipo !== "tablero-rank-t2" || (obj.v !== 1 && obj.v != null)) {
+    // v omitido se tolera como 1
+    if (!obj || obj.tipo !== "tablero-rank-t2") {
+      return { ok: false, mensaje: "No es un ranking t2 de este tablero." };
+    }
+  }
+  if (!Array.isArray(obj.filas)) return { ok: false, mensaje: "Ranking sin filas." };
+  const filas = obj.filas
+    .filter(r => r && r.parque)
+    .map((r, i) => ({
+      rank: r.rank != null ? r.rank : i + 1,
+      parque: String(r.parque).slice(0, 80),
+      atrapadas: Math.max(0, Math.round(+r.atrapadas || 0)),
+      medDias: r.medDias != null && r.medDias !== "" ? +r.medDias : null,
+      score: r.score != null ? +r.score : 0
+    }));
+  return { ok: true, fecha: obj.fecha || null, filas, n: filas.length };
+}
+
+const KEY_RANK_T2_PREV = "tablero-rank-t2-prev";
+
+function guardarRankingT2Local(filas, fecha) {
+  try {
+    const pack = packRankingT2Local(filas, fecha);
+    localStorage.setItem(KEY_RANK_T2_PREV, JSON.stringify(pack));
+    return { ok: true, pack };
+  } catch (e) {
+    return { ok: false, mensaje: "No se pudo guardar en este navegador." };
+  }
+}
+
+function cargarRankingT2Local() {
+  try {
+    const raw = localStorage.getItem(KEY_RANK_T2_PREV);
+    if (!raw) return { ok: false, mensaje: "No hay ranking guardado en este navegador." };
+    return parseRankingT2Local(raw);
+  } catch (e) {
+    return { ok: false, mensaje: "No se pudo leer el ranking guardado." };
+  }
+}
+
 /** HTML del diff de ranking (solo conteos; sin personas ni observaciones). */
 function htmlDiffRankingT2(dif) {
   if (!dif || !dif.ok) {
@@ -2927,6 +2992,7 @@ function render() {
       <button type="button" id="btnTsvRankT2" style="font-size:12px;margin-left:6px" title="TSV para pegar en Sheets">Exportar ranking .tsv</button>
       <label class="btn" for="fileRankTsv" tabindex="0" style="font-size:12px;margin-left:6px;cursor:pointer" title="Compará un TSV exportado antes con el ranking actual. Solo conteos, sin planilla.">Comparar con .tsv</label>
       <input type="file" id="fileRankTsv" accept=".tsv,.txt,.csv" style="display:none">
+      <button type="button" id="btnRankVsUltima" style="font-size:12px;margin-left:6px" title="Compara con el último ranking exportado o guardado en este navegador (solo conteos).">vs última</button>
       <span class="stat-line" id="rankT2Msg"></span></p>
       <div id="rankT2Diff"></div>`;
     h += tabla(
@@ -3015,13 +3081,53 @@ function render() {
       setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
     };
   }
+  const mostrarDiffRankT2 = (antesFilas, etiqueta) => {
+    const msg = $("#rankT2Msg");
+    const box = $("#rankT2Diff");
+    const actual = filasDesdeRankingT2(rankingDesatascarT2(met.resumen, opt.sla));
+    const dif = diffRankingT2(antesFilas, actual);
+    if (!dif.ok) {
+      if (msg) msg.textContent = dif.mensaje || "No se pudo comparar.";
+      return;
+    }
+    if (msg) msg.textContent = etiqueta || "Comparado.";
+    if (box) box.innerHTML = htmlDiffRankingT2(dif);
+    const btnCopy = $("#btnCopiarDiffRank");
+    if (btnCopy) {
+      btnCopy.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(textoDiffRankingT2(dif));
+          if (msg) msg.textContent = "Diff copiado.";
+        } catch (err) {
+          if (msg) msg.textContent = "No se pudo copiar el diff.";
+        }
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
+      };
+    }
+    setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
+  };
   if ($("#btnTsvRankT2")) {
     $("#btnTsvRankT2").onclick = () => {
       const tsv = tsvRankingT2(met.resumen, opt.sla);
-      bajar(`prioridad-t2-${isoDia(new Date()) || "hoy"}.tsv`, "\uFEFF" + tsv, "text/tab-separated-values");
+      const filas = filasDesdeRankingT2(rankingDesatascarT2(met.resumen, opt.sla));
+      const dia = isoDia(new Date()) || "hoy";
+      bajar(`prioridad-t2-${dia}.tsv`, "\uFEFF" + tsv, "text/tab-separated-values");
+      guardarRankingT2Local(filas, dia);
       const msg = $("#rankT2Msg");
-      if (msg) msg.textContent = "TSV descargado.";
-      setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
+      if (msg) msg.textContent = "TSV descargado y guardado para «vs última».";
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 3500);
+    };
+  }
+  if ($("#btnRankVsUltima")) {
+    $("#btnRankVsUltima").onclick = () => {
+      const prev = cargarRankingT2Local();
+      const msg = $("#rankT2Msg");
+      if (!prev.ok) {
+        if (msg) msg.textContent = prev.mensaje + " Exportá un .tsv antes.";
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
+        return;
+      }
+      mostrarDiffRankT2(prev.filas, "vs ranking del " + (prev.fecha || "último") + ".");
     };
   }
   if ($("#fileRankTsv")) {
@@ -3029,37 +3135,19 @@ function render() {
       const f = e.target.files && e.target.files[0];
       e.target.value = "";
       const msg = $("#rankT2Msg");
-      const box = $("#rankT2Diff");
       if (!f) return;
       const r = new FileReader();
       r.onload = () => {
         const parsed = parseTsvRankingT2(r.result);
         if (!parsed.ok) {
           if (msg) msg.textContent = parsed.mensaje || "TSV no válido.";
+          const box = $("#rankT2Diff");
           if (box) box.innerHTML = "";
           return;
         }
-        const actual = filasDesdeRankingT2(rankingDesatascarT2(met.resumen, opt.sla));
-        const dif = diffRankingT2(parsed.filas, actual);
-        if (!dif.ok) {
-          if (msg) msg.textContent = dif.mensaje || "No se pudo comparar.";
-          return;
-        }
-        if (msg) msg.textContent = "Comparado con " + f.name + ".";
-        if (box) box.innerHTML = htmlDiffRankingT2(dif);
-        const btnCopy = $("#btnCopiarDiffRank");
-        if (btnCopy) {
-          btnCopy.onclick = async () => {
-            try {
-              await navigator.clipboard.writeText(textoDiffRankingT2(dif));
-              if (msg) msg.textContent = "Diff copiado.";
-            } catch (err) {
-              if (msg) msg.textContent = "No se pudo copiar el diff.";
-            }
-            setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
-          };
-        }
-        setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
+        // Al comparar con un archivo, también se deja como «última» de referencia.
+        guardarRankingT2Local(parsed.filas, isoDia(new Date()) || null);
+        mostrarDiffRankT2(parsed.filas, "Comparado con " + f.name + ".");
       };
       r.onerror = () => { if (msg) msg.textContent = "No se pudo leer el archivo."; };
       r.readAsText(f, "utf-8");

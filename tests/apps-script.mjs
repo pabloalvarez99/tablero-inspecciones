@@ -71,6 +71,7 @@ src += `
 globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, aMinutosONull_,
                    aHora_, mediana_, estimarCampana_, clasificar_, aWorker_, enAppCaptura_,
                    estacionCadena_, scoreDesatascarT2_, rankingPrioridadT2_,
+                   truncarAsuntoCorreo_, construirAsuntoResumen_,
                    claveParque_, normalizarWtg_, mapearColumnas_, minutosDelTexto_,
                    validarAhora, construirResumen, enviarResumen, CFG };`;
 
@@ -333,6 +334,7 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   eq("asunto menciona atrapadas t2", /atrapadas t2/.test(CORREOS[0].subject), true);
   eq("asunto menciona score sc", /sc \d/.test(CORREOS[0].subject), true);
   eq("asunto 1º parque", /1º PE Echo/.test(CORREOS[0].subject), true);
+  eq("asunto ≤ maxAsunto", CORREOS[0].subject.length <= (G.CFG.maxAsunto || 100), true);
   eq("correo KPI atrapadas t2", /Atrapadas t2/.test(CORREOS[0].htmlBody), true);
   eq("correo prioridad #1", /Prioridad de subida #1/.test(CORREOS[0].htmlBody), true);
   const rk = G.rankingPrioridadT2_([{ parque: "A", atrapadaT2: 2, medDiasT2: 7, scoreT2: 3 },
@@ -347,6 +349,22 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   eq("GS scoreT2 en resumen", (mHueco.resumen[0].scoreT2 || 0) > 0, true);
   eq("GS score fórmula", G.scoreDesatascarT2_(19, 20, 14), Math.round(19 * (1 + 20 / 14) * 100) / 100);
   eq("correo sc en prioridad", /sc /.test(CORREOS[0].htmlBody), true);
+
+  // Truncado inteligente del asunto (bandeja Gmail ~100)
+  eq("truncar corto intacto", G.truncarAsuntoCorreo_("hola", 100), "hola");
+  eq("truncar largo ≤ max", G.truncarAsuntoCorreo_("x".repeat(150), 100).length <= 100, true);
+  const largoCon1 = "[Subida] Inspecciones · 12 pendientes, 3 vencidas, 19 atrapadas t2, sc 46.14 · 1º PE Echo Muy Largo Nombre";
+  const tr = G.truncarAsuntoCorreo_(largoCon1, 100);
+  eq("truncar conserva 1º", /1º PE Echo/.test(tr), true);
+  eq("truncar ≤ 100", tr.length <= 100, true);
+  eq("truncar tiene ellipsis o cabe", tr.length < largoCon1.length ? /…/.test(tr) : true, true);
+  const asu = G.construirAsuntoResumen_({
+    totPend: 12, totAtrapadaT2: 19,
+    resumen: [{ parque: "PE Echo del Norte Extremadamente Largo", atrapadaT2: 19, medDiasT2: 20, scoreT2: 46.14 }]
+  }, 3, "[Subida] ");
+  eq("construir asunto ≤ max", asu.length <= (G.CFG.maxAsunto || 100), true);
+  eq("construir tiene 1º o sc", /1º |sc /.test(asu), true);
+  eq("construir prefijo Subida", asu.indexOf("[Subida]") === 0, true);
 }
 
 // Restaurar la hoja original para las pruebas de salida
