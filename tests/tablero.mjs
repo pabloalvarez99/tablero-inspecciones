@@ -79,6 +79,7 @@ globalThis.__T = {
   textoDiffRankingT2, htmlDiffRankingT2, bloqueDiffRankingInforme, cruzarVientoStandbyHuecoT2,
   scoreDoblePresion, mdCruceVientoT2, htmlCruceVientoT2, tsvRankingDoble,
   alertaDoblePresion, leerUmbralDobleN, leerUmbralScoreDoble, guardarUmbralDoble,
+  packContextoOperativo, sparkNDoble, registrarNDobleHist, leerNDobleHist,
   packRankingT2Local, parseRankingT2Local, guardarRankingT2Local, cargarRankingT2Local,
   autoGuardarRankingAlSalir,
   diffInstantaneas, scoreTotalT2,
@@ -1029,6 +1030,20 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("diff v3 ok", dif3.ok, true);
   eq("diff v3 dDoble +1", dif3.dDoble, 1);
   eq("diff v3 titulo doble", /doble presión/i.test(dif3.titulo), true);
+
+  eq("spark vacío", T.sparkNDoble([]), "");
+  eq("spark tiene chars", T.sparkNDoble([0, 1, 3, 2]).length, 4);
+  localStorage.removeItem("tablero-ndoble-hist");
+  eq("registrar ndoble", T.registrarNDobleHist(2, "2026-07-01"), true);
+  eq("leer ndoble n", T.leerNDobleHist().length, 1);
+  const ctx = T.packContextoOperativo(snapV3b, {
+    fecha: "2026-07-10",
+    filas: [{ nombre: "A", nDemo: 10, nOsm: 8, delta: -2 }]
+  });
+  eq("contexto ok", ctx.ok, true);
+  eq("contexto tipo", ctx.tipo, "tablero-contexto-operativo");
+  eq("contexto nDoble", ctx.instantanea.tot.nDoble, 2);
+  eq("contexto osm", ctx.conteoOsm.n, 1);
 }
 
 console.log("— informe en markdown y HTML con heatmap —");

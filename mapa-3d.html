@@ -213,6 +213,13 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
     <label class="b" for="fileImportViento" tabindex="0" style="cursor:pointer" title="Importa un JSON de vientos históricos (solo lat/lon y m/s). Se fusiona con la caché local.">Importar vientos</label>
     <input type="file" id="fileImportViento" accept=".json,application/json" style="display:none">
   </div>
+  <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">
+    <label class="b" for="fileOsmAntes" tabindex="0" style="cursor:pointer;font-size:11px" title="TSV o JSON de conteo OSM anterior">OSM antes…</label>
+    <input type="file" id="fileOsmAntes" accept=".tsv,.txt,.csv,.json" style="display:none">
+    <label class="b" for="fileOsmAhora" tabindex="0" style="cursor:pointer;font-size:11px" title="TSV o JSON de conteo OSM actual">OSM ahora…</label>
+    <input type="file" id="fileOsmAhora" accept=".tsv,.txt,.csv,.json" style="display:none">
+    <button type="button" class="b" id="btnDiffOsm" title="Compara dos exports o el actual en caché vs el archivo «antes»">Diff OSM</button>
+  </div>
 
   <div class="sep"></div>
   <h4 style="margin-top:12px" id="titEstado">Estado de subida</h4>
@@ -1118,9 +1125,8 @@ function planRefreshVientos(parques, now, opts) {
   const max = o.max != null ? +o.max : 12;
   const rango = rangoAnioHistorico(now instanceof Date ? now : new Date());
   const vistos = new Set();
-  const plan = [];
+  const candidatos = [];
   for (const p of parques || []) {
-    if (plan.length >= max) break;
     const ts = (p && p.turbinas) || [];
     const demo = ts.filter(t => t && coordOk(+t.lat, +t.lon));
     if (!demo.length) continue;
@@ -1132,17 +1138,53 @@ function planRefreshVientos(parques, now, opts) {
     if (hit.ok && !o.forzar) continue;
     const url = urlVientoHistoricoPunto(c.lat, c.lon, rango.start, rango.end);
     if (!url) continue;
-    plan.push({
+    // Prioridad: más atrasadas primero (cola de subida + clima).
+    let atrasadas = 0;
+    for (let i = 0; i < ts.length; i++) {
+      if (ts[i].estado === "pend" || ts[i].estado === "venc") atrasadas++;
+    }
+    candidatos.push({
       nombre: p.nombre || "",
       lat: c.lat, lon: c.lon,
       anio: rango.anio, start: rango.start, end: rango.end,
-      url, clave: k
+      url, clave: k, atrasadas
     });
   }
+  candidatos.sort((a, b) => (b.atrasadas || 0) - (a.atrasadas || 0));
+  const plan = candidatos.slice(0, max);
   return {
     plan, n: plan.length, anio: rango.anio,
-    omitidosCache: vistos.size - plan.length
+    omitidosCache: Math.max(0, vistos.size - candidatos.length),
+    priorizadosAtrasadas: plan.filter(x => x.atrasadas > 0).length
   };
+}
+
+const KEY_VIENTO_COLA = "tablero-viento-cola";
+
+/** Guarda cola de refresh de vientos para reanudar tras cerrar pestaña. */
+function guardarColaVientos(cola) {
+  try {
+    localStorage.setItem(KEY_VIENTO_COLA, JSON.stringify(cola || null));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function cargarColaVientos() {
+  try {
+    const raw = localStorage.getItem(KEY_VIENTO_COLA);
+    if (!raw) return { ok: false };
+    const o = JSON.parse(raw);
+    if (!o || !Array.isArray(o.plan) || o.idx == null) return { ok: false };
+    return { ok: true, cola: o };
+  } catch (e) {
+    return { ok: false };
+  }
+}
+
+function borrarColaVientos() {
+  try { localStorage.removeItem(KEY_VIENTO_COLA); } catch (e) { /* */ }
 }
 
 /** Bounds de Chile continental + Magallanes para enmarcar la vista país. */
@@ -1431,6 +1473,89 @@ function tsvConteoOsmPorParque(res) {
 }
 
 /**
+ * Lee un export de conteo OSM (JSON del cache o TSV de tsvConteoOsmPorParque).
+ */
+function parseConteoOsmPack(raw) {
+  if (raw == null || !String(raw).trim()) {
+    return { ok: false, mensaje: "Archivo vacío." };
+  }
+  const s = String(raw).replace(/^\uFEFF/, "").trim();
+  if (s[0] === "{" || s[0] === "[") {
+    try {
+      const o = JSON.parse(s);
+      if (Array.isArray(o)) {
+        return {
+          ok: true,
+          pack: { v: 1, tipo: "tablero-conteo-osm", fecha: null, filas: o }
+        };
+      }
+      if (o && (o.tipo === "tablero-conteo-osm" || Array.isArray(o.filas))) {
+        return {
+          ok: true,
+          pack: {
+            v: 1,
+            tipo: "tablero-conteo-osm",
+            fecha: o.fecha || null,
+            radioM: o.radioM,
+            nOsmTotal: o.nOsmTotal,
+            filas: o.filas || []
+          }
+        };
+      }
+      return { ok: false, mensaje: "JSON no es un conteo OSM de este tablero." };
+    } catch (e) {
+      return { ok: false, mensaje: "JSON inválido." };
+    }
+  }
+  const lineas = s.split(/\r?\n/).filter(l => l.trim());
+  if (!lineas.length) return { ok: false, mensaje: "TSV vacío." };
+  const sep = lineas[0].includes("\t") ? "\t" : ",";
+  const cab = lineas[0].toLowerCase().split(sep).map(c => c.trim().replace(/\s+/g, "_"));
+  const ix = (preds) => {
+    for (let i = 0; i < cab.length; i++) {
+      if (preds.some(re => re.test(cab[i]))) return i;
+    }
+    return -1;
+  };
+  let iNom = ix([/^parque$/, /^nombre$/]);
+  let iOsm = ix([/^n_osm$/, /^nosm$/, /^osm$/]);
+  let iDemo = ix([/^n_demo$/, /^demo$/]);
+  let iDelta = ix([/^delta$/, /^d_osm$/]);
+  const esCab = iNom >= 0 || iOsm >= 0;
+  if (!esCab) {
+    iNom = 0; iDemo = 1; iOsm = 2; iDelta = 3;
+  }
+  if (iNom < 0) iNom = 0;
+  if (iOsm < 0) iOsm = 2;
+  const start = esCab ? 1 : 0;
+  const filas = [];
+  for (let i = start; i < lineas.length; i++) {
+    const cols = lineas[i].split(sep);
+    const nombre = String(cols[iNom] || "").trim();
+    if (!nombre || /^parque$/i.test(nombre)) continue;
+    const num = (j) => {
+      if (j < 0 || cols[j] == null || String(cols[j]).trim() === "") return null;
+      const n = Number(String(cols[j]).replace(",", ".").trim());
+      return Number.isFinite(n) ? n : null;
+    };
+    const nOsm = Math.max(0, Math.round(num(iOsm) || 0));
+    const nDemo = Math.max(0, Math.round(num(iDemo) || 0));
+    const delta = num(iDelta);
+    filas.push({
+      nombre,
+      nDemo,
+      nOsm,
+      delta: delta != null ? delta : nOsm - nDemo
+    });
+  }
+  if (!filas.length) return { ok: false, mensaje: "Sin filas de parque en el TSV." };
+  return {
+    ok: true,
+    pack: { v: 1, tipo: "tablero-conteo-osm", fecha: null, filas }
+  };
+}
+
+/**
  * Diff entre dos packs de conteo OSM (exports o cache).
  * Revela parques que ganaron/perdieron nodos públicos entre fechas.
  */
@@ -1454,26 +1579,84 @@ function diffConteoOsm(antes, ahora) {
     const a = mapA[nom], b = mapB[nom];
     const nA = a && a.nOsm != null ? a.nOsm : 0;
     const nB = b && b.nOsm != null ? b.nOsm : 0;
+    const nAntes = a ? nA : null;
+    const nAhora = b ? nB : null;
     porParque.push({
       nombre: nom,
-      nAntes: a ? nA : null,
-      nAhora: b ? nB : null,
+      nAntes,
+      nAhora,
       dOsm: (b ? nB : 0) - (a ? nA : 0),
       nuevo: !a && !!b,
-      salio: !!a && !b
+      salio: !!a && !b,
+      // Pasó de tener nodos a cero: el mapa público “perdió” el parque.
+      perdioCobertura: (nAntes != null && nAntes > 0) && (nAhora === 0 || (nAhora == null && !b))
     });
   });
-  porParque.sort((x, y) => Math.abs(y.dOsm) - Math.abs(x.dOsm));
+  porParque.sort((x, y) => {
+    if (x.perdioCobertura !== y.perdioCobertura) return x.perdioCobertura ? -1 : 1;
+    return Math.abs(y.dOsm) - Math.abs(x.dOsm);
+  });
   const ganaron = porParque.filter(p => p.dOsm > 0);
   const perdieron = porParque.filter(p => p.dOsm < 0);
+  const perdieronCobertura = porParque.filter(p => p.perdioCobertura);
+  let titulo = "Sin cambios de fondo en OSM.";
+  if (perdieronCobertura.length) {
+    titulo = perdieronCobertura.length + " parque(s) perdieron cobertura OSM.";
+  } else if (ganaron.length && !perdieron.length) {
+    titulo = "El mapa público sumó generadores.";
+  } else if (perdieron.length && !ganaron.length) {
+    titulo = "El mapa público perdió generadores.";
+  } else if (ganaron.length || perdieron.length) {
+    titulo = "Movimientos mixtos en el conteo OSM.";
+  }
   return {
     ok: true,
+    titulo,
     fechaAntes: antes && antes.fecha,
     fechaAhora: ahora && ahora.fecha,
-    porParque, ganaron, perdieron,
+    porParque, ganaron, perdieron, perdieronCobertura,
     nGanaron: ganaron.length,
-    nPerdieron: perdieron.length
+    nPerdieron: perdieron.length,
+    nPerdieronCobertura: perdieronCobertura.length
   };
+}
+
+/** HTML del diff de conteo OSM (panel entorno). */
+function htmlDiffConteoOsm(dif, maxFilas) {
+  if (!dif || !dif.ok) {
+    return '<p style="font-size:12px;color:var(--caution)">' +
+      String((dif && dif.mensaje) || "Diff no válido.") + "</p>";
+  }
+  const n = maxFilas != null ? maxFilas : 14;
+  let h = '<p style="font-size:12px;margin:0 0 6px"><b>' +
+    String(dif.titulo || "").replace(/</g, "&lt;") + "</b>";
+  if (dif.fechaAntes || dif.fechaAhora) {
+    h += ' <span style="color:var(--faint)">(' +
+      (dif.fechaAntes || "?") + " → " + (dif.fechaAhora || "?") + ")</span>";
+  }
+  h += "</p>";
+  if (dif.nPerdieronCobertura) {
+    h += '<p style="font-size:11.5px;color:var(--alarm);margin:0 0 6px">' +
+      dif.nPerdieronCobertura + " pasaron de con OSM a sin OSM.</p>";
+  }
+  h += '<table style="width:100%;font-size:11px;border-collapse:collapse">';
+  h += '<tr style="color:var(--faint)"><th align="left">Parque</th><th align="right">antes</th>' +
+    '<th align="right">ahora</th><th align="right">Δ</th></tr>';
+  dif.porParque.slice(0, n).forEach(p => {
+    const col = p.perdioCobertura ? "var(--alarm)" :
+      (p.dOsm > 0 ? "var(--nominal)" : (p.dOsm < 0 ? "var(--caution)" : "var(--muted)"));
+    const nom = String(p.nombre || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    h += '<tr><td style="padding:2px 0">' + nom +
+      (p.perdioCobertura ? ' <span style="color:var(--alarm)">¡</span>' : "") +
+      '</td><td align="right" style="font-family:var(--data)">' +
+      (p.nAntes == null ? "—" : p.nAntes) +
+      '</td><td align="right" style="font-family:var(--data)">' +
+      (p.nAhora == null ? "—" : p.nAhora) +
+      '</td><td align="right" style="font-family:var(--data);color:' + col + '">' +
+      (p.dOsm > 0 ? "+" : "") + p.dOsm + "</td></tr>";
+  });
+  h += "</table>";
+  return h;
 }
 
 /** Centroide simple de puntos {lat,lon}. */
@@ -3326,16 +3509,31 @@ if ($("#btnRefreshVientos")) {
       avisar("No hay catálogo cargado.");
       return;
     }
-    const pr = planRefreshVientos(DATOS.parques, new Date(), { max: 12 });
-    if (!pr.n) {
-      avisar("Nada que consultar: la caché de viento ya cubre los puntos del catálogo (o no hay coords).", 7000);
-      return;
+    let plan = null;
+    let startIdx = 0;
+    const prev = cargarColaVientos();
+    if (prev.ok && prev.cola.plan && prev.cola.idx < prev.cola.plan.length) {
+      plan = prev.cola.plan;
+      startIdx = prev.cola.idx;
+      avisar("Reanudando cola de vientos desde " + (startIdx + 1) + "/" + plan.length + "…", 4000);
+    } else {
+      const pr = planRefreshVientos(DATOS.parques, new Date(), { max: 12 });
+      if (!pr.n) {
+        avisar("Nada que consultar: la caché de viento ya cubre los puntos del catálogo (o no hay coords).", 7000);
+        return;
+      }
+      plan = pr.plan;
+      startIdx = 0;
+      if (pr.priorizadosAtrasadas) {
+        avisar("Priorizando " + pr.priorizadosAtrasadas + " parque(s) con atrasadas.", 3500);
+      }
     }
     cargando(true);
     let ok = 0, fail = 0;
     try {
-      for (let i = 0; i < pr.plan.length; i++) {
-        const item = pr.plan[i];
+      for (let i = startIdx; i < plan.length; i++) {
+        const item = plan[i];
+        guardarColaVientos({ plan, idx: i, ts: Date.now() });
         try {
           const r = await fetch(item.url);
           if (!r.ok) throw new Error("HTTP " + r.status);
@@ -3349,17 +3547,93 @@ if ($("#btnRefreshVientos")) {
           fail++;
         }
         // 1 req/s para no castigar Open-Meteo archive.
-        if (i < pr.plan.length - 1) {
+        if (i < plan.length - 1) {
           await new Promise(res => setTimeout(res, 1100));
         }
       }
+      borrarColaVientos();
       const nCat = aplicarCacheVientoACatalogo(DATOS.parques);
       if (VISTA_PAIS) colocarPinsPais();
       else if (PARQUE) aplicarCacheVientoAParque(PARQUE);
       avisar(`Vientos: <b>${ok}</b> ok` + (fail ? ` · ${fail} fallas` : "") +
         ` · aplicados a <b>${nCat}</b> parque(s). Solo se enviaron coordenadas.`, 9000);
+    } catch (e) {
+      avisar("Refresh de vientos interrumpido: " + esc(e.message || e) + ". Volvé a pulsar para reanudar.", 8000);
     } finally {
       cargando(false);
+    }
+  };
+}
+// Diff OSM: dos archivos o «antes» vs caché actual
+const OSM_DIFF = { antes: null, ahora: null, nomAntes: "", nomAhora: "" };
+function leerArchivoTextoMapa(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ""));
+    r.onerror = () => reject(new Error("lectura"));
+    r.readAsText(file, "utf-8");
+  });
+}
+if ($("#fileOsmAntes")) {
+  $("#fileOsmAntes").onchange = async e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try {
+      const parsed = parseConteoOsmPack(await leerArchivoTextoMapa(f));
+      if (!parsed.ok) { avisar(parsed.mensaje || "TSV/JSON no válido.", 5000); return; }
+      OSM_DIFF.antes = parsed.pack;
+      OSM_DIFF.nomAntes = f.name;
+      avisar("OSM antes: " + f.name + " (" + parsed.pack.filas.length + " parques).", 4000);
+    } catch (err) {
+      avisar("No se pudo leer el archivo anterior.", 5000);
+    }
+  };
+}
+if ($("#fileOsmAhora")) {
+  $("#fileOsmAhora").onchange = async e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try {
+      const parsed = parseConteoOsmPack(await leerArchivoTextoMapa(f));
+      if (!parsed.ok) { avisar(parsed.mensaje || "TSV/JSON no válido.", 5000); return; }
+      OSM_DIFF.ahora = parsed.pack;
+      OSM_DIFF.nomAhora = f.name;
+      avisar("OSM ahora: " + f.name + " (" + parsed.pack.filas.length + " parques).", 4000);
+    } catch (err) {
+      avisar("No se pudo leer el archivo actual.", 5000);
+    }
+  };
+}
+if ($("#btnDiffOsm")) {
+  $("#btnDiffOsm").onclick = () => {
+    let antes = OSM_DIFF.antes;
+    let ahora = OSM_DIFF.ahora;
+    if (!ahora) {
+      const loc = cargarConteoOsmLocal();
+      if (loc.ok) {
+        ahora = loc.pack;
+        OSM_DIFF.nomAhora = OSM_DIFF.nomAhora || "caché local";
+      }
+    }
+    if (!antes || !ahora) {
+      avisar("Elegí al menos el TSV/JSON anterior; el actual puede ser la caché de OSM país.", 7000);
+      return;
+    }
+    const dif = diffConteoOsm(antes, ahora);
+    if (!dif.ok) {
+      avisar(dif.mensaje || "No se pudo comparar.", 5000);
+      return;
+    }
+    $("#info").classList.add("on");
+    $("#infoCuerpo").innerHTML =
+      `<div class="d"><span>Diff OSM</span><b>${esc(OSM_DIFF.nomAntes || "antes")} → ${esc(OSM_DIFF.nomAhora || "ahora")}</b></div>` +
+      htmlDiffConteoOsm(dif, 16);
+    if (dif.nPerdieronCobertura) {
+      avisar(`<b>${dif.nPerdieronCobertura}</b> parque(s) perdieron cobertura OSM. ` + esc(dif.titulo), 9000);
+    } else {
+      avisar(esc(dif.titulo), 6000);
     }
   };
 }

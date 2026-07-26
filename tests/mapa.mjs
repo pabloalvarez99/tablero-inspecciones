@@ -41,7 +41,8 @@ globalThis.__M = {
   KEY_VIENTO_HIST, TTL_VIENTO_HIST_MS,
   consultaOverpassViento, consultaOverpassChileEolicos, consultaOverpassMultiParque,
   parsearOverpass, OVERPASS_URLS, htmlTablaConteoOsm, guardarConteoOsmLocal, cargarConteoOsmLocal,
-  diffConteoOsm,
+  diffConteoOsm, parseConteoOsmPack, htmlDiffConteoOsm,
+  guardarColaVientos, cargarColaVientos, borrarColaVientos,
   haversineM, desfaseOsmDemo, compararDensidadOsm, conteoOsmPorParque, tsvConteoOsmPorParque,
   centroidePts, reanclarLayout,
   aplicarOffsetTurbinas, aplicarOffsetsGuardados,
@@ -295,6 +296,41 @@ console.log("— viento por coordenadas (proxy punto) —");
   eq("diff B salió", dOsm.porParque.find(p => p.nombre === "B").salio, true);
   eq("diff C nuevo", dOsm.porParque.find(p => p.nombre === "C").nuevo, true);
   eq("diff vacío", M.diffConteoOsm({}, {}).ok, false);
+  const dCob = M.diffConteoOsm(
+    { filas: [{ nombre: "X", nOsm: 3 }] },
+    { filas: [{ nombre: "X", nOsm: 0 }] }
+  );
+  eq("perdio cobertura", dCob.porParque[0].perdioCobertura, true);
+  eq("n perdio cobertura", dCob.nPerdieronCobertura, 1);
+  eq("titulo perdio", /perdieron cobertura/i.test(dCob.titulo), true);
+  const parseTsv = M.parseConteoOsmPack("parque\tn_demo\tn_osm\tdelta\nPE A\t10\t8\t-2\n");
+  eq("parse tsv ok", parseTsv.ok, true);
+  eq("parse tsv nombre", parseTsv.pack.filas[0].nombre, "PE A");
+  eq("parse tsv nOsm", parseTsv.pack.filas[0].nOsm, 8);
+  const parseJ = M.parseConteoOsmPack(JSON.stringify({
+    tipo: "tablero-conteo-osm", fecha: "2026-07-01",
+    filas: [{ nombre: "Z", nOsm: 1, nDemo: 2 }]
+  }));
+  eq("parse json ok", parseJ.ok, true);
+  eq("html diff osm", /PE A|Δ/.test(M.htmlDiffConteoOsm(M.diffConteoOsm(
+    { filas: [{ nombre: "PE A", nOsm: 1 }] },
+    { filas: [{ nombre: "PE A", nOsm: 3 }] }
+  ), 5)), true);
+  // Prioridad atrasadas en plan
+  const planAtr = M.planRefreshVientos([
+    { nombre: "Al dia", turbinas: [{ lat: -33.4, lon: -70.6, estado: "ok" }] },
+    { nombre: "Atrasado", turbinas: [
+      { lat: -22.5, lon: -68.7, estado: "venc" },
+      { lat: -22.51, lon: -68.71, estado: "pend" }
+    ] }
+  ], new Date(Date.UTC(2026, 6, 26)), { max: 5, forzar: true });
+  eq("plan prioriza atrasado", planAtr.plan[0].nombre, "Atrasado");
+  eq("plan priorizadosAtrasadas", planAtr.priorizadosAtrasadas >= 1, true);
+  M.borrarColaVientos();
+  eq("cola vacía", M.cargarColaVientos().ok, false);
+  eq("guardar cola", M.guardarColaVientos({ plan: planAtr.plan, idx: 0 }), true);
+  eq("cargar cola", M.cargarColaVientos().ok, true);
+  M.borrarColaVientos();
   eq("null no muestra", M.debeMostrarPinPais(null, {}), false);
 }
 

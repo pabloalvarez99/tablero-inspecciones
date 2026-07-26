@@ -3246,11 +3246,14 @@ function render() {
   h += `<div class="callout"><strong>De dónde salen estos números.</strong> El total de turbinas cuenta
     identificadores únicos por parque desde el detalle, no suma un bloque de resumen escrito a mano.
     Por construcción, un parque repetido en el listado no puede duplicar el total.
-    <button type="button" id="btnSnapAvance" style="margin-left:10px;font-size:12px" title="Guarda conteos (incl. score t2) para comparar después. Sin filas ni personas.">Guardar instantánea</button>
+    <button type="button" id="btnSnapAvance" style="margin-left:10px;font-size:12px" title="Guarda conteos (incl. score t2 y nDoble) para comparar después. Sin filas ni personas.">Guardar instantánea</button>
+    <button type="button" id="btnContextoOp" style="margin-left:6px;font-size:12px" title="Descarga instantánea + conteos (nDoble). Solo números, sin planilla.">Contexto del día</button>
     <label style="margin-left:12px;font-size:12px;cursor:pointer" title="Si está activo, al cerrar o recargar se guarda el ranking t2 en este navegador (solo conteos) para «vs última».">
       <input type="checkbox" id="chkAutoRankSnap"> Auto-guardar ranking al salir
     </label>
-    <span class="stat-line" id="snapAvanceMsg"></span></div>`;
+    <span class="stat-line" id="snapAvanceMsg"></span>
+    <span class="stat-line" id="sparkNDoble" style="margin-left:10px;font-family:var(--data);font-size:14px;letter-spacing:1px" title="Histórico de parques en doble presión (viento×t2) en este navegador"></span>
+    </div>`;
 
   /* Ranking: qué parque desatascar primero (score = atrapadas × (1 + medDías/SLA)). */
   const rankT2 = rankingDesatascarT2(met.resumen, opt.sla);
@@ -3502,11 +3505,38 @@ function render() {
   if ($("#btnSnapAvance")) {
     $("#btnSnapAvance").onclick = () => {
       const s = instantanea();
+      registrarNDobleHist(s.tot.nDoble, s.fecha);
       bajar(`instantanea-${s.fecha}.json`, JSON.stringify(s, null, 1), "application/json");
       const msg = $("#snapAvanceMsg");
-      if (msg) msg.textContent = "Instantánea v" + s.v + " guardada (score t2 " + (s.tot.scoreT2 || 0) + ").";
+      if (msg) {
+        msg.textContent = "Instantánea v" + s.v + " (score t2 " + (s.tot.scoreT2 || 0) +
+          ", doble " + (s.tot.nDoble || 0) + ").";
+      }
+      const sp = $("#sparkNDoble");
+      if (sp) {
+        const hist = leerNDobleHist();
+        sp.textContent = hist.length ? ("doble " + sparkNDoble(hist.map(x => x.n))) : "";
+      }
       setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
     };
+  }
+  if ($("#btnContextoOp")) {
+    $("#btnContextoOp").onclick = () => {
+      const s = instantanea();
+      registrarNDobleHist(s.tot.nDoble, s.fecha);
+      const pack = packContextoOperativo(s, null);
+      bajar(`contexto-${s.fecha}.json`, JSON.stringify(pack, null, 1), "application/json");
+      const msg = $("#snapAvanceMsg");
+      if (msg) msg.textContent = "Contexto del día descargado (instantánea v" + s.v + ").";
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
+    };
+  }
+  {
+    const sp = $("#sparkNDoble");
+    if (sp) {
+      const hist = leerNDobleHist();
+      if (hist.length) sp.textContent = "doble " + sparkNDoble(hist.map(x => x.n));
+    }
   }
   if ($("#chkAutoRankSnap")) {
     try {
@@ -4251,6 +4281,65 @@ function instantanea() {
       sc: r.scoreT2 || 0
     }))
   };
+}
+
+/**
+ * Empaqueta instantánea operativa + conteo OSM opcional (solo conteos/coords).
+ * Sirve para archivar un “contexto del día” sin planilla.
+ */
+function packContextoOperativo(snap, conteoOsm) {
+  const s = snap || (typeof ESTADO !== "undefined" && ESTADO && ESTADO.met ? instantanea() : null);
+  if (!s) return { ok: false, mensaje: "Sin instantánea." };
+  return {
+    ok: true,
+    v: 1,
+    tipo: "tablero-contexto-operativo",
+    exportado: s.fecha || new Date().toISOString().slice(0, 10),
+    instantanea: s,
+    conteoOsm: conteoOsm && conteoOsm.filas ? {
+      fecha: conteoOsm.fecha || null,
+      n: (conteoOsm.filas || []).length,
+      filas: (conteoOsm.filas || []).map(f => ({
+        nombre: f.nombre, nDemo: f.nDemo, nOsm: f.nOsm, delta: f.delta
+      }))
+    } : null
+  };
+}
+
+/** Mini “spark” de nDoble: texto de barras con historial de instantáneas v3. */
+function sparkNDoble(vals) {
+  const arr = (vals || []).map(v => +v).filter(n => Number.isFinite(n) && n >= 0);
+  if (!arr.length) return "";
+  const max = Math.max(1, ...arr);
+  const chars = "▁▂▃▄▅▆▇█";
+  return arr.map(n => {
+    const i = Math.min(chars.length - 1, Math.round((n / max) * (chars.length - 1)));
+    return chars[i];
+  }).join("");
+}
+
+const KEY_NDOBLE_HIST = "tablero-ndoble-hist";
+
+function registrarNDobleHist(n, fecha) {
+  try {
+    const arr = JSON.parse(localStorage.getItem(KEY_NDOBLE_HIST) || "[]");
+    if (!Array.isArray(arr)) return false;
+    arr.push({ f: fecha || (typeof isoDia === "function" ? isoDia(new Date()) : null), n: Math.max(0, +n || 0) });
+    while (arr.length > 40) arr.shift();
+    localStorage.setItem(KEY_NDOBLE_HIST, JSON.stringify(arr));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function leerNDobleHist() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(KEY_NDOBLE_HIST) || "[]");
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) {
+    return [];
+  }
 }
 
 /**
@@ -5238,6 +5327,13 @@ function informe() {
     if (met.totSinCaptura) L.push(`| Inspeccionadas sin app de captura | ${met.totSinCaptura} |`);
     const scTot = scoreTotalT2(met.resumen);
     if (scTot) L.push(`| Score t2 (suma desatasco) | ${scTot} |`);
+    const crInf = cruzarVientoStandbyHuecoT2(ESTADO.filas || [], met.resumen, {});
+    if (crInf.nDobles) {
+      L.push(`| Parques en doble presión (viento × t2) | ${crInf.nDobles} |`);
+      if (crInf.topDoble) {
+        L.push(`| Top score doble | ${crInf.topDoble.scoreDoble} (${crInf.topDoble.parque}) |`);
+      }
+    }
     const rk = rankingDesatascarT2(met.resumen, opt.sla).slice(0, 8);
     if (rk.length) {
       L.push(``, `## Prioridad de subida (t2)`, ``);
