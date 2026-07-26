@@ -197,7 +197,7 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
     <button class="b" id="btnQuitarOffset" hidden title="Quita el re-anclaje guardado de este parque y vuelve al ancla de catálogo">Quitar ancla</button>
   </div>
   <div class="row">
-    <button class="b" id="btnPais" title="Un pin por parque en todo Chile, coloreado por el peor estado de subida" aria-pressed="false">Vista país</button>
+    <button class="b" id="btnPais" title="Un pin por parque en todo Chile: color = peor estado, tamaño = % atrasadas" aria-pressed="false">Vista país</button>
     <button class="b" id="btnCentrar">Centrar</button>
   </div>
   <div class="row">
@@ -1863,10 +1863,10 @@ function colocarPinsPais() {
       { lat: CHILE_BOUNDS.north, lng: CHILE_BOUNDS.east }
     ));
   }
-  $("#pie").innerHTML = `${nPins} parque(s) · color = peor estado de subida` +
+  $("#pie").innerHTML = `${nPins} parque(s) · color = peor estado · <b>tamaño ∝ % atrasadas</b>` +
     (nAnclados ? ` · <span style="color:#9ec5ff">${nAnclados} anclado(s) OSM</span>` : "") +
-    `<br>Clic en un pin para ver turbinas` +
-    (nAnclados ? " · anillo celeste = re-anclado en este navegador" : "");
+    `<br>Clic en un pin para entrar · etiqueta = nº atrasadas (o total si al día)` +
+    (nAnclados ? " · anillo celeste = re-anclado OSM" : "");
 }
 
 function syncBotonPais() {

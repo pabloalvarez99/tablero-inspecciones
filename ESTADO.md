@@ -4,58 +4,51 @@
 
 | URL | Qué |
 |-----|-----|
-| https://tablero-iner.vercel.app | Tablero (**Vercel 100 deploys/día agotado** — `main` al día) |
+| https://tablero-iner.vercel.app | Tablero (prod aliasado mid-sesión #48; cupo free volvió a cortar) |
 | `?demo&tab=subidas` | Demo PE Echo · 19 atrapadas t2 |
-| https://tablero-iner.vercel.app/mapa-3d.html | Pin = nº atrasadas · badge OSM |
+| `?demo&tab=avance` | Ranking prioridad de subida (score t2) |
+| https://tablero-iner.vercel.app/mapa-3d.html | Pin: color estado · **tamaño % atrasadas** · badge OSM |
 | https://tablero-iner.vercel.app/prevuelo | Checklist + huella |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 501 ok (250 tablero + 110 sheets + 70 mapa + 17 checklist + 33 xlsx + 21 clima)
+→ 523 ok (263 tablero + 113 sheets + 76 mapa + 17 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- Vercel free: `api-deployments-free-per-day`. Al resetear: `vercel deploy --prod --yes`
-- Commits en `main` (GitHub): `b321986` … `98edac5`
-- **Re-copiar `Codigo.gs`** al workbook (Worker, t2, `[Subida]`, prioridad).
+- Prod actualizado en ronda #48 (`8656bf0` → alias tablero-iner.vercel.app).
+- Ronda #49: de nuevo tope free `api-deployments-free-per-day`. Código en `main`.
+- **Re-copiar `Codigo.gs`** (score t2 en resumen y correo).
 
-## Entregado esta sesión (#37–47)
+## Entregado (#37–49)
 
 | # | Mejora |
 |---|--------|
-| 37 | Dual 10/100 cruce histórico + auto-cruce clima |
-| 38 | Alerta GS contaminadas mes + badge OSM |
-| 39 | CSV dual 10/100 + instantánea clima |
-| 40 | Dual en CSV sospechosas |
-| 41 | Hueco **Worker→Zoomable (t2)** tablero + GS |
-| 42 | Demo **PE Echo** 25 WTG / 5 Zoomable / 19 t2 |
-| 43 | CSV hueco t2 + drill-down `atrapada:` |
-| 44 | Informe HTML con t2 |
-| 45 | Pin país = **atrasadas** (cifra de decisión) |
-| 46 | Mediana días t2 · umbral 15% · asunto `[Subida]` |
-| 47 | Aviso al cargar + prioridad “desatascar” en correo |
+| 37–47 | Dual clima, auto-cruce, t2 Worker→Zoomable, PE Echo, CSV/drill, GS |
+| 48 | **Ranking score t2** en Avance + coropleto **tamaño pin** por % atrasadas |
+| 49 | **Informe HTML hueco t2** + `scoreDesatascarT2_` paridad GS |
 
 ## Siguiente cola
 
-1. Global Wind Atlas / recurso medio Chile  
-2. Tamaño de pin por % atrapadas (coropleto simple)  
-3. Ranking score t2 en pestaña Avance (no solo correo)  
-4. Redeploy Vercel cuando haya cupo  
+1. Global Wind Atlas / recurso medio estático catálogo Chile  
+2. Leyenda visual tamaño pin (0 % / 50 % / 100 %) en panel  
+3. Diff instantáneas operativas con delta t2  
+4. Redeploy Vercel si hay cupo  
 
 ### Ideas nuevas
 
-1. Score `atrapadas × (1 + medDías/14)` visible en tabla avance.  
-2. Diff de instantáneas operativas con delta t2.  
-3. Export HTML solo-hueco-t2 para el canal de subidas.
+1. Botón “copiar ranking t2” al portapapeles (texto plano para WhatsApp/Teams).  
+2. Filtro vista país: solo parques con atrasadas > 0.  
+3. Score t2 en export CSV de hallazgos / informe markdown.
 
 ### API / fuente
 
 - Open-Meteo 10/100 · Overpass OSM — en uso.  
-- **Global Wind Atlas** (siguiente).  
-- ERA5-Land multi-año Open-Meteo.
+- **Global Wind Atlas** (valores medios públicos por región Chile).  
+- ERA5-Land multi-año Open-Meteo archive.
 
 ## Cómo seguir
 
