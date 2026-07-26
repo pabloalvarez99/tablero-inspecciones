@@ -2771,9 +2771,13 @@ function pintarSelectParques(filtro) {
     html += `<optgroup label="${esc(labReg)}">`;
     for (const { p, i } of items) {
       const r = resumenParque(p);
-      const etq = r.atrasadas > 0
+      let etq = r.atrasadas > 0
         ? `${esc(p.nombre)} · ${r.atrasadas} atr.`
         : `${esc(p.nombre)} · ${r.total}`;
+      // Badge m/s si hay viento histórico/proxy numérico (decisión de clima en la lista).
+      if (r.vientoMs != null && Number.isFinite(+r.vientoMs)) {
+        etq += ` · ${(+r.vientoMs).toFixed(1)} m/s`;
+      }
       html += `<option value="${i}">${etq}</option>`;
     }
     html += `</optgroup>`;

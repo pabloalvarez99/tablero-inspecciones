@@ -240,6 +240,203 @@ function tsvRankingT2_(resumen, sla) {
   return cab + '\n' + lineas.join('\n');
 }
 
+/** Snapshot liviano del ranking t2 para PropertiesService (solo conteos). */
+function packSnapshotRankingT2_(resumen, sla, fechaIso) {
+  const prio = rankingPrioridadT2_(resumen, sla);
+  return {
+    v: 1,
+    tipo: 'tablero-rank-t2-gs',
+    fecha: fechaIso || '',
+    filas: prio.list.map(function (r, i) {
+      return {
+        rank: i + 1,
+        parque: r.parque,
+        atrapadas: r.atrapadaT2 || 0,
+        medDias: r.medDiasT2 != null ? r.medDiasT2 : null,
+        score: r.score
+      };
+    })
+  };
+}
+
+function claveParqueRank_(p) {
+  return String(p || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * Diff entre dos listas de ranking (misma idea que el tablero).
+ * antes/ahora: [{parque, atrapadas, score, rank}]
+ */
+function diffRankingT2Listas_(antes, ahora) {
+  if (!Array.isArray(antes) || !Array.isArray(ahora)) {
+    return { ok: false, mensaje: 'Se esperan dos listas de ranking.' };
+  }
+  const mapA = {};
+  antes.forEach(function (r, i) {
+    const k = claveParqueRank_(r.parque);
+    if (!k) return;
+    mapA[k] = {
+      parque: r.parque,
+      rank: r.rank != null ? r.rank : i + 1,
+      atrapadas: r.atrapadas || 0,
+      score: r.score != null ? r.score : 0
+    };
+  });
+  const mapB = {};
+  ahora.forEach(function (r, i) {
+    const k = claveParqueRank_(r.parque);
+    if (!k) return;
+    mapB[k] = {
+      parque: r.parque,
+      rank: r.rank != null ? r.rank : i + 1,
+      atrapadas: r.atrapadas || 0,
+      score: r.score != null ? r.score : 0
+    };
+  });
+  const keys = {};
+  Object.keys(mapA).forEach(function (k) { keys[k] = true; });
+  Object.keys(mapB).forEach(function (k) { keys[k] = true; });
+  const porParque = [];
+  Object.keys(keys).forEach(function (k) {
+    const a = mapA[k], b = mapB[k];
+    if (!a) {
+      porParque.push({
+        parque: b.parque, nuevo: true,
+        dAtr: b.atrapadas, dSc: b.score,
+        atrAntes: 0, atrAhora: b.atrapadas
+      });
+      return;
+    }
+    if (!b) {
+      porParque.push({
+        parque: a.parque, salio: true,
+        dAtr: -a.atrapadas, dSc: -a.score,
+        atrAntes: a.atrapadas, atrAhora: 0
+      });
+      return;
+    }
+    porParque.push({
+      parque: b.parque,
+      dAtr: b.atrapadas - a.atrapadas,
+      dSc: Math.round((b.score - a.score) * 100) / 100,
+      atrAntes: a.atrapadas, atrAhora: b.atrapadas,
+      rankAntes: a.rank, rankAhora: b.rank
+    });
+  });
+  porParque.sort(function (x, y) {
+    return (y.dSc || 0) - (x.dSc || 0) || (y.dAtr || 0) - (x.dAtr || 0);
+  });
+  let totAtrAntes = 0, totAtrAhora = 0, totScAntes = 0, totScAhora = 0;
+  antes.forEach(function (r) {
+    totAtrAntes += r.atrapadas || 0;
+    totScAntes += r.score || 0;
+  });
+  ahora.forEach(function (r) {
+    totAtrAhora += r.atrapadas || 0;
+    totScAhora += r.score || 0;
+  });
+  const dAtr = totAtrAhora - totAtrAntes;
+  const dSc = Math.round((totScAhora - totScAntes) * 100) / 100;
+  let titulo;
+  if (dAtr < 0 && dSc <= 0) titulo = 'El ranking mejoró: bajaron atrapadas t2.';
+  else if (dAtr > 0 || dSc > 0) titulo = 'El ranking empeoró: creció el hueco t2.';
+  else titulo = 'Sin cambios de fondo en el ranking t2.';
+  const empeoraron = porParque.filter(function (p) {
+    return (p.dAtr > 0 || p.dSc > 0) && !p.salio;
+  });
+  const mejoraron = porParque.filter(function (p) {
+    return (p.dAtr < 0 || p.dSc < 0) && !p.nuevo;
+  });
+  return {
+    ok: true, titulo: titulo,
+    totAtrAntes: totAtrAntes, totAtrAhora: totAtrAhora, dAtr: dAtr,
+    totScAntes: Math.round(totScAntes * 100) / 100,
+    totScAhora: Math.round(totScAhora * 100) / 100,
+    dSc: dSc,
+    porParque: porParque,
+    empeoraron: empeoraron,
+    mejoraron: mejoraron,
+    peor: empeoraron.length ? empeoraron[0] : null,
+    mejor: mejoraron.length
+      ? mejoraron.slice().sort(function (a, b) {
+          return (a.dSc || 0) - (b.dSc || 0) || (a.dAtr || 0) - (b.dAtr || 0);
+        })[0]
+      : null
+  };
+}
+
+function leerSnapshotRankingT2_() {
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty('RANK_T2_PREV');
+    if (!raw) return { ok: false, motivo: 'vacio' };
+    const pack = JSON.parse(raw);
+    if (!pack || pack.tipo !== 'tablero-rank-t2-gs' || !Array.isArray(pack.filas)) {
+      return { ok: false, motivo: 'formato' };
+    }
+    return { ok: true, pack: pack };
+  } catch (e) {
+    return { ok: false, motivo: 'error' };
+  }
+}
+
+function guardarSnapshotRankingT2_(pack) {
+  try {
+    PropertiesService.getScriptProperties()
+      .setProperty('RANK_T2_PREV', JSON.stringify(pack));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Compara el ranking actual con el guardado en el último correo y
+ * devuelve HTML de bloque + el pack a guardar después del envío.
+ */
+function bloqueDiffRankingCorreo_(resumen, sla, fechaIso) {
+  const actual = packSnapshotRankingT2_(resumen, sla, fechaIso);
+  const prev = leerSnapshotRankingT2_();
+  if (!prev.ok || !prev.pack.filas || !prev.pack.filas.length) {
+    return { html: '', pack: actual, hayDiff: false };
+  }
+  const dif = diffRankingT2Listas_(prev.pack.filas, actual.filas);
+  if (!dif.ok) return { html: '', pack: actual, hayDiff: false };
+  const sig = function (v) { return (v > 0 ? '+' : '') + v; };
+  let html = '<h3 style="font-size:14px;margin:0 0 4px">Cambio del ranking t2' +
+    (prev.pack.fecha ? ' (vs ' + prev.pack.fecha + ')' : '') + '</h3>';
+  html += '<p style="margin:0 0 8px;font-size:13px;color:#616e7c">' +
+    '<b>' + dif.titulo + '</b> Atrapadas ' + dif.totAtrAntes + ' → ' + dif.totAtrAhora +
+    ' (' + sig(dif.dAtr) + '); score ' + dif.totScAntes + ' → ' + dif.totScAhora +
+    ' (' + sig(dif.dSc) + ').' +
+    (dif.peor ? ' Empeoró más: <b>' + dif.peor.parque + '</b> (' + sig(dif.peor.dAtr) + ' atr).' : '') +
+    (dif.mejor ? ' Mejoró más: <b>' + dif.mejor.parque + '</b> (' + sig(dif.mejor.dAtr) + ' atr).' : '') +
+    '</p>';
+  if (dif.porParque.length) {
+    html += '<table style="border-collapse:collapse;width:100%;margin-bottom:16px"><tr>' +
+      ['Parque', 'Antes', 'Ahora', 'Δ atr', 'Δ sc']
+        .map(function (t) {
+          return '<th style="text-align:left;padding:6px 10px;background:#1f2933;color:#fff;' +
+            'font-size:11px;letter-spacing:.06em;text-transform:uppercase">' + t + '</th>';
+        }).join('') + '</tr>';
+    dif.porParque.slice(0, 10).forEach(function (p) {
+      const rojo = p.dAtr > 0 || p.dSc > 0;
+      const td = 'style="padding:6px 10px;border-bottom:1px solid #e4e7eb"';
+      html += '<tr>' +
+        '<td ' + td + '>' + p.parque +
+        (p.nuevo ? ' <span style="color:#946200">(nuevo)</span>' : '') +
+        (p.salio ? ' <span style="color:#9aa5b1">(salió)</span>' : '') + '</td>' +
+        '<td ' + td + '>' + (p.atrAntes != null ? p.atrAntes : '—') + '</td>' +
+        '<td ' + td + '>' + (p.atrAhora != null ? p.atrAhora : '—') + '</td>' +
+        '<td ' + td + ' style="padding:6px 10px;font-weight:600;' +
+          (rojo ? 'color:#c0392b' : (p.dAtr < 0 ? 'color:#0a6b48' : '')) + '">' +
+          sig(p.dAtr) + '</td>' +
+        '<td ' + td + '>' + sig(p.dSc) + '</td></tr>';
+    });
+    html += '</table>';
+  }
+  return { html: html, pack: actual, hayDiff: true, dif: dif };
+}
+
 /**
  * Recorta el asunto del correo para la bandeja (Gmail corta ~100 caracteres).
  * Conserva prefijos de triage ([Subida], [Calidad dato]) al inicio y, si cabe,
@@ -1102,6 +1299,12 @@ function enviarResumen() {
             'border:1px solid #e4e7eb;border-radius:3px;font-size:11px;' +
             'font-family:ui-monospace,Consolas,monospace;white-space:pre;overflow:auto">' +
             tsvRank.replace(/</g, '&lt;') + '</pre>';
+    // Diff vs último correo (PropertiesService): qué parque empeoró desde ayer/semana.
+    const fechaSnap = Utilities.formatDate(hoy_(), CFG.zona, 'yyyy-MM-dd');
+    const blkDiff = bloqueDiffRankingCorreo_(m.resumen, CFG.slaDias, fechaSnap);
+    if (blkDiff.html) html += blkDiff.html;
+    // Se guarda al final del envío (ver guardarSnapshotRankingT2_ más abajo).
+    m._snapRankT2 = blkDiff.pack;
   }
 
   if (urgentes.length) {
@@ -1373,6 +1576,14 @@ function enviarResumen() {
     subject: asunto,
     htmlBody: html
   });
+
+  // Persistir ranking de este correo para el diff del próximo (solo conteos).
+  if (m._snapRankT2) {
+    guardarSnapshotRankingT2_(m._snapRankT2);
+  } else if ((m.totAtrapadaT2 || 0) > 0) {
+    const fechaSnap = Utilities.formatDate(hoy_(), CFG.zona, 'yyyy-MM-dd');
+    guardarSnapshotRankingT2_(packSnapshotRankingT2_(m.resumen, CFG.slaDias, fechaSnap));
+  }
 
   SpreadsheetApp.getActiveSpreadsheet().toast('Enviado a ' + destinos.join(', '), 'Correo', 6);
 }

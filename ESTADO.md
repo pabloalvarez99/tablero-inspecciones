@@ -5,48 +5,49 @@
 | URL | Qué |
 |-----|-----|
 | https://tablero-iner.vercel.app | Tablero (prod #55; `main` adelante; free tier sin cupo) |
-| `?demo&tab=avance` | Ranking t2 · **cruce viento×t2** · auto-rank · vs última |
-| Informe | Diff ranking vs última (MD/HTML) |
-| mapa-3d | Caché 7d · leyenda m/s · **export/import vientos** |
+| `?demo&tab=avance` | Ranking t2 · **score doble** viento×t2 · auto-rank |
+| Informe | Diff ranking + **cruce viento×t2** (MD/HTML) |
+| mapa-3d | Caché viento · **badge m/s** en lista · export/import |
+| Correo GS | TSV ranking · **diff vs correo anterior** (PropertiesService) |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 703 ok (336 tablero + 136 sheets + 160 mapa + 17 checklist + 33 xlsx + 21 clima)
+→ 717 ok (342 tablero + 143 sheets + 161 mapa + 17 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- `main` con #65–67. Redeploy cuando Vercel free permita.  
-- Re-copiar `Codigo.gs` si aún no (asunto + TSV correo).
+- `main` con #68–69. Redeploy cuando Vercel free permita.  
+- **Re-copiar `Codigo.gs`** (diff ranking + snapshot PropertiesService).
 
-## Entregado (#65–67)
+## Entregado (#68–69)
 
 | # | Mejora |
 |---|--------|
-| 65 | Caché viento histórico TTL 7d + leyenda + diff ranking en informe |
-| 66 | Export/import JSON de vientos (lat/lon + m/s) |
-| 67 | **Cruce standby viento × hueco t2** en Avance + import UI mapa |
+| 68 | **Score doble** (t2 + 0,75×h viento) + cruce en informe MD/HTML |
+| 68 | Badge **m/s** en lista de parques del mapa |
+| 69 | **Diff ranking en correo GS** vs snapshot PropertiesService |
 
 ## Siguiente cola
 
 1. Batch Overpass vista país (n OSM por parque)  
-2. Diff ranking en correo GS (PropertiesService)  
-3. Badge m/s en lista de parques del mapa  
-4. Rate-limited refresh de vientos del catálogo  
+2. Umbral configurable de doble presión  
+3. Rate-limited refresh vientos catálogo  
+4. Score doble en asunto del correo si hay dobles  
 
 ### Ideas nuevas
 
-1. Score combinado t2 + h viento (prioridad «ventana + subida»).  
-2. Alerta si doble presión supera umbral configurable.  
-3. Incluir cruce viento×t2 en informe HTML.  
+1. KPI «parques en doble presión» en cabecera del correo.  
+2. Colorear pins país por score doble (no solo % atrasadas).  
+3. Export TSV del ranking doble (viento+t2).  
 
 ### API / fuente
 
-- Open-Meteo archive + caché local.  
-- Overpass batch con delay.  
-- Climate normals 1991–2020.
+- Open-Meteo archive + caché.  
+- PropertiesService (GS) para serie temporal de ranking.  
+- Overpass batch con delay.
 
 ```bash
 cd C:\Users\Administrator\Desktop\tablero-iner

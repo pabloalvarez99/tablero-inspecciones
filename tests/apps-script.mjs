@@ -66,17 +66,27 @@ const ScriptApp = {
   newTrigger: () => { const t = { timeBased: () => t, atHour: () => t, everyDays: () => t, create: () => {} }; return t; },
   deleteTrigger: () => {},
 };
+const PROPS = Object.create(null);
+const PropertiesService = {
+  getScriptProperties: () => ({
+    getProperty: k => (k in PROPS ? PROPS[k] : null),
+    setProperty: (k, v) => { PROPS[k] = String(v); return this; },
+    deleteProperty: k => { delete PROPS[k]; }
+  })
+};
 
 src += `
 globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, aMinutosONull_,
                    aHora_, mediana_, estimarCampana_, clasificar_, aWorker_, enAppCaptura_,
                    estacionCadena_, scoreDesatascarT2_, rankingPrioridadT2_,
                    truncarAsuntoCorreo_, construirAsuntoResumen_, tsvRankingT2_,
+                   packSnapshotRankingT2_, diffRankingT2Listas_, leerSnapshotRankingT2_,
+                   guardarSnapshotRankingT2_, bloqueDiffRankingCorreo_,
                    claveParque_, normalizarWtg_, mapearColumnas_, minutosDelTexto_,
                    validarAhora, construirResumen, enviarResumen, CFG };`;
 
-const run = new Function("SpreadsheetApp", "Utilities", "Session", "MailApp", "ScriptApp", src);
-try { run(SpreadsheetApp, Utilities, Session, MailApp, ScriptApp); }
+const run = new Function("SpreadsheetApp", "Utilities", "Session", "MailApp", "ScriptApp", "PropertiesService", src);
+try { run(SpreadsheetApp, Utilities, Session, MailApp, ScriptApp, PropertiesService); }
 catch (e) { console.error("FALLO AL CARGAR:", e); process.exit(1); }
 
 const G = globalThis.__G;
@@ -371,6 +381,23 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   eq("tsv GS Echo", /PE Echo/.test(tsvGs), true);
   eq("correo incluye pre TSV", /<pre[\s\S]*rank\tparque/.test(CORREOS[0].htmlBody), true);
   eq("correo TSV ranking título", /Ranking t2 \(TSV/.test(CORREOS[0].htmlBody), true);
+
+  // Snapshot ranking en PropertiesService + diff en 2º correo
+  const snap = G.packSnapshotRankingT2_(mHueco.resumen, 14, "2026-07-01");
+  eq("snap tipo", snap.tipo, "tablero-rank-t2-gs");
+  eq("snap filas", snap.filas.length >= 1, true);
+  eq("guardar snap", G.guardarSnapshotRankingT2_(snap), true);
+  eq("leer snap ok", G.leerSnapshotRankingT2_().ok, true);
+  const difL = G.diffRankingT2Listas_(
+    [{ parque: "PE Echo", atrapadas: 19, score: 46, rank: 1 }],
+    [{ parque: "PE Echo", atrapadas: 8, score: 15, rank: 1 }]
+  );
+  eq("diff listas ok", difL.ok, true);
+  eq("diff listas dAtr", difL.dAtr, -11);
+  // Segundo envío: debe mencionar cambio de ranking
+  CORREOS.length = 0;
+  G.enviarResumen();
+  eq("2º correo diff ranking", /Cambio del ranking t2/.test(CORREOS[0].htmlBody), true);
 }
 
 // Restaurar la hoja original para las pruebas de salida

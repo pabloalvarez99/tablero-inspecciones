@@ -1816,10 +1816,23 @@ function diffRankingT2(antes, ahora) {
  * por viento — la decisión no es solo «volar más» ni solo «subir más».
  * CAUSAS_VIENTO = VIENTO_ALTO | VIENTO_BAJO.
  */
+/**
+ * Score de doble presión: desatasco t2 + peso × horas de standby por viento.
+ * pesoH por defecto 0,75: 4 h de viento ≈ +3 al score (se nota sin tapar un Echo de 46).
+ * Sirve para priorizar «ventana + subida», no solo atrapadas.
+ */
+function scoreDoblePresion(scoreT2, standbyVientoMin, pesoH) {
+  const sc = Math.max(0, +scoreT2 || 0);
+  const h = Math.max(0, (+standbyVientoMin || 0) / 60);
+  const p = pesoH != null && Number.isFinite(+pesoH) ? +pesoH : 0.75;
+  return Math.round((sc + h * p) * 100) / 100;
+}
+
 function cruzarVientoStandbyHuecoT2(filas, resumen, opts) {
   const o = opts || {};
   const cods = o.causasViento || ["VIENTO_ALTO", "VIENTO_BAJO"];
   const set = new Set(cods);
+  const pesoH = o.pesoH;
   const porParque = new Map();
   for (const f of filas || []) {
     if (!f || !f.parque) continue;
@@ -1857,21 +1870,24 @@ function cruzarVientoStandbyHuecoT2(filas, resumen, opts) {
     const atr = a ? a.atrapadaT2 : 0;
     const sb = v ? v.standbyVientoMin : 0;
     if (atr <= 0 && sb <= 0) continue;
+    const scoreT2 = a ? a.scoreT2 : 0;
     filasOut.push({
       parque: (a && a.parque) || (v && v.parque) || k,
       clave: k,
       atrapadaT2: atr,
-      scoreT2: a ? a.scoreT2 : 0,
+      scoreT2,
       medDiasT2: a ? a.medDiasT2 : null,
       standbyVientoMin: sb,
       eventosViento: v ? v.eventos : 0,
+      scoreDoble: scoreDoblePresion(scoreT2, sb, pesoH),
       // Doble presión: hay cola de subida Y se pierde tiempo por viento.
       doble: atr > 0 && sb > 0
     });
   }
   filasOut.sort((x, y) => {
     if (x.doble !== y.doble) return x.doble ? -1 : 1;
-    return (y.scoreT2 || 0) - (x.scoreT2 || 0) ||
+    return (y.scoreDoble || 0) - (x.scoreDoble || 0) ||
+      (y.scoreT2 || 0) - (x.scoreT2 || 0) ||
       (y.standbyVientoMin || 0) - (x.standbyVientoMin || 0);
   });
   const dobles = filasOut.filter(r => r.doble);
@@ -1879,8 +1895,10 @@ function cruzarVientoStandbyHuecoT2(filas, resumen, opts) {
   const totAtrDobles = dobles.reduce((s, r) => s + r.atrapadaT2, 0);
   let lectura = "Sin cruce entre standby por viento y hueco t2.";
   if (dobles.length) {
+    const top = dobles[0];
     lectura = dobles.length + " parque(s) con atrapadas t2 y standby por viento: " +
-      "ahí la cola de subida compite con ventanas de vuelo perdidas.";
+      "ahí la cola de subida compite con ventanas de vuelo perdidas." +
+      (top ? (" Primero por score doble: " + top.parque + " (sc " + top.scoreDoble + ").") : "");
   } else if (totSbViento > 0) {
     lectura = "Hay standby por viento pero no coincide con parques que tengan hueco t2.";
   } else if (filasOut.some(r => r.atrapadaT2 > 0)) {
@@ -1892,8 +1910,47 @@ function cruzarVientoStandbyHuecoT2(filas, resumen, opts) {
     nDobles: dobles.length,
     totSbVientoMin: totSbViento,
     totAtrDobles,
-    lectura
+    lectura,
+    topDoble: dobles.length ? dobles[0] : null
   };
+}
+
+/** Markdown del cruce viento × t2 (informe). */
+function mdCruceVientoT2(cr) {
+  if (!cr || !cr.nDobles) return "";
+  const L = [
+    ``,
+    `## Viento y hueco t2 a la vez`,
+    ``,
+    cr.lectura,
+    ``,
+    `| Parque | Atrap. t2 | Score t2 | Standby viento (h) | Score doble |`,
+    `|---|---:|---:|---:|---:|`
+  ];
+  cr.dobles.slice(0, 10).forEach(r => {
+    const h = Math.round((r.standbyVientoMin / 60) * 10) / 10;
+    L.push(`| ${r.parque} | ${r.atrapadaT2} | ${r.scoreT2 || "—"} | ${h} | ${r.scoreDoble} |`);
+  });
+  L.push(``);
+  return L.join("\n");
+}
+
+/** HTML del cruce viento × t2 (informe autocontenido). */
+function htmlCruceVientoT2(cr) {
+  if (!cr || !cr.nDobles) return "";
+  const filas = cr.dobles.slice(0, 10).map(r => {
+    const h = Math.round((r.standbyVientoMin / 60) * 10) / 10;
+    return `<tr><td>${esc(r.parque)}</td>` +
+      `<td class="n a">${r.atrapadaT2}</td>` +
+      `<td class="n">${r.scoreT2 || "—"}</td>` +
+      `<td class="n">${h}</td>` +
+      `<td class="n"><b>${r.scoreDoble}</b></td></tr>`;
+  }).join("");
+  return `<h2>Viento y hueco t2 a la vez</h2>` +
+    `<p class="note">${esc(cr.lectura)} Score doble = score t2 + 0,75 × horas de standby por viento.</p>` +
+    `<table><thead><tr><th>Parque</th><th class="n">Atrap. t2</th><th class="n">Score t2</th>` +
+    `<th class="n">Viento (h)</th><th class="n">Score doble</th></tr></thead>` +
+    `<tbody>${filas}</tbody></table>`;
 }
 
 /**
@@ -3161,14 +3218,19 @@ function render() {
         ${esc(crV.lectura)}
         Standby por viento en esos parques: <strong>${fmtHoras(crV.dobles.reduce((s, r) => s + r.standbyVientoMin, 0))}</strong> h ·
         atrapadas t2: <strong>${crV.totAtrDobles}</strong>.</div>`;
+      h += `<p class="note" style="margin-top:8px">Score doble = score t2 + 0,75 × horas de standby por viento.
+        Ordena por <em>ventana perdida + cola de subida</em>, no solo por atrapadas.</p>`;
       h += tabla(
         [{ t: "Parque" }, { t: "Atrap. t2", num: true }, { t: "Score t2", num: true },
-         { t: "Standby viento", num: true }, { t: "Eventos", num: true }],
-        crV.dobles.slice(0, 8).map(r => [
+         { t: "Standby viento", num: true }, { t: "Score doble", num: true }, { t: "Eventos", num: true }],
+        crV.dobles.slice(0, 8).map((r, i) => [
           esc(r.parque),
           r.atrapadaT2,
           r.scoreT2 || "—",
           fmtHoras(r.standbyVientoMin),
+          i === 0
+            ? `<span class="chip a" title="Primera por doble presión">${r.scoreDoble}</span>`
+            : String(r.scoreDoble),
           r.eventosViento
         ])
       );
@@ -5070,6 +5132,9 @@ function informe() {
     }
     const blkDiff = bloqueDiffRankingInforme(met, opt);
     if (blkDiff.ok && blkDiff.md) L.push(blkDiff.md);
+    const crV = cruzarVientoStandbyHuecoT2(ESTADO.filas || [], met.resumen, {});
+    const mdCr = mdCruceVientoT2(crV);
+    if (mdCr) L.push(mdCr);
   }
   L.push(`| Vencidas (${opt.sla}+ días) | ${met.buckets[3].wtg.length} |`);
   L.push(`| Por vencer (8–${opt.sla - 1} días) | ${met.buckets[2].wtg.length} |`);
@@ -5274,6 +5339,10 @@ ${bloqueT2}
 ${(function () {
   const b = bloqueDiffRankingInforme(met, opt);
   return b.ok ? b.html : "";
+})()}
+${(function () {
+  const cr = cruzarVientoStandbyHuecoT2(ESTADO.filas || [], met.resumen, {});
+  return htmlCruceVientoT2(cr);
 })()}
 <h2>Avance por parque</h2>
 <table><thead><tr><th>Parque</th><th class="n">Turbinas</th><th class="n">Plataforma</th><th class="n">t2</th><th class="n">Pend.</th><th class="n">%</th><th class="n">Standby</th></tr></thead>

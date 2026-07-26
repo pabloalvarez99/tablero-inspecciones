@@ -77,6 +77,7 @@ globalThis.__T = {
   scoreDesatascarT2, rankingDesatascarT2, textoRankingT2, tsvRankingT2, informeHuecoT2Html,
   parseTsvRankingT2, filasDesdeRankingT2, diffRankingT2, diffTsvRankingT2Textos,
   textoDiffRankingT2, htmlDiffRankingT2, bloqueDiffRankingInforme, cruzarVientoStandbyHuecoT2,
+  scoreDoblePresion, mdCruceVientoT2, htmlCruceVientoT2,
   packRankingT2Local, parseRankingT2Local, guardarRankingT2Local, cargarRankingT2Local,
   autoGuardarRankingAlSalir,
   diffInstantaneas, scoreTotalT2,
@@ -941,6 +942,12 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("cruce Costa no doble (0 t2)", crV.filas.find(r => r.parque === "PE Costa").doble, false);
   eq("cruce lectura atrapadas", /atrapadas t2 y standby/i.test(crV.lectura), true);
   eq("cruce vacío", T.cruzarVientoStandbyHuecoT2([], []).nDobles, 0);
+  eq("score doble 0", T.scoreDoblePresion(0, 0), 0);
+  eq("score doble 10 + 4h", T.scoreDoblePresion(10, 240, 0.75), 13);
+  eq("cruce scoreDoble Echo", crV.dobles[0].scoreDoble > crV.dobles[0].scoreT2, true);
+  eq("md cruce título", /Viento y hueco t2/.test(T.mdCruceVientoT2(crV)), true);
+  eq("html cruce table", /Score doble/.test(T.htmlCruceVientoT2(crV)), true);
+  eq("html cruce vacío", T.htmlCruceVientoT2({ nDobles: 0 }), "");
 
   const htmlT2 = T.informeHuecoT2Html(bT2.filas, mT2, opt);
   eq("html t2 doctype", /<!doctype html>/i.test(htmlT2), true);

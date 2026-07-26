@@ -152,6 +152,7 @@ console.log("— viento por coordenadas (proxy punto) —");
   });
   eq("resumen usa punto Magallanes", rP.vientoClase, "muy_alto");
   eq("resumen declara fuente punto", /coordenadas|punto/i.test(rP.vientoFuente || ""), true);
+  eq("resumen lleva vientoMs numérico", Number.isFinite(rP.vientoMs), true);
 
   // Open-Meteo archive: URL + parse (sin red)
   const rng = M.rangoAnioHistorico(new Date(Date.UTC(2026, 6, 26)));
