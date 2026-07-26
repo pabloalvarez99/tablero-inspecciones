@@ -3507,11 +3507,16 @@ function sitiosDesdePlanilla(filas) {
 /**
  * CSV de jornadas sospechosas (contaminadas con clima verde).
  * Solo fecha, parque, horas y lectura: sin observaciones ni personas.
+ * Si el cruce trajo dual 10/100, añade columnas de lectura por altura.
  */
 function csvSospechosas(cruce) {
   const rows = (cruce && cruce.rows) || [];
-  const sus = rows.filter(r => r.lectura === "sospechosa");
-  const cab = "fecha,parque,traslado_min,standby_min,volables,total_h,lectura";
+  const sus = rows.filter(r => r.lectura === "sospechosa" ||
+    r.lectura10 === "sospechosa" || r.lectura100 === "sospechosa");
+  const conDual = rows.some(r => r.lectura10 || r.lectura100 || r.dual);
+  const cab = conDual
+    ? "fecha,parque,traslado_min,standby_min,volables,total_h,lectura,lectura_10m,lectura_100m,vol_10m,vol_100m"
+    : "fecha,parque,traslado_min,standby_min,volables,total_h,lectura";
   const lineas = sus.map(r => {
     const f = r.dia || isoDia(r.fecha) || "";
     const p = String(r.parque || "").replace(/"/g, '""');
@@ -3519,9 +3524,143 @@ function csvSospechosas(cruce) {
     const sb = r.standby != null ? Math.round(r.standby) : "";
     const vol = r.clima ? r.clima.volables : "";
     const tot = r.clima ? r.clima.total : "";
-    return `${f},"${p}",${tr},${sb},${vol},${tot},sospechosa`;
+    let line = `${f},"${p}",${tr},${sb},${vol},${tot},${r.lectura || "sospechosa"}`;
+    if (conDual) {
+      const v10 = r.dual && r.dual.vol10 != null ? r.dual.vol10 : "";
+      const v100 = r.dual && r.dual.vol100 != null ? r.dual.vol100 : "";
+      line += `,${r.lectura10 || ""},${r.lectura100 || ""},${v10},${v100}`;
+    }
+    return line;
   });
   return cab + "\n" + lineas.join("\n");
+}
+
+/**
+ * CSV del pronóstico dual 10 m / 100 m.
+ * Solo sitios y horas volables: nada de la planilla.
+ * datosPorSitio: { nombreSitio: [{ fecha, vol10, vol100, estado, dif, viento, limita, … }] }
+ * sitios (opcional): [{ nombre, lat, lon }] para coords.
+ */
+function csvPronosticoDual(datosPorSitio, sitios) {
+  const cab = "sitio,lat,lon,fecha,volables_10m,volables_100m,estado,dif,viento_max_ms,limita";
+  if (!datosPorSitio || typeof datosPorSitio !== "object") return cab + "\n";
+  const coords = new Map();
+  (sitios || []).forEach(s => {
+    if (s && s.nombre) coords.set(s.nombre, { lat: s.lat, lon: s.lon });
+  });
+  const lineas = [];
+  const nombres = Object.keys(datosPorSitio).sort((a, b) => a.localeCompare(b, "es"));
+  for (const nom of nombres) {
+    const dias = datosPorSitio[nom];
+    if (!Array.isArray(dias)) continue;
+    const co = coords.get(nom) || {};
+    const lat = co.lat != null && isFinite(co.lat) ? co.lat.toFixed(4) : "";
+    const lon = co.lon != null && isFinite(co.lon) ? co.lon.toFixed(4) : "";
+    const sn = String(nom).replace(/"/g, '""');
+    for (const d of dias) {
+      if (!d || !d.fecha) continue;
+      const v10 = d.vol10 != null ? d.vol10 : "";
+      const v100 = d.vol100 != null ? d.vol100 : "";
+      const est = d.estado || "";
+      const dif = d.dif || "";
+      const vie = d.viento != null && isFinite(d.viento) ? d.viento.toFixed(1) : "";
+      const lim = String(d.limita || "").replace(/"/g, '""');
+      lineas.push(`"${sn}",${lat},${lon},${d.fecha},${v10},${v100},${est},${dif},${vie},"${lim}"`);
+    }
+  }
+  return cab + "\n" + lineas.join("\n");
+}
+
+/**
+ * Instantánea del dual climático del día (JSON).
+ * Sirve para comparar la planificación de hoy con la de la semana que viene
+ * sin volver a consultar la API. No incluye filas de planilla.
+ */
+function instantaneaClima(clima) {
+  const c = clima || {};
+  const H = new Date();
+  const fecha = `${H.getFullYear()}-${String(H.getMonth() + 1).padStart(2, "0")}-${String(H.getDate()).padStart(2, "0")}`;
+  const sitios = (c.sitios || []).map(s => {
+    const dias = (c.datos && c.datos[s.nombre]) || [];
+    const dual = (c.dual && c.dual[s.nombre]) || [];
+    return {
+      nombre: s.nombre,
+      lat: s.lat,
+      lon: s.lon,
+      dias: dias.map(d => ({
+        fecha: d.fecha,
+        volables: d.volables,
+        vol10: d.vol10,
+        vol100: d.vol100,
+        estado: d.estado,
+        dif: d.dif,
+        viento: d.viento,
+        limita: d.limita || ""
+      })),
+      dual: dual.map(d => ({
+        fecha: d.fecha,
+        vol10: d.vol10,
+        vol100: d.vol100,
+        est10: d.est10,
+        est100: d.est100,
+        dif: d.dif
+      }))
+    };
+  }).filter(s => s.dias.length || s.dual.length);
+  return {
+    v: 1,
+    tipo: "clima",
+    fecha,
+    cuando: H.toISOString(),
+    umbral: c.umbral ? {
+      viento: c.umbral.viento,
+      rafaga: c.umbral.rafaga,
+      lluvia: c.umbral.lluvia,
+      vis: c.umbral.vis
+    } : null,
+    viento100: !!c.viento100,
+    nSitios: sitios.length,
+    sitios
+  };
+}
+
+/**
+ * Resumen textual al comparar dos instantáneas de clima (v1).
+ * Devuelve líneas en español, sin tocar el DOM.
+ */
+function contrastarInstantaneasClima(prev, act) {
+  if (!prev || prev.tipo !== "clima" || !act || act.tipo !== "clima") {
+    return { ok: false, mensaje: "No son instantáneas de clima de este tablero." };
+  }
+  const out = [];
+  out.push(`Comparación clima: ${prev.fecha || "?"} → ${act.fecha || "?"}`);
+  const mapPrev = new Map((prev.sitios || []).map(s => [s.nombre, s]));
+  const mapAct = new Map((act.sitios || []).map(s => [s.nombre, s]));
+  const claves = [...new Set([...mapPrev.keys(), ...mapAct.keys()])];
+  let nPeor = 0, nMejor = 0;
+  for (const k of claves) {
+    const a = mapPrev.get(k), b = mapAct.get(k);
+    if (!a || !b) {
+      out.push((!a ? `+ ${k} (nuevo)` : `− ${k} (ya no está)`));
+      continue;
+    }
+    const sum = (sit, key) => (sit.dias || []).slice(0, 4).reduce((s, d) => s + (d[key] != null ? d[key] : (d.volables || 0)), 0);
+    const hA = sum(a, "volables"), hB = sum(b, "volables");
+    const d10A = sum(a, "vol10"), d10B = sum(b, "vol10");
+    const d100A = sum(a, "vol100"), d100B = sum(b, "vol100");
+    const delta = hB - hA;
+    if (delta < -2) nPeor++;
+    if (delta > 2) nMejor++;
+    const nom = (k || "").split(",")[0];
+    out.push(`${nom}: ${hA}→${hB} h (4 d)` +
+      (d10A || d10B ? ` · 10 m ${d10A}→${d10B}` : "") +
+      (d100A || d100B ? ` · 100 m ${d100A}→${d100B}` : ""));
+  }
+  let titulo = "Sin cambios fuertes en la ventana de 4 días.";
+  if (nPeor && !nMejor) titulo = "El pronóstico empeoró en " + nPeor + " sitio(s).";
+  else if (nMejor && !nPeor) titulo = "El pronóstico mejoró en " + nMejor + " sitio(s).";
+  else if (nPeor || nMejor) titulo = `Mejoró en ${nMejor} y empeoró en ${nPeor} sitio(s).`;
+  return { ok: true, titulo, lineas: out, nPeor, nMejor };
 }
 
 /* ── Clima histórico × jornadas contaminadas ─────────────────
@@ -3990,6 +4129,8 @@ const CLIMA = {
   umbral: { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 },
   viento100: false
 };
+/** Comparación de dos instantáneas de clima (solo UI; no se persiste). */
+let COMPARA_CLIMA = null;
 
 function guardarClima() {
   try {
@@ -4293,6 +4434,19 @@ function pintarClima() {
         <em>sobreestima</em> la ventana: el corte de pala ya no vuela.</div>`;
     }
 
+    h += `<div class="row" style="margin:12px 0 0;gap:8px;flex-wrap:wrap;align-items:center">
+      <button type="button" id="btnCsvDual" title="CSV con horas a 10 m y 100 m por sitio y día">Exportar dual 10/100 .csv</button>
+      <button type="button" id="btnSnapClima" title="Guarda el dual de hoy para comparar después (solo clima, sin planilla)">Guardar instantánea clima</button>
+      <label class="btn" for="fileSnapClima" tabindex="0" style="cursor:pointer">Comparar instantánea clima</label>
+      <input type="file" id="fileSnapClima" accept=".json" style="display:none">
+      <span class="stat-line" id="climaSnapMsg"></span>
+    </div>`;
+    if (COMPARA_CLIMA && COMPARA_CLIMA.titulo) {
+      h += `<div class="callout" style="margin-top:12px"><strong>${esc(COMPARA_CLIMA.titulo)}</strong>
+        <pre class="report" style="margin:8px 0 0;max-height:180px;overflow:auto;font-size:12px">${esc((COMPARA_CLIMA.lineas || []).join("\n"))}</pre>
+      </div>`;
+    }
+
     /* El cruce que justifica todo el módulo. */
     if (ESTADO && ESTADO.met.totPend) {
       const met = ESTADO.met, opt = ESTADO.opt;
@@ -4331,6 +4485,52 @@ function pintarClima() {
   $("#climaBuscar").onclick = agregarSitio;
   $("#climaQ").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); agregarSitio(); } };
   if ($("#climaRefrescar")) $("#climaRefrescar").onclick = traerPronostico;
+  if ($("#btnCsvDual")) {
+    $("#btnCsvDual").onclick = () => {
+      const csv = csvPronosticoDual(CLIMA.datos, CLIMA.sitios);
+      bajar(`clima-dual-${isoDia(new Date()) || "hoy"}.csv`, "\uFEFF" + csv, "text/csv");
+      const m = $("#climaSnapMsg");
+      if (m) m.textContent = "CSV dual descargado (solo sitios y horas).";
+    };
+  }
+  if ($("#btnSnapClima")) {
+    $("#btnSnapClima").onclick = () => {
+      const s = instantaneaClima(CLIMA);
+      if (!s.nSitios) {
+        const m = $("#climaSnapMsg");
+        if (m) m.textContent = "No hay pronóstico cargado para guardar.";
+        return;
+      }
+      bajar(`clima-instantanea-${s.fecha}.json`, JSON.stringify(s, null, 1), "application/json");
+      const m = $("#climaSnapMsg");
+      if (m) m.textContent = `Instantánea de ${s.nSitios} sitio(s) guardada.`;
+    };
+  }
+  if ($("#fileSnapClima")) {
+    $("#fileSnapClima").onchange = e => {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        try {
+          const prev = JSON.parse(r.result);
+          const act = instantaneaClima(CLIMA);
+          const cmp = contrastarInstantaneasClima(prev, act);
+          if (!cmp.ok) {
+            const m = $("#climaSnapMsg");
+            if (m) m.textContent = cmp.mensaje || "Formato no válido.";
+            return;
+          }
+          COMPARA_CLIMA = cmp;
+          pintarClima();
+        } catch (err) {
+          const m = $("#climaSnapMsg");
+          if (m) m.textContent = "Ese archivo no es una instantánea de clima.";
+        }
+      };
+      r.readAsText(f, "utf-8");
+      e.target.value = "";
+    };
+  }
   if ($("#climaDesdePlanilla")) {
     $("#climaDesdePlanilla").onclick = () => {
       const msg = $("#climaMsg");

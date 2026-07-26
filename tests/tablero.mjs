@@ -67,6 +67,7 @@ globalThis.__T = {
   calendarioContaminadas, heatmapContaminadas, sitiosDesdePlanilla, csvSospechosas, CONSULTAS,
   isoDia, rangoFechasJornadas, urlArchivoClima, agregarClimaPorDia, cruzarContaminadasClima,
   compararAlturasViento, lecturaContamClima, firmaJornadasClima,
+  csvPronosticoDual, instantaneaClima, contrastarInstantaneasClima,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
@@ -590,6 +591,82 @@ console.log("— cruce clima histórico × contaminadas —");
   eq("csv tiene cabecera", csv.startsWith("fecha,parque"), true);
   eq("csv una sospechosa", csv.split("\n").length, 2);
   eq("csv sin obs", !/niebla|observ/i.test(csv), true);
+
+  const csvD = T.csvSospechosas(crD);
+  eq("csv dual cabecera lectura_10m", /lectura_10m/.test(csvD.split("\n")[0]), true);
+  eq("csv dual sin obs", !/niebla|observ/i.test(csvD), true);
+
+  const datosDual = {
+    "Parque Demo, Atacama": [
+      { fecha: "2026-07-26", vol10: 9, vol100: 6, estado: "o", dif: "100m_peor", viento: 8.2, limita: "" },
+      { fecha: "2026-07-27", vol10: 3, vol100: 2, estado: "a", dif: "igual", viento: 12.1, limita: "viento" }
+    ],
+    "Otro": [
+      { fecha: "2026-07-26", vol10: 8, vol100: 8, estado: "o", dif: "igual", viento: 5.0, limita: "" }
+    ]
+  };
+  const sitiosDual = [
+    { nombre: "Parque Demo, Atacama", lat: -25.5, lon: -70.4 },
+    { nombre: "Otro", lat: -33.4, lon: -70.6 }
+  ];
+  const csvP = T.csvPronosticoDual(datosDual, sitiosDual);
+  eq("csv pron cabecera dual", csvP.startsWith("sitio,lat,lon,fecha,volables_10m,volables_100m"), true);
+  eq("csv pron 3 filas datos", csvP.trim().split("\n").length, 4);
+  eq("csv pron coords", /-25\.5000/.test(csvP), true);
+  eq("csv pron 100m peor", /100m_peor/.test(csvP), true);
+  eq("csv pron vacío seguro", T.csvPronosticoDual(null).startsWith("sitio,"), true);
+  eq("csv pron sin planilla", !/cliente|observ|persona/i.test(csvP), true);
+
+  const snap = T.instantaneaClima({
+    sitios: sitiosDual,
+    datos: datosDual,
+    dual: {
+      "Parque Demo, Atacama": [
+        { fecha: "2026-07-26", vol10: 9, vol100: 6, est10: "o", est100: "c", dif: "100m_peor" }
+      ]
+    },
+    umbral: { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 },
+    viento100: true
+  });
+  eq("snap clima tipo", snap.tipo, "clima");
+  eq("snap clima v1", snap.v, 1);
+  eq("snap n sitios", snap.nSitios, 2);
+  eq("snap viento100", snap.viento100, true);
+  eq("snap sin planilla", !JSON.stringify(snap).match(/observ|cliente/i), true);
+
+  const snapPeor = T.instantaneaClima({
+    sitios: sitiosDual,
+    datos: {
+      "Parque Demo, Atacama": [
+        { fecha: "2026-07-26", volables: 2, vol10: 2, vol100: 1, estado: "a", dif: "igual", viento: 14 },
+        { fecha: "2026-07-27", volables: 2, vol10: 2, vol100: 1, estado: "a", dif: "igual", viento: 14 },
+        { fecha: "2026-07-28", volables: 2, vol10: 2, vol100: 1, estado: "a", dif: "igual", viento: 14 },
+        { fecha: "2026-07-29", volables: 2, vol10: 2, vol100: 1, estado: "a", dif: "igual", viento: 14 }
+      ]
+    },
+    dual: {},
+    umbral: { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 },
+    viento100: false
+  });
+  const snapMejor = T.instantaneaClima({
+    sitios: sitiosDual,
+    datos: {
+      "Parque Demo, Atacama": [
+        { fecha: "2026-07-26", volables: 10, vol10: 10, vol100: 9, estado: "o", dif: "igual", viento: 4 },
+        { fecha: "2026-07-27", volables: 10, vol10: 10, vol100: 9, estado: "o", dif: "igual", viento: 4 },
+        { fecha: "2026-07-28", volables: 10, vol10: 10, vol100: 9, estado: "o", dif: "igual", viento: 4 },
+        { fecha: "2026-07-29", volables: 10, vol10: 10, vol100: 9, estado: "o", dif: "igual", viento: 4 }
+      ]
+    },
+    dual: {},
+    umbral: { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 },
+    viento100: false
+  });
+  const cmp = T.contrastarInstantaneasClima(snapPeor, snapMejor);
+  eq("cmp clima ok", cmp.ok, true);
+  eq("cmp clima mejoró", /mejor/i.test(cmp.titulo), true);
+  eq("cmp clima lineas", cmp.lineas.length >= 2, true);
+  eq("cmp clima basura", T.contrastarInstantaneasClima({ v: 1 }, snap).ok, false);
 }
 
 console.log("— sitios desde planilla + heatmap hex —");
