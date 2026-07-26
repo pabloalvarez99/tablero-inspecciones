@@ -2606,7 +2606,7 @@ function render() {
       `<button class="cifra" data-ver="parque:${esc(r.clave)}" title="Ver las filas">${r.total}</button>`,
       r.zoom,
       (r.atrapadaT2 || 0)
-        ? `<span class="chip ${(r.atrapadaT2 || 0) > 5 ? "a" : "c"}" title="Capturadas sin Zoomable">${r.atrapadaT2}</span>`
+        ? `<button class="cifra" data-ver="atrapada:${esc(r.clave)}" title="Ver atrapadas t2"><span class="chip ${(r.atrapadaT2 || 0) > 5 ? "a" : "c"}">${r.atrapadaT2}</span></button>`
         : `<span class="chip o">0</span>`,
       r.pend
         ? `<button class="cifra" data-ver="pend:${esc(r.clave)}" title="Ver las filas"><span class="chip ${r.pend > 5 ? "a" : "c"}">${r.pend}</span></button>`
@@ -2682,11 +2682,15 @@ function render() {
         (met.resumen.filter(r => r.atrapadaT2 > 0).length > 6 ? "…" : "") +
         `.</div>`;
       h += `<div class="readouts" style="margin-bottom:14px">
-        ${ro("Atrapadas t2", atr, "en app / inspeccionadas sin Zoomable", atr ? "a" : "o")}
+        ${abrible("Atrapadas t2", atr, "en app / inspeccionadas sin Zoomable", atr ? "a" : "o", "atrapada:")}
         ${ro("En plataforma", met.totZoom, "con fecha Zoomable")}
         ${ro("Sin captura app", sc, met.tieneWorker ? "volaron, no están en Worker" : "solo con columna Worker", sc ? "c" : "o")}
-        ${ro("Pendientes (total)", met.totPend, "cualquier WTG sin Zoomable")}
-      </div>`;
+        ${abrible("Pendientes (total)", met.totPend, "cualquier WTG sin Zoomable", met.totPend ? "c" : "o", "pend:")}
+      </div>
+      <p class="note" style="margin-top:0">
+        <button type="button" id="btnCsvHuecoT2" style="font-size:12px">Exportar hueco t2 .csv</button>
+        (parque, turbina, estación, días — sin observaciones ni personas)
+      </p>`;
     }
   }
 
@@ -2740,6 +2744,13 @@ function render() {
         : (r.relojBCorriendo != null ? `<span class="chip c">${r.relojBCorriendo} d corriendo</span>` : "—")
     ]));
   $("#v-subidas").innerHTML = h;
+  const btnHueco = $("#btnCsvHuecoT2");
+  if (btnHueco) {
+    btnHueco.onclick = () => {
+      const csv = csvHuecoT2(ESTADO.filas, ESTADO.met);
+      bajar(`hueco-t2-${isoDia(new Date()) || "hoy"}.csv`, "\uFEFF" + csv, "text/csv");
+    };
+  }
 
   /* ── Proyección ── */
   h = "";
@@ -3292,12 +3303,16 @@ function instantanea() {
     sla: opt.sla,
     tot: {
       wtg: met.totWtg, zoom: met.totZoom, pend: met.totPend,
+      atrapadaT2: met.totAtrapadaT2 || 0,
       venc: met.buckets[3].wtg.length, porVencer: met.buckets[2].wtg.length,
       reinsp: met.reinspecciones, standby: Math.round(met.totStandby)
     },
     edad: met.pendientes.length
       ? Math.round(met.pendientes.reduce((a, p) => a + p.dias, 0) / met.pendientes.length) : 0,
-    parques: met.resumen.map(r => ({ p: r.parque, t: r.tipo || "", n: r.total, z: r.zoom, d: r.pend }))
+    parques: met.resumen.map(r => ({
+      p: r.parque, t: r.tipo || "", n: r.total, z: r.zoom, d: r.pend,
+      a: r.atrapadaT2 || 0
+    }))
   };
 }
 
@@ -3335,6 +3350,8 @@ function pintarComparacion() {
       [["Turbinas", prev.tot.wtg, act.tot.wtg, sig(d(prev.tot.wtg, act.tot.wtg))],
        ["En plataforma", prev.tot.zoom, act.tot.zoom, sig(d(prev.tot.zoom, act.tot.zoom))],
        ["Pendientes", prev.tot.pend, act.tot.pend, sig(dPend, true)],
+       ["Atrapadas t2", prev.tot.atrapadaT2 || 0, act.tot.atrapadaT2 || 0,
+         sig(d(prev.tot.atrapadaT2 || 0, act.tot.atrapadaT2 || 0), true)],
        ["Vencidas", prev.tot.venc, act.tot.venc, sig(dVenc, true)],
        ["Por vencer", prev.tot.porVencer, act.tot.porVencer, sig(d(prev.tot.porVencer, act.tot.porVencer), true)],
        ["Reinspecciones", prev.tot.reinsp, act.tot.reinsp, sig(d(prev.tot.reinsp, act.tot.reinsp), true)],
@@ -3367,6 +3384,12 @@ const delParque = (f, arg) => !arg || f.clave === arg || f.clave.startsWith(arg 
 const CONSULTAS = {
   parque: delParque,
   pend:   (f, arg) => delParque(f, arg) && !f.zoomable,
+  // Capturadas (Worker o fecha) sin Zoomable — el atasco t2.
+  atrapada: (f, arg, todas, opt, met) => {
+    if (!delParque(f, arg) || f.zoomable) return false;
+    const tieneW = met && met.tieneWorker;
+    return estacionCadena(f, { tieneWorker: !!tieneW }) === "atrapada_t2";
+  },
   plataforma: (f, arg) => delParque(f, arg) && !!f.zoomable,
   reinsp: (f, arg, todas) => {
     if (!delParque(f, arg) || !f.wtg || !f.fecha) return false;
@@ -3395,11 +3418,52 @@ const CONSULTAS = {
 
 const TITULOS = {
   parque: "Turbinas del parque", pend: "Pendientes de subir",
+  atrapada: "Atrapadas en t2 (captura → plataforma)",
   plataforma: "En plataforma",
   reinsp: "Reinspecciones", vencidas: "Vencidas", standby: "Con standby",
   causa: "Standby por causa", contam: "Jornadas con traslado contaminado",
   errores: "Filas con error de datos", todas: "Todas las filas"
 };
+
+/**
+ * CSV del hueco t2: una fila por turbina en estado actual (última por WTG).
+ * Sin observaciones ni personas: parque, wtg, fechas y estación.
+ */
+function csvHuecoT2(filas, met) {
+  const cab = "parque,turbina,inspeccion,worker,zoomable,estacion,dias_espera";
+  if (!filas || !filas.length) return cab + "\n";
+  const tieneW = !!(met && met.tieneWorker);
+  const por = new Map();
+  for (const f of filas) {
+    if (!f.parque || !f.wtg) continue;
+    const k = f.clave + "|" + f.wtg;
+    const prev = por.get(k);
+    if (!prev || (f.fecha && prev.fecha && f.fecha > prev.fecha) || (f.fecha && !prev.fecha)) {
+      por.set(k, f);
+    } else if (prev && !prev.zoomable && f.zoomable) {
+      por.set(k, f);
+    }
+  }
+  const H = hoy();
+  const lineas = [];
+  for (const f of [...por.values()].sort((a, b) =>
+    (a.parque || "").localeCompare(b.parque || "", "es") ||
+    (a.wtg || "").localeCompare(b.wtg || "", "es"))) {
+    const est = estacionCadena(f, { tieneWorker: tieneW });
+    if (est !== "atrapada_t2" && est !== "sin_captura") continue;
+    const p = String(f.parque || "").replace(/"/g, '""');
+    const w = String(f.wtg || "").replace(/"/g, '""');
+    const fi = f.fecha ? isoDia(f.fecha) || fmtFecha(f.fecha) : "";
+    let wk = "";
+    if (f.worker instanceof Date) wk = isoDia(f.worker) || fmtFecha(f.worker);
+    else if (f.worker === true) wk = "si";
+    else if (typeof f.worker === "number") wk = String(f.worker);
+    const zo = f.zoomable ? isoDia(f.zoomable) || fmtFecha(f.zoomable) : "";
+    const dias = f.fecha && !f.zoomable ? diffDias(f.fecha, H) : "";
+    lineas.push(`"${p}","${w}",${fi},${wk},${zo},${est},${dias}`);
+  }
+  return cab + "\n" + lineas.join("\n");
+}
 
 function abrirHoja(clave) {
   if (!ESTADO) return;
@@ -5150,39 +5214,60 @@ $("#btnDemo").onclick = () => {
   };
   const idx = {};
 
-  const L = ["Parque\tNombre WTG\tFecha de Inspección\tZoomable\tFecha Reporte\tIngreso WTG\tSalida WTG\tStand by\tEquipo\tLatitud\tLongitud\tObservaciones"];
-  const add = (p, w, di, dz, dr, hi, ho, sb, eq, ob) => {
+  /* Worker = app de captura; Zoomable = plataforma. PE Echo planta el caso H2
+     (25 WTG, ~96 % en Worker, 5 en Zoomable → 19 atrapadas en t2). */
+  const L = ["Parque\tNombre WTG\tFecha de Inspección\tWorker\tZoomable\tFecha Reporte\tIngreso WTG\tSalida WTG\tStand by\tEquipo\tLatitud\tLongitud\tObservaciones"];
+  const add = (p, w, di, dw, dz, dr, hi, ho, sb, eq, ob) => {
     idx[p] = (idx[p] || 0);
     const [la, lo] = coord(p, idx[p]++);
-    L.push([p, w, dm(di), dz == null ? "" : dm(dz), dr == null ? "" : dm(dr),
+    L.push([p, w, dm(di),
+            dw == null ? "" : (dw === true ? "sí" : dm(dw)),
+            dz == null ? "" : dm(dz),
+            dr == null ? "" : dm(dr),
             hi, ho, sb, eq, la, lo, ob].join("\t"));
   };
 
   // Sitio cerrado, reporte dentro del plazo
-  for (let i = 1; i <= 8; i++) add("PE Norte", "WTG " + i, 46 - i, 34, 22, "09:2" + (i % 6), "10:1" + (i % 6), "0:00", "Equipo 1", "");
+  for (let i = 1; i <= 8; i++) add("PE Norte", "WTG " + i, 46 - i, 40 - i, 34, 22, "09:2" + (i % 6), "10:1" + (i % 6), "0:00", "Equipo 1", "");
   // Sitio cerrado, reporte atrasado del proveedor
-  for (let i = 1; i <= 6; i++) add("PE Cordillera", "WTG " + i, 40 - i, 30, 6, "08:5" + (i % 6), "09:4" + (i % 6), "0:00", "Equipo 1", "");
+  for (let i = 1; i <= 6; i++) add("PE Cordillera", "WTG " + i, 40 - i, 35 - i, 30, 6, "08:5" + (i % 6), "09:4" + (i % 6), "0:00", "Equipo 1", "");
   // Subida muy atrasada: reloj A, no del proveedor
-  for (let i = 1; i <= 7; i++) add("PE Valle", "WTG " + i, 38 - i, 4, null, "10:0" + (i % 6), "11:0" + (i % 6), "0:00", "Equipo 2", "");
-  // Pendientes con distintas antigüedades
-  add("PE Costa", "WTG 1", 19, null, null, "12:20", "13:05", "3:20", "Equipo 2", "STANDBY POR VIENTO ALTO 09:00HS A 12:20HS");
-  add("PE Costa", "WTG 2", 17, null, null, "08:40", "09:35", "0:00", "Equipo 2", "");
-  add("PE Costa", "WTG 3", 16, null, null, "10:10", "11:00", "2:00", "Equipo 2", "Niebla sin STOP");
-  add("PE Costa", "WTG 4", 11, null, null, "09:05", "09:55", "0:00", "Equipo 2", "");
-  add("PE Costa", "WTG 5",  9, null, null, "13:30", "14:20", "4:25", "Equipo 2", "STANDBY POR TORMENTA ELECTRICA");
-  add("PE Costa", "WTG 6",  9, null, null, "14:30", "15:15", "4:25", "Equipo 2", "STANDBY POR TORMENTA ELECTRICA");
-  add("PE Costa", "WTG 7",  9, null, null, "15:20", "16:05", "4:25", "Equipo 2", "STANDBY POR TORMENTA ELECTRICA");
-  add("PE Costa", "WTG 8",  5, null, null, "08:15", "09:00", "0:00", "Equipo 2", "");
-  add("PE Costa", "WTG 9",  2, null, null, "08:20", "09:10", "1:30", "Equipo 2", "STANBY POR RENOVACION GWO");
-  add("PE Costa", "WTG 10", 1, null, null, "09:15", "10:00", "0:00", "Equipo 2", "");
+  for (let i = 1; i <= 7; i++) add("PE Valle", "WTG " + i, 38 - i, 20 - i, 4, null, "10:0" + (i % 6), "11:0" + (i % 6), "0:00", "Equipo 2", "");
+  // Pendientes con distintas antigüedades (Worker sí, Zoomable no → atrapadas t2)
+  add("PE Costa", "WTG 1", 19, 18, null, null, "12:20", "13:05", "3:20", "Equipo 2", "STANDBY POR VIENTO ALTO 09:00HS A 12:20HS");
+  add("PE Costa", "WTG 2", 17, 16, null, null, "08:40", "09:35", "0:00", "Equipo 2", "");
+  add("PE Costa", "WTG 3", 16, 15, null, null, "10:10", "11:00", "2:00", "Equipo 2", "Niebla sin STOP");
+  add("PE Costa", "WTG 4", 11, 10, null, null, "09:05", "09:55", "0:00", "Equipo 2", "");
+  add("PE Costa", "WTG 5",  9,  8, null, null, "13:30", "14:20", "4:25", "Equipo 2", "STANDBY POR TORMENTA ELECTRICA");
+  add("PE Costa", "WTG 6",  9,  8, null, null, "14:30", "15:15", "4:25", "Equipo 2", "STANDBY POR TORMENTA ELECTRICA");
+  add("PE Costa", "WTG 7",  9,  8, null, null, "15:20", "16:05", "4:25", "Equipo 2", "STANDBY POR TORMENTA ELECTRICA");
+  add("PE Costa", "WTG 8",  5,  4, null, null, "08:15", "09:00", "0:00", "Equipo 2", "");
+  add("PE Costa", "WTG 9",  2,  1, null, null, "08:20", "09:10", "1:30", "Equipo 2", "STANBY POR RENOVACION GWO");
+  add("PE Costa", "WTG 10", 1,  1, null, null, "09:15", "10:00", "0:00", "Equipo 2", "");
   // Problemas plantados a propósito
-  add("PE Costa", "WTG 5",  9, null, null, "13:30", "14:20", "4:25", "Equipo 2", "STANDBY POR TORMENTA ELECTRICA");
-  add("PE Valle", "WTG 3", 12,   20, null, "10:00", "10:50", "0:00", "Equipo 2", "");
-  add("PE Valle", "WTG 9",  6, null, null, "11:00", "11:45", "5:10", "Equipo 2", "esperando confirmacion de la sala");
-  add("PE Sur",   "WTG 1",  8, null, null, "09:00", "09:45", "0:00", "Equipo 1", "SE CANCELO INSPECCION POR PROBLEMAS EN ELEVADOR");
-  add("PE Sur",   "WTG 2",  7, null, null, "10:30", "11:20", "3:00", "Equipo 1", "STANDBY EN MAQUINA POR BAJO VIENTO PARA BLOQUEO HIDRAULICO");
-  add("PE Sur",   "WTG 3",  3, null, null, "08:45", "09:30", "0:00", "Equipo 1", "");
-  L.push(["TOTAL", "", "", "", "", "", "", "", "", "", "", ""].join("\t"));
+  add("PE Costa", "WTG 5",  9,  8, null, null, "13:30", "14:20", "4:25", "Equipo 2", "STANDBY POR TORMENTA ELECTRICA");
+  add("PE Valle", "WTG 3", 12, 11, 20, null, "10:00", "10:50", "0:00", "Equipo 2", "");
+  add("PE Valle", "WTG 9",  6,  5, null, null, "11:00", "11:45", "5:10", "Equipo 2", "esperando confirmacion de la sala");
+  add("PE Sur",   "WTG 1",  8,  7, null, null, "09:00", "09:45", "0:00", "Equipo 1", "SE CANCELO INSPECCION POR PROBLEMAS EN ELEVADOR");
+  add("PE Sur",   "WTG 2",  7,  6, null, null, "10:30", "11:20", "3:00", "Equipo 1", "STANDBY EN MAQUINA POR BAJO VIENTO PARA BLOQUEO HIDRAULICO");
+  add("PE Sur",   "WTG 3",  3,  2, null, null, "08:45", "09:30", "0:00", "Equipo 1", "");
+
+  // PE Echo · caso H2 del modelo: 25 WTG, Worker 96 % (24), Zoomable 5 → 19 atrapadas.
+  ZONAS["PE Echo"] = [-27.40, -70.35];
+  for (let i = 1; i <= 25; i++) {
+    const enWorker = i <= 24;                 // 96 %
+    const enZoom = i <= 5;                    // 5 en plataforma
+    add("PE Echo", "WTG " + i,
+      30 - Math.floor(i / 2),                 // fechas de campaña
+      enWorker ? 28 - Math.floor(i / 2) : null,
+      enZoom ? 10 : null,
+      enZoom && i <= 3 ? 2 : null,
+      "09:" + String(10 + (i % 40)).padStart(2, "0"),
+      "10:" + String(5 + (i % 40)).padStart(2, "0"),
+      "0:00", "Equipo 1",
+      enWorker && !enZoom ? "capturada en Worker, pendiente de subida a Zoomable" : "");
+  }
+  L.push(["TOTAL", "", "", "", "", "", "", "", "", "", "", "", ""].join("\t"));
 
   ta.value = L.join("\n");
   cargar(ta.value);

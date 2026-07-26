@@ -330,6 +330,7 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   G.enviarResumen();
   eq("correo hueco t2", /Hueco captura → plataforma/.test(CORREOS[0].htmlBody), true);
   eq("correo 4 atrapadas", /t2\): 4 turbina/.test(CORREOS[0].htmlBody), true);
+  eq("asunto menciona atrapadas t2", /atrapadas t2/.test(CORREOS[0].subject), true);
 }
 
 // Restaurar la hoja original para las pruebas de salida

@@ -1158,7 +1158,8 @@ function enviarResumen() {
             '<b>Abrir en el tablero</b> (sin subir datos: cargá la planilla allí o usá la demo):<br>' +
             '<a href="' + base + '/?tab=jornada" style="color:#0b5fcc">Jornada y traslados</a> · ' +
             '<a href="' + base + '/?tab=avance" style="color:#0b5fcc">Avance</a> · ' +
-            '<a href="' + base + '/?tab=subidas" style="color:#0b5fcc">Subidas</a> · ' +
+            '<a href="' + base + '/?tab=subidas" style="color:#0b5fcc">Subidas y hueco t2</a> · ' +
+            '<a href="' + base + '/?demo&tab=subidas" style="color:#0b5fcc">Demo con PE Echo (t2)</a> · ' +
             '<a href="' + base + '/?demo&tab=jornada" style="color:#0b5fcc">Demo con jornada</a>' +
             '</p>';
   }
@@ -1183,9 +1184,13 @@ function enviarResumen() {
     if (nMes && pctMes >= umbral) prefijoAsunto = '[Calidad dato] ';
   }
 
+  let asunto = prefijoAsunto + 'Inspecciones · ' + m.totPend + ' pendientes, ' + venc + ' vencidas';
+  if (m.totAtrapadaT2 > 0) {
+    asunto += ', ' + m.totAtrapadaT2 + ' atrapadas t2';
+  }
   MailApp.sendEmail({
     to: destinos.join(','),
-    subject: prefijoAsunto + 'Inspecciones · ' + m.totPend + ' pendientes, ' + venc + ' vencidas',
+    subject: asunto,
     htmlBody: html
   });
 

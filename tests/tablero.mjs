@@ -68,7 +68,7 @@ globalThis.__T = {
   isoDia, rangoFechasJornadas, urlArchivoClima, agregarClimaPorDia, cruzarContaminadasClima,
   compararAlturasViento, lecturaContamClima, firmaJornadasClima,
   csvPronosticoDual, instantaneaClima, contrastarInstantaneasClima,
-  parseWorker, enAppCaptura, estacionCadena, resumenHuecoT2,
+  parseWorker, enAppCaptura, estacionCadena, resumenHuecoT2, csvHuecoT2,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
@@ -745,6 +745,21 @@ console.log("— hueco Worker → Zoomable (t2) —");
   T.setEstado({ filas: bT2.filas, errs: [], met: mT2, opt });
   const mdT2 = T.informe();
   eq("md menciona atrapadas t2", /Atrapadas en t2/.test(mdT2), true);
+
+  const csvH = T.csvHuecoT2(bT2.filas, mT2);
+  eq("csv hueco cabecera", csvH.startsWith("parque,turbina"), true);
+  eq("csv hueco 4 filas", csvH.trim().split("\n").length, 5);
+  eq("csv hueco estacion", /atrapada_t2/.test(csvH), true);
+  eq("csv hueco sin obs", !/capturada en Worker|observ/i.test(csvH), true);
+  eq("csv hueco vacío", T.csvHuecoT2([], null).startsWith("parque,"), true);
+
+  const atrFn = T.CONSULTAS.atrapada;
+  eq("consulta atrapada filtra", atrFn(
+    { parque: "PE Echo", clave: "PEECHO", wtg: "WTG-02", fecha: new Date(2026, 5, 2), worker: true, zoomable: null },
+    "PEECHO", bT2.filas, opt, mT2), true);
+  eq("consulta atrapada excluye zoom", atrFn(
+    { parque: "PE Echo", clave: "PEECHO", wtg: "WTG-01", fecha: new Date(2026, 5, 1), worker: true, zoomable: new Date(2026, 6, 16) },
+    "PEECHO", bT2.filas, opt, mT2), false);
 }
 
 console.log("— informe en markdown y HTML con heatmap —");
