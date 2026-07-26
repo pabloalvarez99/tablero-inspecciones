@@ -63,7 +63,7 @@ src += `
 globalThis.__T = {
   parseDelimited, sniffDelim, autoMap, construir, validar, metricas,
   parseFecha, parseDur, clasificar, minutosDelTexto, normWtg, expandirListaWtg, informe, informeHtml, tabla, huellaDe,
-  serializarReglasCausa, parsearReglasCausa, chispa, estimarCampana,
+  serializarReglasCausa, parsearReglasCausa, diffReglasCausa, chispa, estimarCampana,
   calendarioContaminadas, heatmapContaminadas,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
@@ -404,6 +404,22 @@ console.log("— exportar / importar reglas de causa —");
   eq("acepta array plano", arr.ok && arr.agregadas === 1, true);
   const inval = T.parsearReglasCausa({ v: 1, tipo: "tablero-causas-user", reglas: [{ etq: "X", patron: "(sin-cerrar" }] });
   eq("omite regex inválida", inval.ok && inval.agregadas === 0 && inval.omitidas === 1, true);
+
+  // Diff preview: qué se agregaría sin mutar.
+  const diff = T.diffReglasCausa(
+    [{ patron: "stanby", etq: "Typo" }],
+    [
+      { patron: "stanby", etq: "Typo" },
+      { patron: "por\\s*sala", etq: "Sala" },
+      { patron: "(roto", etq: "Mal" },
+      { etq: "sin patron" }
+    ]
+  );
+  eq("diff 1 nueva", diff.nuevas.length, 1);
+  eq("diff nueva es sala", diff.nuevas[0].etq, "Sala");
+  eq("diff 1 duplicada", diff.duplicadas.length, 1);
+  eq("diff 2 inválidas", diff.invalidas.length, 2);
+  eq("parsear expone diff", !!ida.diff && ida.diff.nuevas.length === 2, true);
 }
 
 console.log("— expandir lista de WTG en celda —");

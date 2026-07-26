@@ -1330,56 +1330,92 @@ function serializarReglasCausa(reglas) {
 }
 
 /**
+ * Diff entre reglas actuales y un lote entrante (sin mutar nada).
+ * nuevas = se agregarían; duplicadas = mismo patrón ya existe; invalidas = basura/regex rota.
+ */
+function diffReglasCausa(actuales, entrantes) {
+  const vistos = new Set((actuales || []).map(c => String(c.patron || "").toLowerCase()).filter(Boolean));
+  const nuevas = [], duplicadas = [], invalidas = [];
+  for (const x of entrantes || []) {
+    if (!x || !x.patron || !x.etq) {
+      invalidas.push({ motivo: "falta patrón o etiqueta", raw: x });
+      continue;
+    }
+    const patron = String(x.patron).trim();
+    const etq = String(x.etq).trim().slice(0, 40);
+    if (!patron || !etq) {
+      invalidas.push({ motivo: "vacío", raw: x });
+      continue;
+    }
+    try { new RegExp(patron, "i"); }
+    catch (e) {
+      invalidas.push({ motivo: "regex inválida: " + e.message, patron, etq });
+      continue;
+    }
+    const item = {
+      cod: String(x.cod || ("USER_" + etq)).toUpperCase().replace(/[^A-Z0-9_]/g, "_").slice(0, 32),
+      etq, patron
+    };
+    if (vistos.has(patron.toLowerCase())) {
+      duplicadas.push(item);
+      continue;
+    }
+    vistos.add(patron.toLowerCase());
+    nuevas.push(item);
+  }
+  return { nuevas, duplicadas, invalidas };
+}
+
+/**
  * Lee un JSON de reglas (exportado por este tablero o un array simple).
- * Devuelve { ok, error?, reglas, agregadas, omitidas }.
+ * Devuelve { ok, error?, reglas, agregadas, omitidas, diff }.
  * No toca localStorage: el llamador decide guardar y recalcular.
  */
 function parsearReglasCausa(raw, opt) {
   const o = opt || {};
   const actuales = Array.isArray(o.actuales) ? o.actuales : [];
   const reemplazar = !!o.reemplazar;
+  const vacio = { reglas: [], agregadas: 0, omitidas: 0,
+    diff: { nuevas: [], duplicadas: [], invalidas: [] } };
   let obj = raw;
   if (typeof raw === "string") {
     try { obj = JSON.parse(raw); } catch (e) {
-      return { ok: false, error: "JSON ilegible: " + e.message, reglas: [], agregadas: 0, omitidas: 0 };
+      return Object.assign({ ok: false, error: "JSON ilegible: " + e.message }, vacio);
     }
   }
   let lista = null;
   if (Array.isArray(obj)) lista = obj;
   else if (obj && typeof obj === "object") {
     if (obj.tipo && obj.tipo !== "tablero-causas-user") {
-      return { ok: false, error: "Ese archivo no es de reglas de causa de este tablero.", reglas: [], agregadas: 0, omitidas: 0 };
+      return Object.assign({ ok: false, error: "Ese archivo no es de reglas de causa de este tablero." }, vacio);
     }
     if (obj.v != null && obj.v !== 1) {
-      return { ok: false, error: "Versión de reglas no soportada (v=" + obj.v + ").", reglas: [], agregadas: 0, omitidas: 0 };
+      return Object.assign({ ok: false, error: "Versión de reglas no soportada (v=" + obj.v + ")." }, vacio);
     }
     if (Array.isArray(obj.reglas)) lista = obj.reglas;
     else if (Array.isArray(obj.causas)) lista = obj.causas;
   }
   if (!lista) {
-    return { ok: false, error: "No se encontró una lista de reglas en el archivo.", reglas: [], agregadas: 0, omitidas: 0 };
+    return Object.assign({ ok: false, error: "No se encontró una lista de reglas en el archivo." }, vacio);
   }
 
-  const base = reemplazar ? [] : actuales.slice();
-  const vistos = new Set(base.map(c => (c.patron || "").toLowerCase()));
-  let agregadas = 0, omitidas = 0;
-  for (const x of lista) {
-    if (!x || !x.patron || !x.etq) { omitidas++; continue; }
-    const patron = String(x.patron).trim();
-    const etq = String(x.etq).trim().slice(0, 40);
-    if (!patron || !etq) { omitidas++; continue; }
-    let re = null;
-    try { re = new RegExp(patron, "i"); } catch (e) { omitidas++; continue; }
-    const clave = patron.toLowerCase();
-    if (vistos.has(clave)) { omitidas++; continue; }
-    vistos.add(clave);
+  const baseActual = reemplazar ? [] : actuales;
+  const diff = diffReglasCausa(baseActual, lista);
+  const base = (reemplazar ? [] : actuales.slice());
+  for (const n of diff.nuevas) {
     base.push({
-      cod: String(x.cod || ("USER_" + etq)).toUpperCase().replace(/[^A-Z0-9_]/g, "_").slice(0, 32),
-      etq, nota: "regla del usuario", re, patron, user: true
+      cod: n.cod, etq: n.etq, nota: "regla del usuario",
+      re: new RegExp(n.patron, "i"), patron: n.patron, user: true
     });
-    agregadas++;
   }
-  return { ok: true, reglas: base, agregadas, omitidas };
+  const omitidas = diff.duplicadas.length + diff.invalidas.length;
+  return {
+    ok: true,
+    reglas: base,
+    agregadas: diff.nuevas.length,
+    omitidas,
+    diff
+  };
 }
 
 function clasificar(txt) {
@@ -2934,12 +2970,29 @@ function render() {
       r.onload = () => {
         const res = parsearReglasCausa(String(r.result || ""), { actuales: CAUSAS_USER, reemplazar: false });
         if (!res.ok) { msgCausa(res.error); return; }
+        const d = res.diff || { nuevas: [], duplicadas: [], invalidas: [] };
+        if (!res.agregadas) {
+          msgCausa(res.omitidas
+            ? `Ninguna nueva (${d.duplicadas.length} duplicada(s), ${d.invalidas.length} inválida(s)).`
+            : "El archivo no traía reglas.");
+          return;
+        }
+        // Preview: el usuario ve qué entra antes de fusionar.
+        const lineas = d.nuevas.slice(0, 12).map(n => `  + ${n.etq}  ←  /${n.patron}/`);
+        if (d.nuevas.length > 12) lineas.push(`  … y ${d.nuevas.length - 12} más`);
+        if (d.duplicadas.length) lineas.push(`  (${d.duplicadas.length} ya existían, se omiten)`);
+        if (d.invalidas.length) lineas.push(`  (${d.invalidas.length} inválidas, se omiten)`);
+        const ok = confirm(
+          `Se agregarán ${d.nuevas.length} regla(s) a las ${CAUSAS_USER.length} actuales.\n\n` +
+          lineas.join("\n") +
+          `\n\n¿Importar?`
+        );
+        if (!ok) { msgCausa("Importación cancelada."); return; }
         CAUSAS_USER.length = 0;
         res.reglas.forEach(c => CAUSAS_USER.push(c));
         guardarCausasUser();
-        msgCausa(res.agregadas
-          ? `Importadas ${res.agregadas} regla(s)` + (res.omitidas ? ` · ${res.omitidas} omitida(s)` : "") + "."
-          : (res.omitidas ? `Ninguna nueva (${res.omitidas} ya existían o eran inválidas).` : "El archivo no traía reglas."));
+        msgCausa(`Importadas ${res.agregadas} regla(s)` +
+          (res.omitidas ? ` · ${res.omitidas} omitida(s)` : "") + ".");
         recalcularCausasYRender();
       };
       r.readAsText(f, "utf-8");
