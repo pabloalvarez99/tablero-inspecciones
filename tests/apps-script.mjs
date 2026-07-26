@@ -82,6 +82,8 @@ globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, aMinut
                    truncarAsuntoCorreo_, construirAsuntoResumen_, kpiJornadaAsunto_, tsvRankingT2_,
                    packSnapshotRankingT2_, diffRankingT2Listas_, leerSnapshotRankingT2_,
                    guardarSnapshotRankingT2_, bloqueDiffRankingCorreo_, contarDoblePresion_,
+                   packSnapshotNDoble_, leerSnapshotNDoble_, guardarSnapshotNDoble_,
+                   diffNDobleSnapshot_, htmlDiffNDobleCorreo_,
                    claveParque_, normalizarWtg_, mapearColumnas_, minutosDelTexto_,
                    validarAhora, construirResumen, enviarResumen, CFG };`;
 
@@ -446,6 +448,18 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   eq("asunto % zoom", /30% zoom/.test(asuCob), true);
   eq("CFG umbral cobertura", G.CFG.umbralCoberturaZoom <= 50, true);
   eq("CFG min wtg cobertura", G.CFG.minWtgCobertura >= 5, true);
+
+  // Snapshot nDoble + alerta de subida
+  Object.keys(PROPS).forEach(k => { delete PROPS[k]; });
+  eq("ndoble sin prev", G.diffNDobleSnapshot_(2, 2).hayPrev, false);
+  eq("guardar ndoble", G.guardarSnapshotNDoble_(G.packSnapshotNDoble_(1, "2026-07-01")), true);
+  const dN = G.diffNDobleSnapshot_(4, 2);
+  eq("ndoble hay prev", dN.hayPrev, true);
+  eq("ndoble d +3", dN.d, 3);
+  eq("ndoble alerta", dN.alertaSubida, true);
+  eq("ndoble estable", G.diffNDobleSnapshot_(1, 2).alertaSubida, false);
+  eq("html ndoble alerta", /Alerta/.test(G.htmlDiffNDobleCorreo_(dN)), true);
+  eq("CFG umbral subida ndoble", G.CFG.umbralSubidaNDoble >= 2, true);
 }
 
 // Restaurar la hoja original para las pruebas de salida

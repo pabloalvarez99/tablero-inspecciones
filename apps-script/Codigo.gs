@@ -34,6 +34,8 @@ const CFG = {
   umbralAtrapadaT2: 15,
   // Mínimo de parques en doble presión (t2 + standby viento) para prefijo [Doble].
   umbralDoblePresion: 1,
+  // Subida de nDoble vs correo anterior que dispara prefijo [Doble↑] y bloque HTML.
+  umbralSubidaNDoble: 2,
   // Mediana de entrada real (min) que dispara prefijo [Acceso] en el asunto.
   // H5: la entrada al parque es el grueso del desplazamiento; >90 min conviene mirar.
   umbralEntradaMin: 90,
@@ -397,6 +399,96 @@ function guardarSnapshotRankingT2_(pack) {
   } catch (e) {
     return false;
   }
+}
+
+/**
+ * Snapshot de nDoble (parques en doble presión) para el correo siguiente.
+ * Solo el número + fecha: sin planilla ni personas.
+ */
+function packSnapshotNDoble_(nDoble, fechaIso) {
+  return {
+    v: 1,
+    tipo: 'tablero-ndoble-gs',
+    fecha: fechaIso || null,
+    n: Math.max(0, Math.round(+nDoble || 0))
+  };
+}
+
+function leerSnapshotNDoble_() {
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty('NDOBLE_PREV');
+    if (!raw) return { ok: false, motivo: 'vacio' };
+    const pack = JSON.parse(raw);
+    if (!pack || pack.tipo !== 'tablero-ndoble-gs') return { ok: false, motivo: 'formato' };
+    return { ok: true, pack: pack };
+  } catch (e) {
+    return { ok: false, motivo: 'error' };
+  }
+}
+
+function guardarSnapshotNDoble_(pack) {
+  try {
+    PropertiesService.getScriptProperties()
+      .setProperty('NDOBLE_PREV', JSON.stringify(pack));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Diff de nDoble vs último correo. Dispara triage si sube ≥ umbral.
+ * Cambia decisión: el asunto avisa «creció la doble presión» sin abrir el HTML.
+ */
+function diffNDobleSnapshot_(nActual, umbralSubida) {
+  const u = umbralSubida != null ? +umbralSubida : 2;
+  const prev = leerSnapshotNDoble_();
+  const n = Math.max(0, Math.round(+nActual || 0));
+  if (!prev.ok) {
+    return {
+      ok: true,
+      hayPrev: false,
+      nAntes: null,
+      nAhora: n,
+      d: null,
+      alertaSubida: false,
+      titulo: 'Sin snapshot previo de nDoble.'
+    };
+  }
+  const nAntes = prev.pack.n != null ? prev.pack.n : 0;
+  const d = n - nAntes;
+  const alertaSubida = d >= u;
+  let titulo;
+  if (d > 0) titulo = 'Subió la doble presión (+' + d + ' parque(s)).';
+  else if (d < 0) titulo = 'Bajó la doble presión (' + d + ').';
+  else titulo = 'nDoble estable (' + n + ').';
+  return {
+    ok: true,
+    hayPrev: true,
+    nAntes: nAntes,
+    nAhora: n,
+    d: d,
+    alertaSubida: alertaSubida,
+    fechaPrev: prev.pack.fecha || null,
+    titulo: titulo
+  };
+}
+
+function htmlDiffNDobleCorreo_(dif) {
+  if (!dif || !dif.ok || !dif.hayPrev) return '';
+  const bg = dif.alertaSubida ? '#fdecea' : '#f5f7fa';
+  const border = dif.alertaSubida ? '#c0392b' : '#616e7c';
+  return '<p style="margin:0 0 14px;padding:10px 14px;background:' + bg +
+    ';border-left:3px solid ' + border + ';font-size:13px">' +
+    '<b>Doble presión vs correo anterior' +
+    (dif.fechaPrev ? ' (' + dif.fechaPrev + ')' : '') + ':</b> ' +
+    dif.nAntes + ' → ' + dif.nAhora +
+    (dif.d != null ? ' (' + (dif.d > 0 ? '+' : '') + dif.d + ')' : '') +
+    '. ' + dif.titulo +
+    (dif.alertaSubida
+      ? ' <b style="color:#c0392b">Alerta: subió ≥ umbral.</b>'
+      : '') +
+    '</p>';
 }
 
 /**
@@ -1402,6 +1494,11 @@ function enviarResumen() {
             }).join(' · ') +
             (m.doblesPresion.length > 5 ? '…' : '') + '.</p>';
   }
+  // Diff nDoble vs correo anterior (PropertiesService).
+  const uSubN = CFG.umbralSubidaNDoble != null ? CFG.umbralSubidaNDoble : 2;
+  const difNDob = diffNDobleSnapshot_(m.nDoblePresion || 0, uSubN);
+  m._difNDoble = difNDob;
+  html += htmlDiffNDobleCorreo_(difNDob);
 
   if (urgentes.length) {
     html += '<h3 style="font-size:14px;margin:0 0 8px">Lo que vence primero</h3>';
@@ -1665,9 +1762,17 @@ function enviarResumen() {
         : '[Subida] ';
     }
   }
+  // Prefijo [Doble↑] si nDoble subió ≥ umbral vs correo anterior (manda sobre [Doble]).
+  if (m._difNDoble && m._difNDoble.alertaSubida && prefijoAsunto.indexOf('[Doble↑]') < 0) {
+    prefijoAsunto = prefijoAsunto
+      ? prefijoAsunto.replace(/\s+$/, '') + ' [Doble↑] '
+      : '[Doble↑] ';
+  }
   // Prefijo [Doble] si hay parques con t2 + standby por viento (umbral CFG).
   const uDob = CFG.umbralDoblePresion != null ? CFG.umbralDoblePresion : 1;
-  if ((m.nDoblePresion || 0) >= uDob && prefijoAsunto.indexOf('[Doble]') < 0) {
+  if ((m.nDoblePresion || 0) >= uDob &&
+      prefijoAsunto.indexOf('[Doble]') < 0 &&
+      prefijoAsunto.indexOf('[Doble↑]') < 0) {
     prefijoAsunto = prefijoAsunto
       ? prefijoAsunto.replace(/\s+$/, '') + ' [Doble] '
       : '[Doble] ';
@@ -1706,6 +1811,11 @@ function enviarResumen() {
   } else if ((m.totAtrapadaT2 || 0) > 0) {
     const fechaSnap = Utilities.formatDate(hoy_(), CFG.zona, 'yyyy-MM-dd');
     guardarSnapshotRankingT2_(packSnapshotRankingT2_(m.resumen, CFG.slaDias, fechaSnap));
+  }
+  // Persist nDoble para el próximo correo.
+  {
+    const fechaN = Utilities.formatDate(hoy_(), CFG.zona, 'yyyy-MM-dd');
+    guardarSnapshotNDoble_(packSnapshotNDoble_(m.nDoblePresion || 0, fechaN));
   }
 
   SpreadsheetApp.getActiveSpreadsheet().toast('Enviado a ' + destinos.join(', '), 'Correo', 6);
