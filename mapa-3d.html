@@ -1430,6 +1430,52 @@ function tsvConteoOsmPorParque(res) {
   ).join("\n");
 }
 
+/**
+ * Diff entre dos packs de conteo OSM (exports o cache).
+ * Revela parques que ganaron/perdieron nodos públicos entre fechas.
+ */
+function diffConteoOsm(antes, ahora) {
+  const filasA = (antes && antes.filas) || [];
+  const filasB = (ahora && ahora.filas) || [];
+  if (!filasA.length && !filasB.length) {
+    return { ok: false, mensaje: "Sin filas de conteo OSM." };
+  }
+  const mapA = Object.create(null);
+  filasA.forEach(f => {
+    if (f && f.nombre) mapA[f.nombre] = f;
+  });
+  const mapB = Object.create(null);
+  filasB.forEach(f => {
+    if (f && f.nombre) mapB[f.nombre] = f;
+  });
+  const nombres = new Set([...Object.keys(mapA), ...Object.keys(mapB)]);
+  const porParque = [];
+  nombres.forEach(nom => {
+    const a = mapA[nom], b = mapB[nom];
+    const nA = a && a.nOsm != null ? a.nOsm : 0;
+    const nB = b && b.nOsm != null ? b.nOsm : 0;
+    porParque.push({
+      nombre: nom,
+      nAntes: a ? nA : null,
+      nAhora: b ? nB : null,
+      dOsm: (b ? nB : 0) - (a ? nA : 0),
+      nuevo: !a && !!b,
+      salio: !!a && !b
+    });
+  });
+  porParque.sort((x, y) => Math.abs(y.dOsm) - Math.abs(x.dOsm));
+  const ganaron = porParque.filter(p => p.dOsm > 0);
+  const perdieron = porParque.filter(p => p.dOsm < 0);
+  return {
+    ok: true,
+    fechaAntes: antes && antes.fecha,
+    fechaAhora: ahora && ahora.fecha,
+    porParque, ganaron, perdieron,
+    nGanaron: ganaron.length,
+    nPerdieron: perdieron.length
+  };
+}
+
 /** Centroide simple de puntos {lat,lon}. */
 function centroidePts(pts) {
   if (!pts || !pts.length) return null;
@@ -3131,6 +3177,8 @@ function pintarSelectParques(filtro) {
     $("#nParques").textContent = "0 de " + DATOS.parques.length;
     return;
   }
+  const osmPack = cargarConteoOsmLocal().ok ? cargarConteoOsmLocal().pack : null;
+  const osmN = mapaNosmDesdeConteo(osmPack);
   let html = "";
   let totAtr = 0;
   for (const [reg, items] of grupos) {
@@ -3147,6 +3195,7 @@ function pintarSelectParques(filtro) {
     html += `<optgroup label="${esc(labReg)}">`;
     for (const { p, i } of items) {
       const r = resumenParque(p);
+      if (p.nombre in osmN) r.nOsm = osmN[p.nombre];
       let etq = r.atrasadas > 0
         ? `${esc(p.nombre)} · ${r.atrasadas} atr.`
         : `${esc(p.nombre)} · ${r.total}`;
@@ -3154,6 +3203,9 @@ function pintarSelectParques(filtro) {
       if (r.vientoMs != null && Number.isFinite(+r.vientoMs)) {
         etq += ` · ${(+r.vientoMs).toFixed(1)} m/s`;
       }
+      // Badge OSM si hay conteo país cacheado (0 = huérfano en mapa público).
+      if (r.nOsm === 0) etq += " · sin OSM";
+      else if (r.nOsm > 0) etq += ` · OSM ${r.nOsm}`;
       html += `<option value="${i}">${etq}</option>`;
     }
     html += `</optgroup>`;

@@ -41,6 +41,7 @@ globalThis.__M = {
   KEY_VIENTO_HIST, TTL_VIENTO_HIST_MS,
   consultaOverpassViento, consultaOverpassChileEolicos, consultaOverpassMultiParque,
   parsearOverpass, OVERPASS_URLS, htmlTablaConteoOsm, guardarConteoOsmLocal, cargarConteoOsmLocal,
+  diffConteoOsm,
   haversineM, desfaseOsmDemo, compararDensidadOsm, conteoOsmPorParque, tsvConteoOsmPorParque,
   centroidePts, reanclarLayout,
   aplicarOffsetTurbinas, aplicarOffsetsGuardados,
@@ -284,6 +285,16 @@ console.log("— viento por coordenadas (proxy punto) —");
   ], new Date(Date.UTC(2026, 6, 26)), { max: 5, forzar: true });
   eq("plan vientos n 1", planV.n, 1);
   eq("plan url archive", /archive-api/.test(planV.plan[0].url), true);
+
+  const dOsm = M.diffConteoOsm(
+    { fecha: "2026-07-01", filas: [{ nombre: "A", nOsm: 2 }, { nombre: "B", nOsm: 5 }] },
+    { fecha: "2026-07-15", filas: [{ nombre: "A", nOsm: 4 }, { nombre: "C", nOsm: 1 }] }
+  );
+  eq("diff osm ok", dOsm.ok, true);
+  eq("diff A +2", dOsm.porParque.find(p => p.nombre === "A").dOsm, 2);
+  eq("diff B salió", dOsm.porParque.find(p => p.nombre === "B").salio, true);
+  eq("diff C nuevo", dOsm.porParque.find(p => p.nombre === "C").nuevo, true);
+  eq("diff vacío", M.diffConteoOsm({}, {}).ok, false);
   eq("null no muestra", M.debeMostrarPinPais(null, {}), false);
 }
 

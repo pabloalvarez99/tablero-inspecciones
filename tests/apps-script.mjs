@@ -423,6 +423,7 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
     resumen: [{ parque: "X", atrapadaT2: 10, scoreT2: 12 }]
   }, 1, "[Doble] ");
   eq("prefijo Doble en asunto", asuPref.indexOf("[Doble]") === 0, true);
+  eq("CFG umbralDoble", G.CFG.umbralDoblePresion >= 1, true);
 }
 
 // Restaurar la hoja original para las pruebas de salida

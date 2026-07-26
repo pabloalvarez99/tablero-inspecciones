@@ -32,6 +32,8 @@ const CFG = {
   umbralContamMes: 25,
   // % de atrapadas t2 sobre turbinas totales que dispara prefijo [Subida] en el asunto.
   umbralAtrapadaT2: 15,
+  // Mínimo de parques en doble presión (t2 + standby viento) para prefijo [Doble].
+  umbralDoblePresion: 1,
   // Gmail recorta la bandeja ~100 caracteres; se conserva «1º parque» al final.
   maxAsunto: 100
 };
@@ -1622,8 +1624,9 @@ function enviarResumen() {
         : '[Subida] ';
     }
   }
-  // Prefijo [Doble] si hay parques con t2 + standby por viento (umbral ≥ 1).
-  if ((m.nDoblePresion || 0) >= 1 && prefijoAsunto.indexOf('[Doble]') < 0) {
+  // Prefijo [Doble] si hay parques con t2 + standby por viento (umbral CFG).
+  const uDob = CFG.umbralDoblePresion != null ? CFG.umbralDoblePresion : 1;
+  if ((m.nDoblePresion || 0) >= uDob && prefijoAsunto.indexOf('[Doble]') < 0) {
     prefijoAsunto = prefijoAsunto
       ? prefijoAsunto.replace(/\s+$/, '') + ' [Doble] '
       : '[Doble] ';
