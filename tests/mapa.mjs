@@ -43,6 +43,7 @@ globalThis.__M = {
   parsearOverpass, OVERPASS_URLS, htmlTablaConteoOsm, guardarConteoOsmLocal, cargarConteoOsmLocal,
   diffConteoOsm, parseConteoOsmPack, htmlDiffConteoOsm,
   guardarColaVientos, cargarColaVientos, borrarColaVientos,
+  pausarColaVientos, colaVientosPausada, resumenColaVientos,
   haversineM, desfaseOsmDemo, compararDensidadOsm, conteoOsmPorParque, tsvConteoOsmPorParque,
   centroidePts, reanclarLayout,
   aplicarOffsetTurbinas, aplicarOffsetsGuardados,
@@ -332,6 +333,20 @@ console.log("— viento por coordenadas (proxy punto) —");
   eq("guardar cola", M.guardarColaVientos({ plan: planAtr.plan, idx: 0 }), true);
   eq("cargar cola", M.cargarColaVientos().ok, true);
   M.borrarColaVientos();
+  eq("pausar cola", M.pausarColaVientos(planAtr.plan, 2), true);
+  eq("cola pausada flag", M.colaVientosPausada(), true);
+  const cP = M.cargarColaVientos();
+  eq("cola pausada idx", cP.cola.idx, 2);
+  const rs = M.resumenColaVientos(cP.cola);
+  eq("resumen cola ok", rs.ok, true);
+  eq("resumen n", rs.n, planAtr.plan.length);
+  eq("resumen idx", rs.idx, 2);
+  eq("resumen pausado", rs.pausado, true);
+  eq("resumen restante", rs.restante, planAtr.plan.length - 2);
+  eq("pausar vacía", M.pausarColaVientos([], 0), false);
+  eq("resumen null", M.resumenColaVientos(null).ok, false);
+  M.borrarColaVientos();
+  eq("tras borrar no pausada", M.colaVientosPausada(), false);
   eq("null no muestra", M.debeMostrarPinPais(null, {}), false);
 }
 

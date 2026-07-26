@@ -189,7 +189,8 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   <label class="chk" title="Tras OSM país: solo parques del catálogo sin generadores OSM cerca (mapa público incompleto o ancla errónea)."><input type="checkbox" id="chkSoloSinOsm"> Solo sin OSM</label>
   <button type="button" class="b" id="btnPresetAtrasoViento" title="Un clic: solo parques con atrasadas y en zona de viento alto o muy alto. Prioriza dónde el clima puede volver a retrasar la cola.">Atrasadas + viento</button>
   <button type="button" class="b" id="btnPresetAtrasoSinOsm" title="Atrasadas y sin generadores OSM cerca (requiere OSM país). Prioriza cola de subida en sitios con ancla pública dudosa.">Atrasadas sin OSM</button>
-  <button type="button" class="b" id="btnRefreshVientos" title="Consulta Open-Meteo archive en hasta 12 parques sin caché (1 req/s). Solo coordenadas.">Vientos catálogo</button>
+  <button type="button" class="b" id="btnRefreshVientos" title="Consulta Open-Meteo archive en hasta 12 parques sin caché (1 req/s). Solo coordenadas. Si hay cola pausada, reanuda.">Vientos catálogo</button>
+  <button type="button" class="b" id="btnPausarVientos" hidden title="Pausa la cola de refresh de vientos. El progreso se guarda en este navegador; volvé a pulsar «Vientos catálogo» para reanudar.">Pausar vientos</button>
 
   <div class="sep"></div>
   <h4 style="margin-top:12px">Consultar</h4>
@@ -1198,6 +1199,45 @@ function cargarColaVientos() {
 function borrarColaVientos() {
   try { localStorage.removeItem(KEY_VIENTO_COLA); } catch (e) { /* */ }
 }
+
+/**
+ * Marca la cola de vientos como pausada en el índice actual.
+ * Cambia decisión: el operador corta la corrida sin perder progreso (1 req/s × N).
+ */
+function pausarColaVientos(plan, idx) {
+  if (!Array.isArray(plan) || !plan.length) return false;
+  const i = Math.max(0, Math.min(plan.length, Math.floor(+idx || 0)));
+  return guardarColaVientos({ plan: plan, idx: i, ts: Date.now(), pausado: true });
+}
+
+/** true si hay cola guardada con flag pausado (reanudable). */
+function colaVientosPausada() {
+  const c = cargarColaVientos();
+  return !!(c.ok && c.cola && c.cola.pausado);
+}
+
+/** Resumen de progreso de la cola (para UI / tests). */
+function resumenColaVientos(cola) {
+  if (!cola || !Array.isArray(cola.plan)) {
+    return { ok: false, n: 0, idx: 0, restante: 0, pausado: false, pct: 0 };
+  }
+  const n = cola.plan.length;
+  const idx = Math.max(0, Math.min(n, Math.floor(+cola.idx || 0)));
+  const restante = Math.max(0, n - idx);
+  const pct = n ? Math.round((idx / n) * 100) : 0;
+  return {
+    ok: true,
+    n: n,
+    idx: idx,
+    restante: restante,
+    pausado: !!cola.pausado,
+    pct: pct
+  };
+}
+
+/** Señal en memoria para abortar el loop async de refresh (no persiste). */
+let VIENTO_COLA_ABORT = false;
+let VIENTO_COLA_CORRIENDO = false;
 
 /** Bounds de Chile continental + Magallanes para enmarcar la vista país. */
 const CHILE_BOUNDS = { north: -17.5, south: -56.0, west: -76.0, east: -66.5 };
@@ -3159,8 +3199,17 @@ async function cargarOsmPais() {
       `OSM país: <b>${pts.length}</b> gen. · ${res.conOsm}/${res.nParques} parques con OSM` +
       (res.sinOsm ? ` · <span style="color:var(--caution)">${res.sinOsm} sin nodos</span>` : "") +
       `<br>${htmlLeyendaVientoMs()}`;
-    // Ofrecer TSV en un botón temporal
+    // Auto-export TSV al terminar (archiva cobertura del día sin paso extra).
     const tsv = tsvConteoOsmPorParque(res);
+    const nomTsv = "conteo-osm-parques-" + (new Date().toISOString().slice(0, 10)) + ".tsv";
+    try {
+      const blobAuto = new Blob(["\uFEFF" + tsv], { type: "text/tab-separated-values" });
+      const aAuto = document.createElement("a");
+      aAuto.href = URL.createObjectURL(blobAuto);
+      aAuto.download = nomTsv;
+      aAuto.click();
+      setTimeout(() => URL.revokeObjectURL(aAuto.href), 2000);
+    } catch (eTsv) { /* descarga automática bloqueada: queda el botón */ }
     const btn = document.createElement("button");
     btn.className = "b";
     btn.textContent = "Descargar TSV conteo OSM";
@@ -3169,12 +3218,12 @@ async function cargarOsmPais() {
       const blob = new Blob(["\uFEFF" + tsv], { type: "text/tab-separated-values" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = "conteo-osm-parques-" + (new Date().toISOString().slice(0, 10)) + ".tsv";
+      a.download = nomTsv;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     };
     $("#infoCuerpo").appendChild(btn);
-    avisar(`<b>${pts.length}</b> generadores OSM en Chile · <b>${res.conOsm}</b> parques con nodos cerca · <b>${res.sinOsm}</b> sin OSM. Tabla en panel Entorno.`, 10000);
+    avisar(`<b>${pts.length}</b> generadores OSM en Chile · <b>${res.conOsm}</b> parques con nodos · <b>${res.sinOsm}</b> sin OSM. TSV descargado · tabla en Entorno.`, 10000);
   } catch (e) {
     avisar("Overpass país falló: " + esc(e.message || e) + ". Rate limit o timeout; reintentá en un minuto.", 9000);
   } finally {
@@ -3516,8 +3565,28 @@ function aplicarPresetAtrasoSinOsm() {
 if ($("#btnPresetAtrasoSinOsm")) {
   $("#btnPresetAtrasoSinOsm").onclick = aplicarPresetAtrasoSinOsm;
 }
+function syncBotonPausarVientos() {
+  const b = $("#btnPausarVientos");
+  if (!b) return;
+  b.hidden = !VIENTO_COLA_CORRIENDO;
+  b.disabled = !VIENTO_COLA_CORRIENDO;
+}
+if ($("#btnPausarVientos")) {
+  $("#btnPausarVientos").onclick = () => {
+    if (!VIENTO_COLA_CORRIENDO) {
+      avisar("No hay cola de vientos en curso.", 3000);
+      return;
+    }
+    VIENTO_COLA_ABORT = true;
+    avisar("Pausando vientos tras el punto actual…", 3000);
+  };
+}
 if ($("#btnRefreshVientos")) {
   $("#btnRefreshVientos").onclick = async () => {
+    if (VIENTO_COLA_CORRIENDO) {
+      avisar("Ya hay un refresh en curso. Usá «Pausar vientos» si querés detenerlo.", 5000);
+      return;
+    }
     if (!DATOS || !DATOS.parques) {
       avisar("No hay catálogo cargado.");
       return;
@@ -3528,7 +3597,9 @@ if ($("#btnRefreshVientos")) {
     if (prev.ok && prev.cola.plan && prev.cola.idx < prev.cola.plan.length) {
       plan = prev.cola.plan;
       startIdx = prev.cola.idx;
-      avisar("Reanudando cola de vientos desde " + (startIdx + 1) + "/" + plan.length + "…", 4000);
+      const rs = resumenColaVientos(prev.cola);
+      avisar("Reanudando cola de vientos desde " + (startIdx + 1) + "/" + plan.length +
+        (rs.pausado ? " (estaba pausada)" : "") + "…", 4000);
     } else {
       const pr = planRefreshVientos(DATOS.parques, new Date(), { max: 12 });
       if (!pr.n) {
@@ -3541,12 +3612,20 @@ if ($("#btnRefreshVientos")) {
         avisar("Priorizando " + pr.priorizadosAtrasadas + " parque(s) con atrasadas.", 3500);
       }
     }
+    VIENTO_COLA_ABORT = false;
+    VIENTO_COLA_CORRIENDO = true;
+    syncBotonPausarVientos();
     cargando(true);
-    let ok = 0, fail = 0;
+    let ok = 0, fail = 0, pausado = false;
     try {
       for (let i = startIdx; i < plan.length; i++) {
+        if (VIENTO_COLA_ABORT) {
+          pausarColaVientos(plan, i);
+          pausado = true;
+          break;
+        }
         const item = plan[i];
-        guardarColaVientos({ plan, idx: i, ts: Date.now() });
+        guardarColaVientos({ plan, idx: i, ts: Date.now(), pausado: false });
         try {
           const r = await fetch(item.url);
           if (!r.ok) throw new Error("HTTP " + r.status);
@@ -3561,18 +3640,37 @@ if ($("#btnRefreshVientos")) {
         }
         // 1 req/s para no castigar Open-Meteo archive.
         if (i < plan.length - 1) {
+          // Comprobar pausa también durante la espera.
           await new Promise(res => setTimeout(res, 1100));
+          if (VIENTO_COLA_ABORT) {
+            pausarColaVientos(plan, i + 1);
+            pausado = true;
+            break;
+          }
         }
       }
-      borrarColaVientos();
-      const nCat = aplicarCacheVientoACatalogo(DATOS.parques);
-      if (VISTA_PAIS) colocarPinsPais();
-      else if (PARQUE) aplicarCacheVientoAParque(PARQUE);
-      avisar(`Vientos: <b>${ok}</b> ok` + (fail ? ` · ${fail} fallas` : "") +
-        ` · aplicados a <b>${nCat}</b> parque(s). Solo se enviaron coordenadas.`, 9000);
+      if (pausado) {
+        const rs = resumenColaVientos(cargarColaVientos().cola);
+        const nCat = aplicarCacheVientoACatalogo(DATOS.parques);
+        if (VISTA_PAIS) colocarPinsPais();
+        else if (PARQUE) aplicarCacheVientoAParque(PARQUE);
+        avisar(`Vientos <b>pausados</b> en ${rs.idx || 0}/${rs.n || plan.length}` +
+          ` · <b>${ok}</b> ok` + (fail ? ` · ${fail} fallas` : "") +
+          ` · ${nCat} parque(s) actualizados. Pulsá «Vientos catálogo» para reanudar.`, 10000);
+      } else {
+        borrarColaVientos();
+        const nCat = aplicarCacheVientoACatalogo(DATOS.parques);
+        if (VISTA_PAIS) colocarPinsPais();
+        else if (PARQUE) aplicarCacheVientoAParque(PARQUE);
+        avisar(`Vientos: <b>${ok}</b> ok` + (fail ? ` · ${fail} fallas` : "") +
+          ` · aplicados a <b>${nCat}</b> parque(s). Solo se enviaron coordenadas.`, 9000);
+      }
     } catch (e) {
       avisar("Refresh de vientos interrumpido: " + esc(e.message || e) + ". Volvé a pulsar para reanudar.", 8000);
     } finally {
+      VIENTO_COLA_CORRIENDO = false;
+      VIENTO_COLA_ABORT = false;
+      syncBotonPausarVientos();
       cargando(false);
     }
   };

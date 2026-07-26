@@ -3525,11 +3525,18 @@ function render() {
     $("#btnContextoOp").onclick = () => {
       const s = instantanea();
       registrarNDobleHist(s.tot.nDoble, s.fecha);
-      const pack = packContextoOperativo(s, null);
+      // undefined → lee conteo OSM del mapa si existe en este navegador.
+      const pack = packContextoOperativo(s, undefined);
       bajar(`contexto-${s.fecha}.json`, JSON.stringify(pack, null, 1), "application/json");
       const msg = $("#snapAvanceMsg");
-      if (msg) msg.textContent = "Contexto del día descargado (instantánea v" + s.v + ").";
-      setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
+      if (msg) {
+        const nOsm = pack.conteoOsm ? pack.conteoOsm.n : 0;
+        msg.textContent = "Contexto v" + s.v +
+          (nOsm ? (" + OSM " + nOsm + " parque(s)" +
+            (pack.conteoOsm.sinOsm ? ", " + pack.conteoOsm.sinOsm + " sin nodos" : ""))
+            : " (sin conteo OSM; corré OSM país en el mapa)") + ".";
+      }
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 5000);
     };
   }
   {
@@ -4299,23 +4306,47 @@ function instantanea() {
   };
 }
 
+/** Misma clave que mapa-3d: conteo OSM país en este navegador (mismo origen). */
+const KEY_CONTEO_OSM = "tablero-conteo-osm";
+
+/**
+ * Lee el pack de conteo OSM guardado por el mapa (solo nomenclatura + conteos).
+ * null si no hay o está corrupto.
+ */
+function cargarConteoOsmPreferencias() {
+  try {
+    const raw = localStorage.getItem(KEY_CONTEO_OSM);
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    if (!o || o.tipo !== "tablero-conteo-osm" || !Array.isArray(o.filas)) return null;
+    return o;
+  } catch (e) {
+    return null;
+  }
+}
+
 /**
  * Empaqueta instantánea operativa + conteo OSM opcional (solo conteos/coords).
  * Sirve para archivar un “contexto del día” sin planilla.
+ * Si conteoOsm es undefined, intenta leer la caché del mapa en localStorage.
  */
 function packContextoOperativo(snap, conteoOsm) {
   const s = snap || (typeof ESTADO !== "undefined" && ESTADO && ESTADO.met ? instantanea() : null);
   if (!s) return { ok: false, mensaje: "Sin instantánea." };
+  let osm = conteoOsm;
+  if (osm === undefined) osm = cargarConteoOsmPreferencias();
   return {
     ok: true,
     v: 1,
     tipo: "tablero-contexto-operativo",
     exportado: s.fecha || new Date().toISOString().slice(0, 10),
     instantanea: s,
-    conteoOsm: conteoOsm && conteoOsm.filas ? {
-      fecha: conteoOsm.fecha || null,
-      n: (conteoOsm.filas || []).length,
-      filas: (conteoOsm.filas || []).map(f => ({
+    conteoOsm: osm && osm.filas ? {
+      fecha: osm.fecha || null,
+      n: (osm.filas || []).length,
+      nOsmTotal: osm.nOsmTotal != null ? osm.nOsmTotal : null,
+      sinOsm: osm.filas.filter(f => !(f.nOsm > 0)).length,
+      filas: (osm.filas || []).map(f => ({
         nombre: f.nombre, nDemo: f.nDemo, nOsm: f.nOsm, delta: f.delta
       }))
     } : null
