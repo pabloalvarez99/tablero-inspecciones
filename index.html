@@ -5070,6 +5070,19 @@ function recalcular() {
   render();
   maybeAutoCruceClima();
 
+  // Aviso de atasco t2 ≥ 15 % (caso Parque E del modelo): cambia la decisión de hoy.
+  if (met.totAtrapadaT2 > 0 && met.totWtg > 0) {
+    const pct = Math.round(met.totAtrapadaT2 / met.totWtg * 100);
+    if (pct >= 15) {
+      const pi = $("#parseInfo");
+      if (pi) {
+        const base = (pi.textContent || "").replace(/\s*·\s*t2:.*/i, "");
+        pi.textContent = (base ? base + " · " : "") +
+          `t2: ${met.totAtrapadaT2} atrapada(s) (${pct}%) — ver Subidas`;
+      }
+    }
+  }
+
   try {                                            // se recuerda por juego de encabezados
     const g = JSON.parse(localStorage.getItem("tablero-mapas") || "{}");
     for (const f of FUENTES) if (f.huella) g[f.huella] = f.map;

@@ -567,11 +567,15 @@ function calcular_(d) {
     const ts = Object.keys(p.turbinas).map(function (w) { return p.turbinas[w]; });
     const zoom = ts.filter(function (t) { return !!t.zoomable; }).length;
     let atrapada = 0, sinCaptura = 0;
+    const diasAtrap = [];
     ts.forEach(function (t) {
       const est = estacionCadena_(t, tieneWorker);
-      if (est === 'atrapada_t2') atrapada++;
-      else if (est === 'sin_captura') sinCaptura++;
+      if (est === 'atrapada_t2') {
+        atrapada++;
+        if (t.fecha) diasAtrap.push(dias_(t.fecha, H));
+      } else if (est === 'sin_captura') sinCaptura++;
     });
+    const medDiasT2 = diasAtrap.length ? mediana_(diasAtrap) : null;
 
     ts.forEach(function (t) {
       if (t.zoomable || !t.fecha) return;
@@ -589,6 +593,7 @@ function calcular_(d) {
 
     resumen.push({ parque: p.nombre, total: ts.length, zoom: zoom,
                    pend: ts.length - zoom, atrapadaT2: atrapada, sinCaptura: sinCaptura,
+                   medDiasT2: medDiasT2,
                    standbyMin: sb, eventos: p.eventos });
     totWtg += ts.length; totZoom += zoom; totPend += ts.length - zoom; totStandby += sb;
     totAtrapadaT2 += atrapada;
@@ -997,15 +1002,30 @@ function enviarResumen() {
 
   /* Hueco t2: capturadas / inspeccionadas sin Zoomable (atasco real de la cadena). */
   if (m.totAtrapadaT2 > 0 || m.totSinCaptura > 0) {
+    // Score simple: atrapadas × (1 + mediana días/14) → qué parque desatascar primero.
     const topHueco = (m.resumen || [])
       .filter(function (r) { return r.atrapadaT2 > 0; })
-      .sort(function (a, b) { return b.atrapadaT2 - a.atrapadaT2; })
+      .map(function (r) {
+        const med = r.medDiasT2 != null ? r.medDiasT2 : 0;
+        return {
+          parque: r.parque,
+          n: r.atrapadaT2,
+          med: med,
+          score: r.atrapadaT2 * (1 + med / 14)
+        };
+      })
+      .sort(function (a, b) { return b.score - a.score; })
       .slice(0, 6)
-      .map(function (r) { return r.parque + ' ' + r.atrapadaT2; })
+      .map(function (r) {
+        return r.parque + ' ' + r.n +
+          (r.med ? ' (med. ' + r.med + ' d)' : '');
+      })
       .join(' · ');
+    const pctT2 = m.totWtg ? Math.round(m.totAtrapadaT2 / m.totWtg * 100) : 0;
     html += '<p style="margin:0 0 18px;padding:10px 14px;background:#fdecea;' +
             'border-left:3px solid #c0392b;font-size:13px">' +
             '<b>Hueco captura → plataforma (t2): ' + m.totAtrapadaT2 + ' turbina(s)</b>' +
+            ' (' + pctT2 + '% del parque)' +
             (m.tieneWorker
               ? ' con rastro en Worker sin Zoomable.'
               : ' inspeccionadas sin Zoomable (sin columna Worker: se usa la fecha de inspección).') +
@@ -1013,7 +1033,7 @@ function enviarResumen() {
               ? ' Además ' + m.totSinCaptura + ' inspeccionada(s) sin app de captura.'
               : '') +
             ' Eso no se arregla volando otra vez: hay que subir lo capturado.' +
-            (topHueco ? ' Top: ' + topHueco + '.' : '') +
+            (topHueco ? ' Prioridad: ' + topHueco + '.' : '') +
             '</p>';
   }
 

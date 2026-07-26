@@ -334,6 +334,8 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   // 4/5 = 80% ≥ umbral 15% → prefijo [Subida]
   eq("asunto prefijo Subida", /\[Subida\]/.test(CORREOS[0].subject), true);
   eq("CFG.umbralAtrapadaT2", G.CFG.umbralAtrapadaT2 >= 1, true);
+  eq("correo Prioridad t2", /Prioridad:/.test(CORREOS[0].htmlBody), true);
+  eq("GS medDiasT2 en resumen", mHueco.resumen[0].medDiasT2 != null, true);
 }
 
 // Restaurar la hoja original para las pruebas de salida
