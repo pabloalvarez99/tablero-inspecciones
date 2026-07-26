@@ -453,21 +453,20 @@ También puedes arrastrar un .csv o .tsv exportado desde la planilla
     </div>
   </section>
 
+  <div class="legend">
+    <h2>Regla de antigüedad</h2>
+    <span class="aside">el número que ninguna hoja muestra hoy</span>
+  </div>
+  <div class="ruler">
+    <div class="ruler-head">
+      <h3>Pendientes de subir</h3>
+      <p>Una marca por turbina inspeccionada que todavía no aparece en la plataforma, ubicada según los días que lleva esperando.</p>
+    </div>
+    <div class="gauge" id="gauge"></div>
+    <div class="gauge-key" id="gaugeKey"></div>
+  </div>
+
   <section id="stepOut" hidden>
-
-    <div class="legend">
-      <h2>Regla de antigüedad</h2>
-      <span class="aside">el número que ninguna hoja muestra hoy</span>
-    </div>
-    <div class="ruler">
-      <div class="ruler-head">
-        <h3>Pendientes de subir</h3>
-        <p>Una marca por turbina inspeccionada que todavía no aparece en la plataforma, ubicada según los días que lleva esperando.</p>
-      </div>
-      <div class="gauge" id="gauge"></div>
-      <div class="gauge-key" id="gaugeKey"></div>
-    </div>
-
     <div class="legend"><h2>Lecturas</h2></div>
     <div class="readouts" id="readouts"></div>
 
@@ -1110,10 +1109,13 @@ function animarLecturas() {
   });
 }
 
-/* ── FIRMA: la regla de antigüedad ────────────────────────────── */
+/* ── FIRMA: la regla de antigüedad ──────────────────────────────
+   Visible desde el primer momento, vacía y con la línea de límite ya
+   dibujada: explica de qué se trata la herramienta antes de pegar nada. */
 function pintarRegla() {
-  const { met, opt } = ESTADO;
-  const pend = met.pendientes;
+  const opt = ESTADO ? ESTADO.opt : leerOpciones();
+  const met = ESTADO ? ESTADO.met : null;
+  const pend = met ? met.pendientes : [];
   const maxD = Math.max(opt.sla + 6, ...pend.map(p => p.dias), 20);
   const tope = Math.ceil(maxD / 5) * 5;
   const pos = d => Math.min(100, (d / tope) * 100);
@@ -1130,19 +1132,22 @@ function pintarRegla() {
   const paso = tope <= 30 ? 5 : 10;
   for (let d = 0; d <= tope; d += paso) marcasEje.push(`<span class="g" style="left:${pos(d)}%">${d}d</span>`);
 
+  const vacio = !met ? "pega los datos para verla"
+              : (!pend.length ? "sin pendientes" : "");
   $("#gauge").innerHTML = `
     <div class="gauge-zone" style="left:${pos(opt.sla)}%;right:0"></div>
     <div class="gauge-field">${marcas}</div>
-    ${pend.length ? "" : '<div class="gauge-empty">sin pendientes</div>'}
+    ${vacio ? `<div class="gauge-empty">${vacio}</div>` : ""}
     <div class="gauge-limit" style="left:${pos(opt.sla)}%" data-l="límite ${opt.sla}d"></div>
     <div class="gauge-axis"></div>
     <div class="gauge-ticks">${marcasEje.join("")}</div>`;
 
-  const nOk = met.buckets[0].wtg.length + met.buckets[1].wtg.length;
+  const b = met ? met.buckets : null;
+  const nOk = b ? b[0].wtg.length + b[1].wtg.length : 0;
   $("#gaugeKey").innerHTML =
     `<i><b>${nOk}</b> dentro de plazo</i>
-     <i class="c"><b>${met.buckets[2].wtg.length}</b> por vencer</i>
-     <i class="a"><b>${met.buckets[3].wtg.length}</b> vencidas</i>
+     <i class="c"><b>${b ? b[2].wtg.length : 0}</b> por vencer</i>
+     <i class="a"><b>${b ? b[3].wtg.length : 0}</b> vencidas</i>
      <i style="margin-left:auto">escala 0–${tope} días · ${pend.length} turbinas</i>`;
 
   if (!REDUCIR) {
@@ -1707,6 +1712,14 @@ $("#btnDemo").onclick = () => {
   ta.value = L.join("\n");
   cargar(ta.value);
 };
+
+/* ── Arranque ────────────────────────────────────────────────── */
+pintarRegla();                                    // la regla se ve desde el inicio
+["optSla", "optWarn"].forEach(id =>
+  $("#" + id).addEventListener("input", () => { if (!ESTADO) pintarRegla(); }));
+
+// ?demo carga el ejemplo solo: sirve para compartir un enlace que se explica solo.
+if (/(^|[?&])demo(=|&|$)/.test(location.search)) $("#btnDemo").click();
 </script>
 </body>
 </html>

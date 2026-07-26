@@ -26,7 +26,8 @@ También acepta arrastrar un `.csv` o `.tsv` (Archivo › Descargar › Valores 
 por comas).
 
 El botón **Datos de ejemplo** carga un conjunto ficticio con problemas plantados a
-propósito, para ver cómo se comporta sin usar información real.
+propósito, para ver cómo se comporta sin usar información real. Agregar `?demo` a la
+dirección lo carga solo — sirve para compartir un enlace que se explica por sí mismo.
 
 ### Columnas que reconoce
 
