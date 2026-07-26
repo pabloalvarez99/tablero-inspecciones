@@ -790,5 +790,20 @@ eq("html incluye heatmap contaminación", /Calendario de contaminación/.test(ht
 eq("html heatmap con color fijo", /#F2B134/.test(htmlInf), true);
 eq("html KPI traslado contaminado", /Traslado contaminado/.test(htmlInf), true);
 
+// Informe HTML con bloque t2 cuando hay atrapadas
+{
+  const metT2 = Object.assign({}, mm, { totAtrapadaT2: 19, totSinCaptura: 1, tieneWorker: true,
+    resumen: (mm.resumen || []).map((r, i) => i === 0
+      ? Object.assign({}, r, { atrapadaT2: 19 })
+      : Object.assign({}, r, { atrapadaT2: r.atrapadaT2 || 0 }))
+  });
+  T.setEstado({ filas: bb.filas, errs: ee, met: metT2, opt });
+  const hT2 = T.informeHtml();
+  eq("html bloque hueco t2", /Hueco captura → plataforma/.test(hT2), true);
+  eq("html KPI atrapadas t2", /Atrapadas t2/.test(hT2), true);
+  eq("html col t2 en tabla", />t2</.test(hT2), true);
+  T.setEstado({ filas: bb.filas, errs: ee, met: metConJ, opt });
+}
+
 console.log(`\n${ok} pruebas ok, ${fail} fallas`);
 process.exit(fail ? 1 : 0);

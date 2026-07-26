@@ -526,6 +526,8 @@ const centroDe = ts => ({
  * Resumen operativo de un parque a partir de sus turbinas.
  * El color del pin en vista país es el peor estado: vencido > pendiente > ok.
  * Así un parque "mixto" no se pinta de verde por las que ya subieron.
+ * etiquetaPin: si hay atrasadas (pend+venc) muestra ese número — es la cifra
+ * de decisión; si todo está en plataforma, muestra el total.
  */
 function resumenParque(p) {
   const t = (p && p.turbinas) || [];
@@ -541,14 +543,19 @@ function resumenParque(p) {
       if ((x.dias || 0) > maxDias) maxDias = x.dias || 0;
     }
   }
+  const total = t.length;
+  const atrasadas = pend + venc;
   const estado = venc ? "venc" : pend ? "pend" : (ok ? "ok" : "pend");
   const c = t.length ? centroDe(t) : { lat: null, lon: null };
+  // Etiqueta del pin: atrasadas si hay; si no, total (parque al día).
+  const etiquetaPin = atrasadas > 0 ? String(atrasadas) : String(total || 0);
+  const pctAtraso = total ? Math.round(atrasadas / total * 100) : 0;
   return {
     nombre: p && p.nombre || "Parque",
     region: p && p.region || "",
     desc: p && p.desc || "",
     potencia: p && p.potencia || "",
-    estado, ok, pend, venc, total: t.length, maxDias,
+    estado, ok, pend, venc, total, maxDias, atrasadas, pctAtraso, etiquetaPin,
     lat: c.lat, lon: c.lon
   };
 }
@@ -1778,7 +1785,7 @@ function colocarPinsPais() {
         `box-shadow:0 2px 8px rgba(0,0,0,.55)${anclado ? ",0 0 0 2px rgba(158,197,255,.35)" : ""};cursor:pointer;` +
         `display:flex;align-items:center;justify-content:center;` +
         `font:700 10px/1 system-ui,sans-serif;color:#0A0E13;position:relative`;
-      punto.textContent = String(r.total);
+      punto.textContent = r.etiquetaPin || String(r.total);
       if (anclado) {
         const badge = document.createElement("span");
         badge.textContent = "⌁";
@@ -1794,7 +1801,7 @@ function colocarPinsPais() {
     } else {
       m = new google.maps.Marker({
         position: pos, map: MAPA, title: r.nombre + (anclado ? " · anclado OSM" : ""),
-        label: { text: String(r.total), color: "#0A0E13", fontSize: "10px", fontWeight: "700" },
+        label: { text: r.etiquetaPin || String(r.total), color: "#0A0E13", fontSize: "10px", fontWeight: "700" },
         icon: {
           path: google.maps.SymbolPath.CIRCLE, scale: 12, fillColor: col,
           fillOpacity: 0.95,
@@ -1806,6 +1813,7 @@ function colocarPinsPais() {
 
     const et = r.estado === "ok" ? "al día" : r.estado === "venc" ? "con vencidas" : "con pendientes";
     const titulo = `${r.nombre} · ${et} · ${r.ok}/${r.total} en plataforma` +
+      (r.atrasadas ? ` · ${r.atrasadas} atrapada(s) (${r.pctAtraso}%)` : "") +
       (r.maxDias ? ` · peor ${r.maxDias} d` : "") +
       (anclado ? " · anclado OSM" : "");
     if (m.title !== undefined) m.title = titulo;

@@ -4212,8 +4212,16 @@ function informeHtml() {
   const venc = met.buckets[3].wtg.length;
   const filasParque = met.resumen.map(r =>
     `<tr><td>${esc(r.parque)}</td><td class="n">${r.total}</td><td class="n">${r.zoom}</td>` +
+    `<td class="n ${r.atrapadaT2 ? "a" : ""}">${r.atrapadaT2 || 0}</td>` +
     `<td class="n">${r.pend}</td><td class="n">${(r.pct * 100).toFixed(0)}%</td>` +
     `<td class="n">${fmtHoras(r.standbyMin)}</td></tr>`).join("");
+  const bloqueT2 = (met.totAtrapadaT2 || 0) > 0
+    ? `<h2>Hueco captura → plataforma (t2)</h2>
+<p class="note"><strong class="a">${met.totAtrapadaT2}</strong> turbina(s) atrapada(s) entre la app de captura (Worker) y Zoomable` +
+      (met.tieneWorker ? " (columna Worker presente)." : " (sin columna Worker: se usa la fecha de inspección).") +
+      (met.totSinCaptura ? ` · <strong>${met.totSinCaptura}</strong> inspeccionada(s) sin app.` : "") +
+      ` Eso no se resuelve volando otra vez.</p>`
+    : "";
   const filasLote = (met.lotes || []).slice(0, 12).map(l =>
     `<tr><td>${esc(l.parque)}</td><td>${fmtFecha(l.fecha)}</td><td class="n">${l.n}</td>` +
     `<td class="n">${l.campana == null ? "—" : l.campana + " d"}</td>` +
@@ -4277,6 +4285,9 @@ pre.md{white-space:pre-wrap;background:#111820;border:1px solid #253140;border-r
   <div class="k"><span>Turbinas</span><b>${met.totWtg}</b></div>
   <div class="k"><span>Vuelos reales</span><b>${met.vuelos}</b></div>
   <div class="k"><span>Pendientes</span><b class="${met.totPend ? "c" : "o"}">${met.totPend}</b></div>
+  ${(met.totAtrapadaT2 || 0)
+    ? `<div class="k"><span>Atrapadas t2</span><b class="a">${met.totAtrapadaT2}</b></div>`
+    : ""}
   <div class="k"><span>Vencidas</span><b class="${venc ? "a" : "o"}">${venc}</b></div>
   <div class="k"><span>Reinspecciones</span><b>${met.reinspecciones}</b></div>
   <div class="k"><span>Errores</span><b class="${nBad ? "a" : "o"}">${nBad}</b></div>
@@ -4286,8 +4297,9 @@ pre.md{white-space:pre-wrap;background:#111820;border:1px solid #253140;border-r
     : ""}
 </div>
 ${met.lotes && met.lotes.length ? `<p class="note">Latencia de subida medida <strong>por lote</strong>, no por turbina: restar por máquina suma los días de campaña.</p>` : ""}
+${bloqueT2}
 <h2>Avance por parque</h2>
-<table><thead><tr><th>Parque</th><th class="n">Turbinas</th><th class="n">Plataforma</th><th class="n">Pend.</th><th class="n">%</th><th class="n">Standby</th></tr></thead>
+<table><thead><tr><th>Parque</th><th class="n">Turbinas</th><th class="n">Plataforma</th><th class="n">t2</th><th class="n">Pend.</th><th class="n">%</th><th class="n">Standby</th></tr></thead>
 <tbody>${filasParque}</tbody></table>
 ${filasLote ? `<h2>Lotes de subida</h2>
 <table><thead><tr><th>Parque</th><th>Fecha lote</th><th class="n">WTG</th><th class="n">Campaña</th><th class="n">Latencia real</th></tr></thead>

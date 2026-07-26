@@ -75,8 +75,22 @@ console.log("— resumenParque · peor estado gana —");
   eq("cuenta pend", r.pend, 1);
   eq("cuenta venc", r.venc, 1);
   eq("total 3", r.total, 3);
+  eq("atrasadas 2", r.atrasadas, 2);
+  eq("etiqueta muestra atrasadas", r.etiquetaPin, "2");
+  eq("pct atraso 67", r.pctAtraso, 67);
   eq("peor espera 18", r.maxDias, 18);
   eq("centro entre turbinas", Math.abs(r.lat - (-37.51)) < 0.01, true);
+
+  const alDia = {
+    nombre: "PE OK", region: "Atacama",
+    turbinas: [
+      { estado: "ok", dias: 0, lat: -25, lon: -70 },
+      { estado: "ok", dias: 0, lat: -25.01, lon: -70.01 }
+    ]
+  };
+  const rOk = M.resumenParque(alDia);
+  eq("al día etiqueta = total", rOk.etiquetaPin, "2");
+  eq("al día atrapadas 0", rOk.atrasadas, 0);
 }
 
 {
