@@ -205,6 +205,24 @@ function scoreDesatascarT2_(n, medDias, sla) {
   return Math.round(atr * (1 + med / s) * 100) / 100;
 }
 
+/** Suma de scores y primer parque del ranking (prioridad de subida). */
+function rankingPrioridadT2_(resumen, sla) {
+  const list = (resumen || [])
+    .filter(function (r) { return (r.atrapadaT2 || 0) > 0; })
+    .map(function (r) {
+      const sc = r.scoreT2 != null ? r.scoreT2 : scoreDesatascarT2_(r.atrapadaT2, r.medDiasT2, sla);
+      return { parque: r.parque, atrapadaT2: r.atrapadaT2 || 0, medDiasT2: r.medDiasT2, score: sc };
+    })
+    .sort(function (a, b) { return b.score - a.score || b.atrapadaT2 - a.atrapadaT2; });
+  let total = 0;
+  list.forEach(function (r) { total += r.score; });
+  return {
+    list: list,
+    total: Math.round(total * 100) / 100,
+    top: list.length ? list[0] : null
+  };
+}
+
 /** Devuelve minutos. Acepta un Date de duración, "4:25", "31:05:00" o un número. */
 function aMinutos_(v) {
   if (v instanceof Date && !isNaN(v)) return v.getHours() * 60 + v.getMinutes();
@@ -985,16 +1003,25 @@ function enviarResumen() {
   html += '<p style="margin:0 0 18px;color:#616e7c;font-size:13px">' +
           d.filas.length + ' filas revisadas · ' + m.totWtg + ' turbinas</p>';
 
-  html += '<table style="border-collapse:collapse;width:100%;margin-bottom:20px">';
+  const prioHead = rankingPrioridadT2_(m.resumen, CFG.slaDias);
+  html += '<table style="border-collapse:collapse;width:100%;margin-bottom:12px">';
   html += '<tr>' +
-    ['Pendientes', 'Vencidas', 'Por vencer', 'Reinspecciones', 'Errores de datos']
+    ['Pendientes', 'Vencidas', 'Atrapadas t2', 'Score t2', 'Reinspecciones', 'Errores']
       .map(function (t) { return '<th ' + th + '>' + t + '</th>'; }).join('') + '</tr>';
   html += '<tr>' +
-    [m.totPend, venc, porVencer, m.reinspecciones, nErr].map(function (v, i) {
-      const rojo = (i === 1 && venc) || (i === 4 && nErr);
-      return '<td ' + td + ' style="padding:10px;font-size:24px;font-weight:600;' +
+    [m.totPend, venc, m.totAtrapadaT2 || 0, prioHead.total || 0, m.reinspecciones, nErr].map(function (v, i) {
+      const rojo = (i === 1 && venc) || (i === 2 && (m.totAtrapadaT2 || 0) > 0) || (i === 5 && nErr);
+      return '<td ' + td + ' style="padding:10px;font-size:22px;font-weight:600;' +
              (rojo ? 'color:#c0392b' : '') + '">' + v + '</td>';
     }).join('') + '</tr></table>';
+  if (prioHead.top) {
+    html += '<p style="margin:0 0 16px;font-size:13px;color:#616e7c">' +
+            'Prioridad de subida #1: <b>' + prioHead.top.parque + '</b> · ' +
+            prioHead.top.atrapadaT2 + ' atrapadas · sc ' + prioHead.top.score +
+            (prioHead.list.length > 1 ? ' · ' + prioHead.list.length + ' parques con hueco t2' : '') +
+            (porVencer ? ' · ' + porVencer + ' por vencer' : '') +
+            '.</p>';
+  }
 
   if (urgentes.length) {
     html += '<h3 style="font-size:14px;margin:0 0 8px">Lo que vence primero</h3>';
@@ -1262,11 +1289,12 @@ function enviarResumen() {
   let asunto = prefijoAsunto + 'Inspecciones · ' + m.totPend + ' pendientes, ' + venc + ' vencidas';
   if (m.totAtrapadaT2 > 0) {
     asunto += ', ' + m.totAtrapadaT2 + ' atrapadas t2';
-    // Score total de desatasco (misma fórmula que el tablero).
-    let scTot = 0;
-    (m.resumen || []).forEach(function (r) { scTot += r.scoreT2 || 0; });
-    scTot = Math.round(scTot * 100) / 100;
-    if (scTot > 0) asunto += ', sc ' + scTot;
+    const prio = rankingPrioridadT2_(m.resumen, CFG.slaDias);
+    if (prio.total > 0) asunto += ', sc ' + prio.total;
+    // Primer parque del ranking: acción inmediata al abrir el correo.
+    if (prio.top) {
+      asunto += ' · 1º ' + String(prio.top.parque).slice(0, 28);
+    }
   }
   MailApp.sendEmail({
     to: destinos.join(','),

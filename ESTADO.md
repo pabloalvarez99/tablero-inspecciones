@@ -4,49 +4,46 @@
 
 | URL | Qué |
 |-----|-----|
-| https://tablero-iner.vercel.app | Tablero (**#53–54 en `main`**; free tier bloquea deploy) |
-| `?demo&tab=avance` | Ranking t2 · copiar · **TSV** |
-| `?demo&tab=subidas` | Compartir t2 / informe HTML |
-| Instantánea | **v2** scoreT2 + top prioridad |
-| mapa-3d ficha | **Viento región** · halo pin alto/muy alto |
+| https://tablero-iner.vercel.app | Tablero (prod #55+ si deploy OK) |
+| `?demo&tab=avance` | Ranking t2 · TSV · **instantánea** |
+| mapa-3d · Vista país | Solo atrasadas · **Solo viento alto** · halo GWA |
+| Correo GS | KPI t2 + score · asunto `sc N · 1º Parque` |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 556 ok (281 tablero + 117 sheets + 87 mapa + 17 checklist + 33 xlsx + 21 clima)
+→ 570 ok (281 tablero + 123 sheets + 95 mapa + 17 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- Vercel free: `api-deployments-free-per-day` otra vez.
-- Commits: `f0fa7ff` (#53) · `2d3f862` (#54).
-- **Copiar `Codigo.gs`**: bloque Prioridad de subida (t2).
+- #55 desplegado mid-sesión; #56 en push.
+- **Copiar `Codigo.gs`** (KPI + rankingPrioridadT2_ + asunto 1º parque).
 
-## Entregado (#53–54)
+## Entregado (#55–56)
 
 | # | Mejora |
 |---|--------|
-| 53 | Instantánea **v2** · Compartir t2 · halo viento · GS prioridad |
-| 54 | **TSV ranking t2** · viento regional en ficha turbina |
+| 55 | Filtro **solo viento alto** · `sc` en asunto GS · instantánea desde Avance |
+| 56 | `rankingPrioridadT2_` · KPI correo atrapadas/score · **1º parque** en asunto |
 
 ## Siguiente cola
 
-1. Redeploy cuando haya cupo  
-2. GWA punto a punto  
-3. Filtro mapa por clase de viento  
-4. Delta score t2 en asunto correo GS  
+1. GWA punto a punto  
+2. Diff de dos TSV de ranking  
+3. Instantánea auto-sugerida al cerrar sesión (opcional)  
 
 ### Ideas nuevas
 
-1. Instantánea desde botón en Avance (no solo Informe).  
-2. Comparar dos TSV de ranking (diff de prioridad).  
-3. Capa Windy auto-centrada al pin con viento alto.
+1. Asunto truncado si > 100 chars (Gmail).  
+2. Filtro combinado «atrasadas + viento alto» como preset un clic.  
+3. Webhook opcional (sin datos de planilla) al superar umbral t2 — solo conteos.
 
 ### API / fuente
 
 - Open-Meteo · Overpass · proxy GWA regional.  
-- Siguiente: **Global Wind Atlas** tiles/API.
+- **Global Wind Atlas** tiles/API.
 
 ```bash
 cd C:\Users\Administrator\Desktop\tablero-iner

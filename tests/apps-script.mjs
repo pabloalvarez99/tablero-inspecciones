@@ -70,7 +70,7 @@ const ScriptApp = {
 src += `
 globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, aMinutosONull_,
                    aHora_, mediana_, estimarCampana_, clasificar_, aWorker_, enAppCaptura_,
-                   estacionCadena_, scoreDesatascarT2_,
+                   estacionCadena_, scoreDesatascarT2_, rankingPrioridadT2_,
                    claveParque_, normalizarWtg_, mapearColumnas_, minutosDelTexto_,
                    validarAhora, construirResumen, enviarResumen, CFG };`;
 
@@ -332,6 +332,13 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   eq("correo 4 atrapadas", /t2\): 4 turbina/.test(CORREOS[0].htmlBody), true);
   eq("asunto menciona atrapadas t2", /atrapadas t2/.test(CORREOS[0].subject), true);
   eq("asunto menciona score sc", /sc \d/.test(CORREOS[0].subject), true);
+  eq("asunto 1º parque", /1º PE Echo/.test(CORREOS[0].subject), true);
+  eq("correo KPI atrapadas t2", /Atrapadas t2/.test(CORREOS[0].htmlBody), true);
+  eq("correo prioridad #1", /Prioridad de subida #1/.test(CORREOS[0].htmlBody), true);
+  const rk = G.rankingPrioridadT2_([{ parque: "A", atrapadaT2: 2, medDiasT2: 7, scoreT2: 3 },
+    { parque: "B", atrapadaT2: 10, medDiasT2: 14, scoreT2: 20 }], 14);
+  eq("ranking top B", rk.top.parque, "B");
+  eq("ranking total sc", rk.total, 23);
   // 4/5 = 80% ≥ umbral 15% → prefijo [Subida]
   eq("asunto prefijo Subida", /\[Subida\]/.test(CORREOS[0].subject), true);
   eq("CFG.umbralAtrapadaT2", G.CFG.umbralAtrapadaT2 >= 1, true);
