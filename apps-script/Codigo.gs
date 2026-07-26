@@ -575,8 +575,19 @@ function truncarAsuntoCorreo_(s, max) {
 }
 
 /**
+ * Score doble reducido: atrapadas t2 + 0,75 × horas standby viento.
+ * Paridad aproximada con scoreDoblePresion del tablero (sin score t2 completo).
+ */
+function scoreDoblePresionGs_(atrapadaT2, standbyVientoMin, pesoH) {
+  const a = Math.max(0, +atrapadaT2 || 0);
+  const h = Math.max(0, (+standbyVientoMin || 0) / 60);
+  const w = pesoH != null ? +pesoH : 0.75;
+  return Math.round((a + w * h) * 100) / 100;
+}
+
+/**
  * Parques con atrapadas t2 y standby clasificado como viento (doble presión).
- * Paridad reducida con cruzarVientoStandbyHuecoT2 del tablero (sin score doble).
+ * Incluye score doble para ranking y diff entre correos.
  */
 function contarDoblePresion_(filas, resumen) {
   const vientoCod = { VIENTO_ALTO: true, VIENTO_BAJO: true };
@@ -597,14 +608,210 @@ function contarDoblePresion_(filas, resumen) {
     const k = r.clave || claveParque_(r.parque);
     const sb = sbPor[k];
     if (sb && sb.min > 0) {
+      const sc = scoreDoblePresionGs_(r.atrapadaT2, sb.min, 0.75);
       dobles.push({
         parque: r.parque,
         atrapadaT2: r.atrapadaT2,
-        standbyVientoMin: sb.min
+        standbyVientoMin: sb.min,
+        scoreDoble: sc
       });
     }
   });
+  dobles.sort(function (a, b) {
+    return (b.scoreDoble || 0) - (a.scoreDoble || 0) ||
+      (b.atrapadaT2 || 0) - (a.atrapadaT2 || 0);
+  });
   return { n: dobles.length, dobles: dobles };
+}
+
+/** Snapshot ranking doble para PropertiesService (solo conteos). */
+function packSnapshotRankingDoble_(dobles, fechaIso) {
+  const filas = (dobles || []).map(function (d, i) {
+    return {
+      rank: i + 1,
+      parque: d.parque,
+      atrapadas: d.atrapadaT2 || 0,
+      scoreDoble: d.scoreDoble != null
+        ? d.scoreDoble
+        : scoreDoblePresionGs_(d.atrapadaT2, d.standbyVientoMin, 0.75),
+      standbyVientoMin: d.standbyVientoMin || 0
+    };
+  });
+  return {
+    v: 1,
+    tipo: 'tablero-rank-doble-gs',
+    fecha: fechaIso || '',
+    filas: filas
+  };
+}
+
+function leerSnapshotRankingDoble_() {
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty('RANK_DOBLE_PREV');
+    if (!raw) return { ok: false, motivo: 'vacio' };
+    const pack = JSON.parse(raw);
+    if (!pack || pack.tipo !== 'tablero-rank-doble-gs' || !Array.isArray(pack.filas)) {
+      return { ok: false, motivo: 'formato' };
+    }
+    return { ok: true, pack: pack };
+  } catch (e) {
+    return { ok: false, motivo: 'error' };
+  }
+}
+
+function guardarSnapshotRankingDoble_(pack) {
+  try {
+    PropertiesService.getScriptProperties()
+      .setProperty('RANK_DOBLE_PREV', JSON.stringify(pack));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Diff de ranking doble entre dos listas [{parque, atrapadas, scoreDoble, rank}].
+ * Cambia decisión: qué parque empeoró en viento×t2 desde el correo anterior.
+ */
+function diffRankingDobleListas_(antes, ahora) {
+  if (!Array.isArray(antes) || !Array.isArray(ahora)) {
+    return { ok: false, mensaje: 'Se esperan dos listas de ranking doble.' };
+  }
+  const mapA = {};
+  antes.forEach(function (r, i) {
+    const k = claveParqueRank_(r.parque);
+    if (!k) return;
+    mapA[k] = {
+      parque: r.parque,
+      rank: r.rank != null ? r.rank : i + 1,
+      atrapadas: r.atrapadas || 0,
+      scoreDoble: r.scoreDoble != null ? r.scoreDoble : 0
+    };
+  });
+  const mapB = {};
+  ahora.forEach(function (r, i) {
+    const k = claveParqueRank_(r.parque);
+    if (!k) return;
+    mapB[k] = {
+      parque: r.parque,
+      rank: r.rank != null ? r.rank : i + 1,
+      atrapadas: r.atrapadas || 0,
+      scoreDoble: r.scoreDoble != null ? r.scoreDoble : 0
+    };
+  });
+  const keys = {};
+  Object.keys(mapA).forEach(function (k) { keys[k] = true; });
+  Object.keys(mapB).forEach(function (k) { keys[k] = true; });
+  const porParque = [];
+  let totScA = 0, totScB = 0, totAtrA = 0, totAtrB = 0;
+  Object.keys(keys).forEach(function (k) {
+    const a = mapA[k], b = mapB[k];
+    if (a) { totScA += a.scoreDoble; totAtrA += a.atrapadas; }
+    if (b) { totScB += b.scoreDoble; totAtrB += b.atrapadas; }
+    if (!a) {
+      porParque.push({
+        parque: b.parque, rankAntes: null, rankAhora: b.rank,
+        scAntes: null, scAhora: b.scoreDoble, dSc: b.scoreDoble,
+        atrAntes: null, atrAhora: b.atrapadas, dAtr: b.atrapadas,
+        nuevo: true, salio: false
+      });
+      return;
+    }
+    if (!b) {
+      porParque.push({
+        parque: a.parque, rankAntes: a.rank, rankAhora: null,
+        scAntes: a.scoreDoble, scAhora: null, dSc: -a.scoreDoble,
+        atrAntes: a.atrapadas, atrAhora: null, dAtr: -a.atrapadas,
+        nuevo: false, salio: true
+      });
+      return;
+    }
+    porParque.push({
+      parque: b.parque,
+      rankAntes: a.rank, rankAhora: b.rank,
+      scAntes: a.scoreDoble, scAhora: b.scoreDoble,
+      dSc: Math.round((b.scoreDoble - a.scoreDoble) * 100) / 100,
+      atrAntes: a.atrapadas, atrAhora: b.atrapadas,
+      dAtr: b.atrapadas - a.atrapadas,
+      nuevo: false, salio: false
+    });
+  });
+  porParque.sort(function (x, y) {
+    return (y.dSc || 0) - (x.dSc || 0) || (y.dAtr || 0) - (x.dAtr || 0);
+  });
+  const dSc = Math.round((totScB - totScA) * 100) / 100;
+  const dAtr = totAtrB - totAtrA;
+  let titulo;
+  if (dSc > 0) titulo = 'Subió la presión doble (viento × t2).';
+  else if (dSc < 0 && dAtr <= 0) titulo = 'Bajó el score doble y no crecieron las atrapadas.';
+  else if (dAtr < 0) titulo = 'Bajaron atrapadas en parques con viento.';
+  else if (dAtr > 0) titulo = 'Más atrapadas en parques con viento.';
+  else titulo = 'Sin cambios de fondo en doble presión.';
+  const peores = porParque.filter(function (p) { return (p.dSc || 0) > 0; });
+  const mejores = porParque.filter(function (p) { return (p.dSc || 0) < 0; });
+  return {
+    ok: true,
+    titulo: titulo,
+    dSc: dSc,
+    dAtr: dAtr,
+    totScAntes: Math.round(totScA * 100) / 100,
+    totScAhora: Math.round(totScB * 100) / 100,
+    totAtrAntes: totAtrA,
+    totAtrAhora: totAtrB,
+    porParque: porParque,
+    peor: peores[0] || null,
+    mejor: mejores.length ? mejores[mejores.length - 1] : null
+  };
+}
+
+/**
+ * HTML del diff de ranking doble vs correo anterior + pack a persistir.
+ */
+function bloqueDiffRankingDobleCorreo_(dobles, fechaIso) {
+  const actual = packSnapshotRankingDoble_(dobles, fechaIso);
+  const prev = leerSnapshotRankingDoble_();
+  if (!prev.ok || !prev.pack.filas || !prev.pack.filas.length) {
+    return { html: '', pack: actual, hayDiff: false };
+  }
+  if (!actual.filas.length && !prev.pack.filas.length) {
+    return { html: '', pack: actual, hayDiff: false };
+  }
+  const dif = diffRankingDobleListas_(prev.pack.filas, actual.filas);
+  if (!dif.ok) return { html: '', pack: actual, hayDiff: false };
+  const sig = function (v) { return (v > 0 ? '+' : '') + v; };
+  let html = '<h3 style="font-size:14px;margin:0 0 4px">Cambio del ranking doble' +
+    (prev.pack.fecha ? ' (vs ' + prev.pack.fecha + ')' : '') + '</h3>';
+  html += '<p style="margin:0 0 8px;font-size:13px;color:#616e7c">' +
+    '<b>' + dif.titulo + '</b> Score doble ' + dif.totScAntes + ' → ' + dif.totScAhora +
+    ' (' + sig(dif.dSc) + '); atrapadas ' + dif.totAtrAntes + ' → ' + dif.totAtrAhora +
+    ' (' + sig(dif.dAtr) + ').' +
+    (dif.peor ? ' Empeoró más: <b>' + dif.peor.parque + '</b> (sc ' + sig(dif.peor.dSc) + ').' : '') +
+    (dif.mejor ? ' Mejoró más: <b>' + dif.mejor.parque + '</b> (sc ' + sig(dif.mejor.dSc) + ').' : '') +
+    '</p>';
+  if (dif.porParque.length) {
+    html += '<table style="border-collapse:collapse;width:100%;margin-bottom:16px"><tr>' +
+      ['Parque', 'Sc antes', 'Sc ahora', 'Δ sc', 'Δ atr']
+        .map(function (t) {
+          return '<th style="text-align:left;padding:6px 10px;background:#1f2933;color:#fff;' +
+            'font-size:11px;letter-spacing:.06em;text-transform:uppercase">' + t + '</th>';
+        }).join('') + '</tr>';
+    dif.porParque.slice(0, 10).forEach(function (p) {
+      const rojo = p.dSc > 0 || p.dAtr > 0;
+      const td = 'style="padding:6px 10px;border-bottom:1px solid #e4e7eb"';
+      html += '<tr>' +
+        '<td ' + td + '>' + p.parque +
+        (p.nuevo ? ' <span style="color:#946200">(nuevo)</span>' : '') +
+        (p.salio ? ' <span style="color:#9aa5b1">(salió)</span>' : '') + '</td>' +
+        '<td ' + td + '>' + (p.scAntes != null ? p.scAntes : '—') + '</td>' +
+        '<td ' + td + '>' + (p.scAhora != null ? p.scAhora : '—') + '</td>' +
+        '<td ' + td + ' style="padding:6px 10px;font-weight:600;' +
+          (rojo ? 'color:#c0392b' : (p.dSc < 0 ? 'color:#0a6b48' : '')) + '">' +
+          sig(p.dSc) + '</td>' +
+        '<td ' + td + '>' + sig(p.dAtr) + '</td></tr>';
+    });
+    html += '</table>';
+  }
+  return { html: html, pack: actual, hayDiff: true, dif: dif };
 }
 
 /**
@@ -1554,7 +1761,8 @@ function enviarResumen() {
             'La cola de subida compite con ventanas de vuelo perdidas: ' +
             m.doblesPresion.slice(0, 5).map(function (x) {
               return x.parque + ' (' + x.atrapadaT2 + ' atr · ' +
-                fHoras_(x.standbyVientoMin) + ' h viento)';
+                fHoras_(x.standbyVientoMin) + ' h viento' +
+                (x.scoreDoble != null ? ' · sc ' + x.scoreDoble : '') + ')';
             }).join(' · ') +
             (m.doblesPresion.length > 5 ? '…' : '') + '.</p>';
   }
@@ -1563,6 +1771,11 @@ function enviarResumen() {
   const difNDob = diffNDobleSnapshot_(m.nDoblePresion || 0, uSubN);
   m._difNDoble = difNDob;
   html += htmlDiffNDobleCorreo_(difNDob);
+  // Diff ranking doble por parque vs correo anterior.
+  const fechaDob = Utilities.formatDate(hoy_(), CFG.zona, 'yyyy-MM-dd');
+  const blkDob = bloqueDiffRankingDobleCorreo_(m.doblesPresion || [], fechaDob);
+  m._snapRankDoble = blkDob.pack;
+  if (blkDob.html) html += blkDob.html;
 
   if (urgentes.length) {
     html += '<h3 style="font-size:14px;margin:0 0 8px">Lo que vence primero</h3>';
@@ -1888,6 +2101,13 @@ function enviarResumen() {
   {
     const fechaN = Utilities.formatDate(hoy_(), CFG.zona, 'yyyy-MM-dd');
     guardarSnapshotNDoble_(packSnapshotNDoble_(m.nDoblePresion || 0, fechaN));
+  }
+  // Persist ranking doble por parque.
+  if (m._snapRankDoble) {
+    guardarSnapshotRankingDoble_(m._snapRankDoble);
+  } else if ((m.doblesPresion || []).length) {
+    const fechaD = Utilities.formatDate(hoy_(), CFG.zona, 'yyyy-MM-dd');
+    guardarSnapshotRankingDoble_(packSnapshotRankingDoble_(m.doblesPresion, fechaD));
   }
 
   SpreadsheetApp.getActiveSpreadsheet().toast('Enviado a ' + destinos.join(', '), 'Correo', 6);

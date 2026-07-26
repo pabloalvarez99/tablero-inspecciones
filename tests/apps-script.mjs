@@ -85,6 +85,9 @@ globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, aMinut
                    packSnapshotNDoble_, leerSnapshotNDoble_, guardarSnapshotNDoble_,
                    diffNDobleSnapshot_, htmlDiffNDobleCorreo_,
                    estimarCampana_, estimarCampanaPorParques_, tsvEstimacionCampana_,
+                   scoreDoblePresionGs_, packSnapshotRankingDoble_,
+                   leerSnapshotRankingDoble_, guardarSnapshotRankingDoble_,
+                   diffRankingDobleListas_, bloqueDiffRankingDobleCorreo_,
                    claveParque_, normalizarWtg_, mapearColumnas_, minutosDelTexto_,
                    validarAhora, construirResumen, enviarResumen, CFG };`;
 
@@ -477,6 +480,25 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   eq("GS tsv camp cab", tsvGsC.indexOf("ambito\tparque") === 0, true);
   eq("GS tsv camp global", /global\t\t20/.test(tsvGsC), true);
   eq("GS tsv camp parque", /parque\tPE A\t8/.test(tsvGsC), true);
+
+  // Diff ranking doble GS
+  eq("score doble gs", G.scoreDoblePresionGs_(10, 240, 0.75), 13);
+  const snapD1 = G.packSnapshotRankingDoble_([
+    { parque: "PE Echo", atrapadaT2: 4, standbyVientoMin: 120, scoreDoble: 5.5 }
+  ], "2026-07-01");
+  eq("snap doble tipo", snapD1.tipo, "tablero-rank-doble-gs");
+  eq("guardar snap doble", G.guardarSnapshotRankingDoble_(snapD1), true);
+  const difD = G.diffRankingDobleListas_(snapD1.filas, [
+    { rank: 1, parque: "PE Echo", atrapadas: 6, scoreDoble: 9 }
+  ]);
+  eq("diff doble ok", difD.ok, true);
+  eq("diff doble dSc >0", difD.dSc > 0, true);
+  eq("diff doble empeoró", difD.peor && difD.peor.parque, "PE Echo");
+  const blkD = G.bloqueDiffRankingDobleCorreo_([
+    { parque: "PE Echo", atrapadaT2: 6, standbyVientoMin: 180, scoreDoble: 9 }
+  ], "2026-07-10");
+  eq("bloque doble hayDiff", blkD.hayDiff, true);
+  eq("bloque doble html", /Cambio del ranking doble/.test(blkD.html), true);
 }
 
 // Restaurar la hoja original para las pruebas de salida
