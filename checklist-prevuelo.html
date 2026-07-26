@@ -3,26 +3,137 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark light">
 <title>Checklist pre-vuelo · inspección eólica</title>
 <style>
+/* Paleta, tipografía y densidades: mismo bloque que index.html. */
 :root {
-  --ink:#0A0E13; --panel:#111820; --rule:#253140; --text:#DDE6F0;
-  --muted:#8093A6; --faint:#5A6B7D; --beam:#6FA8FF; --nominal:#32D296;
-  --display:"Bahnschrift","Segoe UI",system-ui,sans-serif;
-  --data:"Cascadia Mono",Consolas,monospace;
+  --ink:      #0A0E13;
+  --panel:    #111820;
+  --panel-2:  #18212B;
+  --rule:     #253140;
+  --rule-soft:#1B242F;
+  --text:     #DDE6F0;
+  --muted:    #8093A6;
+  --faint:    #5A6B7D;
+  --nominal:  #32D296;
+  --caution:  #F2B134;
+  --alarm:    #FF5C50;
+  --beam:     #6FA8FF;
+
+  --display: "Bahnschrift", "DIN Alternate", "Archivo Narrow", "Roboto Condensed", "Segoe UI", system-ui, sans-serif;
+  --body:    "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --data:    "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
+
+  --gut: 22px;
+  --r: 3px;
+}
+:root[data-theme="light"], html:not([data-theme="dark"]) {
+  color-scheme: light dark;
 }
 @media (prefers-color-scheme: light) {
-  :root { --ink:#EBEFF4; --panel:#fff; --rule:#CDD7E3; --text:#0C1218;
-    --muted:#536170; --faint:#7C8998; --beam:#0B5FCC; --nominal:#0E7A55; }
+  :root:not([data-theme="dark"]) {
+    --ink:      #EBEFF4;
+    --panel:    #FFFFFF;
+    --panel-2:  #F3F6FA;
+    --rule:     #CDD7E3;
+    --rule-soft:#E4EAF1;
+    --text:     #0C1218;
+    --muted:    #536170;
+    --faint:    #7C8998;
+    --nominal:  #0E7A55;
+    --caution:  #8A6100;
+    --alarm:    #C42E26;
+    --beam:     #0B5FCC;
+  }
 }
-* { box-sizing: border-box; }
+:root[data-theme="light"] {
+  --ink:      #EBEFF4;
+  --panel:    #FFFFFF;
+  --panel-2:  #F3F6FA;
+  --rule:     #CDD7E3;
+  --rule-soft:#E4EAF1;
+  --text:     #0C1218;
+  --muted:    #536170;
+  --faint:    #7C8998;
+  --nominal:  #0E7A55;
+  --caution:  #8A6100;
+  --alarm:    #C42E26;
+  --beam:     #0B5FCC;
+}
+:root[data-theme="dark"] {
+  --ink:      #0A0E13;
+  --panel:    #111820;
+  --panel-2:  #18212B;
+  --rule:     #253140;
+  --rule-soft:#1B242F;
+  --text:     #DDE6F0;
+  --muted:    #8093A6;
+  --faint:    #5A6B7D;
+  --nominal:  #32D296;
+  --caution:  #F2B134;
+  --alarm:    #FF5C50;
+  --beam:     #6FA8FF;
+}
+
+/* ── Acento intercambiable ─────────────────────────────────── */
+:root[data-acento="teal"]   { --beam: #2FD4C4; }
+:root[data-acento="ambar"]  { --beam: #F5A524; }
+:root[data-acento="violeta"]{ --beam: #A78BFA; }
+:root[data-acento="rosa"]   { --beam: #FB7185; }
+:root[data-theme="light"][data-acento="teal"],
+html:not([data-theme="dark"])[data-acento="teal"]    { --beam: #0A7A70; }
+:root[data-theme="light"][data-acento="ambar"],
+html:not([data-theme="dark"])[data-acento="ambar"]   { --beam: #8A5A00; }
+:root[data-theme="light"][data-acento="violeta"],
+html:not([data-theme="dark"])[data-acento="violeta"] { --beam: #6D28D9; }
+:root[data-theme="light"][data-acento="rosa"],
+html:not([data-theme="dark"])[data-acento="rosa"]    { --beam: #BE123C; }
+
+/* ── Densidad ──────────────────────────────────────────────── */
+:root { --pad-y: 7px; --pad-x: 12px; --tsize: 12.5px; }
+:root[data-densidad="compacta"] { --pad-y: 3.5px; --pad-x: 9px; --tsize: 11.5px; }
+:root[data-densidad="amplia"]   { --pad-y: 11px;  --pad-x: 15px; --tsize: 13px; }
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--ink); color: var(--text);
-  font: 14px/1.5 system-ui, Segoe UI, sans-serif; padding: 20px; }
-.w { max-width: 720px; margin: 0 auto; }
-.rail { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; margin-bottom: 18px; }
-.rail b { font-family: var(--display); letter-spacing: .08em; text-transform: uppercase; font-size: 13px; }
-.rail a { color: var(--beam); font-size: 13px; margin-left: auto; text-decoration: none; }
+  font-family: var(--body); font-size: 14px; line-height: 1.55;
+  -webkit-font-smoothing: antialiased; }
+a { color: var(--beam); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--beam); outline-offset: 2px; border-radius: 2px; }
+.w { max-width: 720px; margin: 0 auto; padding: 0 var(--gut); }
+.cuerpo { padding-top: 22px; }
+
+/* ── Riel superior ─────────────────────────────────────────── */
+.rail { border-bottom: 1px solid var(--rule); background: var(--panel);
+  position: sticky; top: 0; z-index: 40; }
+.rail .w { display: flex; align-items: center; gap: 16px; height: 54px; }
+.mark { display: flex; align-items: center; gap: 10px; }
+.mark svg { width: 19px; height: 19px; flex: none; color: var(--beam); }
+.mark b { font-family: var(--display); font-weight: 700; font-size: 16px;
+  letter-spacing: .055em; text-transform: uppercase; font-variation-settings: "wdth" 80; }
+.mark span { font-size: 11px; color: var(--faint); letter-spacing: .1em;
+  text-transform: uppercase; font-family: var(--data);
+  padding-left: 12px; border-left: 1px solid var(--rule); }
+.rail .sp { margin-left: auto; }
+/* Navegación común a las cuatro páginas. Rutas limpias de vercel.json. */
+.nav { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.nav a { font-family: var(--data); font-size: 11px; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--muted); text-decoration: none;
+  padding: 5px 8px; border-radius: var(--r); white-space: nowrap; }
+.nav a:hover { color: var(--text); background: var(--panel-2); text-decoration: none; }
+.nav a[aria-current="page"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--beam); }
+.led { display: inline-flex; align-items: center; gap: 7px; font-size: 11px;
+  color: var(--muted); font-family: var(--data); letter-spacing: .06em; text-transform: uppercase; }
+.led::before { content: ""; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--nominal); box-shadow: 0 0 0 3px color-mix(in srgb, var(--nominal) 18%, transparent); }
+@media (max-width: 720px) {
+  :root { --gut: 14px; }
+  .rail .w { height: auto; padding-top: 10px; padding-bottom: 10px; flex-wrap: wrap; }
+  .mark span { display: none; }
+}
 h1 { font-family: var(--display); font-size: 22px; margin: 0 0 6px; font-variation-settings: "wdth" 88; }
 .sub { color: var(--muted); font-size: 13px; margin: 0 0 18px; max-width: 55ch; }
 .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px; }
@@ -30,8 +141,8 @@ h1 { font-family: var(--display); font-size: 22px; margin: 0 0 6px; font-variati
 .campo label { display: block; font-family: var(--data); font-size: 10px; color: var(--faint);
   letter-spacing: .1em; text-transform: uppercase; margin-bottom: 4px; }
 .campo input, .campo select { width: 100%; background: var(--panel); color: var(--text);
-  border: 1px solid var(--rule); border-radius: 3px; padding: 8px 10px; font: inherit; }
-.sec { background: var(--panel); border: 1px solid var(--rule); border-radius: 3px;
+  border: 1px solid var(--rule); border-radius: var(--r); padding: 8px 10px; font: inherit; }
+.sec { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r);
   padding: 14px 16px; margin-bottom: 12px; }
 .sec h2 { font-family: var(--data); font-size: 11px; letter-spacing: .12em; text-transform: uppercase;
   color: var(--muted); margin: 0 0 12px; }
@@ -44,12 +155,16 @@ h1 { font-family: var(--display); font-size: 22px; margin: 0 0 6px; font-variati
 .prog { font-family: var(--data); font-size: 12px; color: var(--muted); margin: 0 0 14px; }
 .prog b { color: var(--nominal); }
 .acciones { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px; }
-button { background: var(--panel); color: var(--text); border: 1px solid var(--rule);
-  border-radius: 3px; padding: 8px 14px; font: inherit; font-size: 13px; cursor: pointer; }
-button.go { background: var(--beam); border-color: var(--beam); color: #04070B; font-weight: 650; }
+button, .btn { background: var(--panel-2); color: var(--text); font-family: inherit;
+  border: 1px solid var(--rule); border-radius: var(--r);
+  padding: 7px 13px; font-size: 12.5px; cursor: pointer; font-weight: 500; line-height: 1.4; }
+button:hover, .btn:hover { border-color: var(--faint); }
+button.go { background: var(--beam); border-color: var(--beam); color: #04070B; font-weight: 640; }
+:root[data-theme="light"] button.go, html:not([data-theme="dark"]) button.go { color: #fff; }
+button:disabled { opacity: .4; cursor: not-allowed; }
 .firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 20px; }
 @media (max-width: 560px) { .firmas { grid-template-columns: 1fr; } }
-.firmas .caja { border: 1px solid var(--rule); border-radius: 3px; padding: 10px 12px;
+.firmas .caja { border: 1px solid var(--rule); border-radius: var(--r); padding: 10px 12px;
   background: var(--panel); }
 .firmas .caja span { font-family: var(--data); font-size: 10px; color: var(--faint);
   letter-spacing: .1em; text-transform: uppercase; display: block; margin-bottom: 8px; }
@@ -63,7 +178,7 @@ button.go { background: var(--beam); border-color: var(--beam); color: #04070B; 
 .huella-box {
   display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
   margin-top: 18px; padding: 14px 16px; background: var(--panel);
-  border: 1px solid var(--rule); border-radius: 3px;
+  border: 1px solid var(--rule); border-radius: var(--r);
 }
 .huella-box .lbl {
   font-family: var(--data); font-size: 10px; color: var(--faint);
@@ -79,10 +194,23 @@ button.go { background: var(--beam); border-color: var(--beam); color: #04070B; 
   width: 96px; height: 96px; border: 1px solid var(--rule); border-radius: 2px;
   image-rendering: pixelated; background: #fff;
 }
-.foot { margin-top: 24px; font-family: var(--data); font-size: 11px; color: var(--faint); }
+/* ── Pie ───────────────────────────────────────────────────── */
+.foot { margin-top: 44px; padding: 18px 0 40px; border-top: 1px solid var(--rule-soft);
+  font-size: 11.5px; color: var(--faint); display: flex; gap: 20px; flex-wrap: wrap; }
+.foot-escala { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center;
+  margin-top: 8px; font-family: var(--data); font-size: 11px; color: var(--faint); }
+.foot-escala a { color: var(--muted); }
+.foot-escala a[aria-current="page"] { color: var(--text); }
 @media print {
-  body { background: #fff; color: #000; padding: 0; }
-  .rail a, .acciones, .no-print { display: none !important; }
+  :root {
+    --ink: #fff; --panel: #fff; --panel-2: #f4f6f8;
+    --rule: #b8c2cc; --rule-soft: #dde3e9;
+    --text: #000; --muted: #444; --faint: #777;
+    --nominal: #0a6b48; --caution: #7a5500; --alarm: #a8201a; --beam: #0a4d9e;
+  }
+  body { background: #fff; color: #000; }
+  .rail { position: static; border-bottom: 2px solid #000; }
+  .nav, .led, .foot-escala, .acciones, .no-print { display: none !important; }
   .sec, .campo input, .campo select { border-color: #bbb; background: #fff; }
   .item { break-inside: avoid; }
   .firmas canvas { border-color: #999; background: #fff; }
@@ -90,11 +218,29 @@ button.go { background: var(--beam); border-color: var(--beam); color: #04070B; 
 </style>
 </head>
 <body>
-<div class="w">
-  <div class="rail">
-    <b>Checklist</b>
-    <a class="no-print" href="./index.html">← Tablero</a>
+<div class="rail">
+  <div class="w">
+    <span class="mark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/>
+        <path d="M12 10V2.6M12 13.7 5.6 17.4M12 13.7l6.4 3.7" stroke-linecap="round"/>
+      </svg>
+      <b>Tablero</b>
+      <span>Checklist pre-vuelo</span>
+    </span>
+    <nav class="nav" aria-label="Secciones">
+      <a href="/tablero">Tablero</a>
+      <a href="/mapa">Mapa</a>
+      <a href="/hallazgos">Hallazgos</a>
+      <a href="/prevuelo" aria-current="page">Pre-vuelo</a>
+      <a href="/producto">Producto</a>
+    </nav>
+    <span class="sp"></span>
+    <span class="led">Proceso local</span>
   </div>
+</div>
+
+<div class="w cuerpo">
   <h1>Pre-vuelo · inspección de aerogeneradores</h1>
   <p class="sub">Lista operativa antes de despegar. Se rellena en el parque, se imprime o se guarda en el navegador. No sale a ningún servidor.</p>
 
@@ -139,7 +285,7 @@ button.go { background: var(--beam); border-color: var(--beam); color: #04070B; 
       <div class="verif no-print" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
         <input type="text" id="huellaPegar" placeholder="Pegar huella a verificar…" maxlength="16"
           autocomplete="off" spellcheck="false"
-          style="width:11em;font-family:var(--data);font-size:13px;padding:5px 8px;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:3px">
+          style="width:11em;font-family:var(--data);font-size:13px;padding:5px 8px;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:var(--r)">
         <button type="button" id="btnVerificarHuella" style="padding:5px 10px;font-size:12px">Verificar</button>
         <span id="huellaMatch" style="font-size:12.5px;color:var(--muted)"></span>
       </div>
@@ -147,8 +293,18 @@ button.go { background: var(--beam); border-color: var(--beam); color: #04070B; 
     <canvas id="huellaCanvas" width="120" height="120" aria-label="Patrón visual de la huella"></canvas>
   </div>
 
-  <p class="foot">Checklist de demostración · no sustituye el manual del operador ni la normativa DGAC/ANAC.
-    Firmas, marcas y huella se guardan solo en este navegador. Exportar PNG no sube nada a un servidor.</p>
+  <div class="foot">
+    <span>Checklist de demostración · no sustituye el manual del operador ni la normativa DGAC/ANAC.
+      Firmas, marcas y huella se guardan solo en este navegador. Exportar PNG no sube nada a un servidor.</span>
+    <nav class="foot-escala" aria-label="Secciones">
+      <span>Artefacto · 906 pruebas · 0 deps</span>
+      <a href="/tablero">Tablero</a>
+      <a href="/mapa">Mapa</a>
+      <a href="/hallazgos">Hallazgos</a>
+      <a href="/prevuelo" aria-current="page">Pre-vuelo</a>
+      <a href="/producto">Producto</a>
+    </nav>
+  </div>
 </div>
 <script>
 "use strict";
@@ -708,7 +864,7 @@ if ($("#btnVerificarHuella")) {
       el.style.color = "var(--nominal)";
       el.textContent = "Coincide con el estado actual (" + actual + ").";
     } else {
-      el.style.color = "#c0392b";
+      el.style.color = "var(--alarm)";
       el.textContent = "No coincide. Actual: " + actual + " · pegada distinta.";
     }
   };

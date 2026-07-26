@@ -3,39 +3,138 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <title>Mapa 3D · Tablero de Inspecciones</title>
 <style>
+/* Paleta, tipografía y densidades: mismo bloque que index.html. */
 :root {
-  --ink:#0A0E13; --panel:rgba(17,24,32,.93); --panel-2:#18212B; --rule:#2A3644;
-  --text:#DDE6F0; --muted:#8093A6; --faint:#5A6B7D;
-  --nominal:#32D296; --caution:#F2B134; --alarm:#FF5C50; --beam:#6FA8FF;
-  --display:"Bahnschrift","DIN Alternate","Archivo Narrow","Segoe UI",system-ui,sans-serif;
-  --body:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;
-  --data:"Cascadia Mono","Cascadia Code",ui-monospace,Consolas,monospace;
-  --r:3px;
+  --ink:      #0A0E13;
+  --panel:    #111820;
+  --panel-2:  #18212B;
+  --rule:     #253140;
+  --rule-soft:#1B242F;
+  --text:     #DDE6F0;
+  --muted:    #8093A6;
+  --faint:    #5A6B7D;
+  --nominal:  #32D296;
+  --caution:  #F2B134;
+  --alarm:    #FF5C50;
+  --beam:     #6FA8FF;
+
+  --display: "Bahnschrift", "DIN Alternate", "Archivo Narrow", "Roboto Condensed", "Segoe UI", system-ui, sans-serif;
+  --body:    "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --data:    "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
+
+  --gut: 22px;
+  --r: 3px;
 }
+:root[data-theme="light"], html:not([data-theme="dark"]) {
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --ink:      #EBEFF4;
+    --panel:    #FFFFFF;
+    --panel-2:  #F3F6FA;
+    --rule:     #CDD7E3;
+    --rule-soft:#E4EAF1;
+    --text:     #0C1218;
+    --muted:    #536170;
+    --faint:    #7C8998;
+    --nominal:  #0E7A55;
+    --caution:  #8A6100;
+    --alarm:    #C42E26;
+    --beam:     #0B5FCC;
+  }
+}
+:root[data-theme="light"] {
+  --ink:      #EBEFF4;
+  --panel:    #FFFFFF;
+  --panel-2:  #F3F6FA;
+  --rule:     #CDD7E3;
+  --rule-soft:#E4EAF1;
+  --text:     #0C1218;
+  --muted:    #536170;
+  --faint:    #7C8998;
+  --nominal:  #0E7A55;
+  --caution:  #8A6100;
+  --alarm:    #C42E26;
+  --beam:     #0B5FCC;
+}
+:root[data-theme="dark"] {
+  --ink:      #0A0E13;
+  --panel:    #111820;
+  --panel-2:  #18212B;
+  --rule:     #253140;
+  --rule-soft:#1B242F;
+  --text:     #DDE6F0;
+  --muted:    #8093A6;
+  --faint:    #5A6B7D;
+  --nominal:  #32D296;
+  --caution:  #F2B134;
+  --alarm:    #FF5C50;
+  --beam:     #6FA8FF;
+}
+
+/* ── Acento intercambiable ─────────────────────────────────── */
+:root[data-acento="teal"]   { --beam: #2FD4C4; }
+:root[data-acento="ambar"]  { --beam: #F5A524; }
+:root[data-acento="violeta"]{ --beam: #A78BFA; }
+:root[data-acento="rosa"]   { --beam: #FB7185; }
+:root[data-theme="light"][data-acento="teal"],
+html:not([data-theme="dark"])[data-acento="teal"]    { --beam: #0A7A70; }
+:root[data-theme="light"][data-acento="ambar"],
+html:not([data-theme="dark"])[data-acento="ambar"]   { --beam: #8A5A00; }
+:root[data-theme="light"][data-acento="violeta"],
+html:not([data-theme="dark"])[data-acento="violeta"] { --beam: #6D28D9; }
+:root[data-theme="light"][data-acento="rosa"],
+html:not([data-theme="dark"])[data-acento="rosa"]    { --beam: #BE123C; }
+
+/* ── Densidad ──────────────────────────────────────────────── */
+:root { --pad-y: 7px; --pad-x: 12px; --tsize: 12.5px; }
+:root[data-densidad="compacta"] { --pad-y: 3.5px; --pad-x: 9px; --tsize: 11.5px; }
+:root[data-densidad="amplia"]   { --pad-y: 11px;  --pad-x: 15px; --tsize: 13px; }
+
+/* Aquí los paneles flotan sobre el mapa: la transparencia es intencional y
+   por eso --panel se sobrescribe después del bloque común. */
+:root { --panel: rgba(17,24,32,.93); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) { --panel: rgba(255,255,255,.93); }
+}
+:root[data-theme="light"] { --panel: rgba(255,255,255,.93); }
+:root[data-theme="dark"]  { --panel: rgba(17,24,32,.93); }
+
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);color:var(--text);
-  font-family:var(--body);font-size:14px;-webkit-font-smoothing:antialiased}
+  font-family:var(--body);font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased}
 :focus-visible{outline:2px solid var(--beam);outline-offset:2px}
 #mapa{position:absolute;inset:0}
 #lienzo{position:absolute;inset:0;display:block}
 
-.rail{position:absolute;top:0;left:0;right:0;z-index:25;height:52px;display:flex;
+.rail{position:absolute;top:0;left:0;right:0;z-index:25;height:54px;display:flex;
   align-items:center;gap:13px;padding:0 16px;
-  background:linear-gradient(180deg,rgba(10,14,19,.95),rgba(10,14,19,0))}
-.mark{display:flex;align-items:baseline;gap:10px}
-.mark b{font-family:var(--display);font-size:15px;font-weight:700;letter-spacing:.055em;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ink) 95%,transparent),transparent)}
+.mark{display:flex;align-items:center;gap:10px}
+.mark svg{width:19px;height:19px;flex:none;color:var(--beam)}
+.mark b{font-family:var(--display);font-size:16px;font-weight:700;letter-spacing:.055em;
   text-transform:uppercase;font-variation-settings:"wdth" 80}
-.mark span{font-size:10.5px;color:var(--faint);letter-spacing:.1em;text-transform:uppercase;
-  font-family:var(--data);padding-left:11px;border-left:1px solid var(--rule)}
+.mark span{font-size:11px;color:var(--faint);letter-spacing:.1em;text-transform:uppercase;
+  font-family:var(--data);padding-left:12px;border-left:1px solid var(--rule)}
 .rail .sp{margin-left:auto}
-a.volver,button.b{background:var(--panel-2);color:var(--text);border:1px solid var(--rule);
-  border-radius:var(--r);padding:6px 11px;font-size:12.5px;font-family:inherit;cursor:pointer;
-  text-decoration:none;display:inline-flex;align-items:center;gap:6px;line-height:1.4}
-a.volver:hover,button.b:hover{border-color:var(--faint)}
-button.b.go{background:var(--beam);border-color:var(--beam);color:#04070B;font-weight:640}
+/* Navegación común a las cuatro páginas. Rutas limpias de vercel.json.
+   Aquí el espacio es escaso: solo dos destinos arriba, el resto en el pie. */
+.nav{display:flex;align-items:center;gap:2px;flex-wrap:wrap}
+.nav a{font-family:var(--data);font-size:11px;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--muted);text-decoration:none;padding:5px 8px;border-radius:var(--r);white-space:nowrap}
+.nav a:hover{color:var(--text);background:var(--panel-2)}
+.nav a[aria-current="page"]{color:var(--text);box-shadow:inset 0 -2px 0 var(--beam)}
+
+button, .btn { padding: 7px 13px; font-size: 12.5px; border-radius: var(--r); font-family: inherit; }
+button.b,label.b,.btn{background:var(--panel-2);color:var(--text);border:1px solid var(--rule);
+  cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;line-height:1.4}
+button.b:hover,label.b:hover,.btn:hover{border-color:var(--faint)}
+button.b.go,button.go{background:var(--beam);border-color:var(--beam);color:#04070B;font-weight:640}
+:root[data-theme="light"] button.go, html:not([data-theme="dark"]) button.go { color: #fff; }
 button.b[aria-pressed="true"]{background:var(--beam);border-color:var(--beam);color:#04070B}
 button.b:disabled{opacity:.42;cursor:not-allowed}
 

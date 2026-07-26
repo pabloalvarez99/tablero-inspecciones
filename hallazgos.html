@@ -3,70 +3,219 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <meta name="description" content="Memorando de ingeniería inversa del sistema de planillas de inspección. Hallazgos verificados, inferidos y límites.">
 <title>Memorando de hallazgos · ingeniería inversa</title>
 <style>
+/* Paleta, tipografía y densidades: mismo bloque que index.html. */
 :root {
-  --ink:#070A0E; --panel:#10161D; --panel-2:#172029; --rule:#2A3644;
-  --text:#E4ECF5; --muted:#8A9AAB; --faint:#5C6B7C;
-  --nominal:#32D296; --caution:#F2B134; --alarm:#FF5C50; --beam:#6FA8FF;
-  --display:"Bahnschrift","DIN Alternate","Segoe UI",system-ui,sans-serif;
-  --body:"Segoe UI",system-ui,sans-serif;
-  --data:"Cascadia Mono",ui-monospace,Consolas,monospace;
-  --r:3px;
+  --ink:      #0A0E13;
+  --panel:    #111820;
+  --panel-2:  #18212B;
+  --rule:     #253140;
+  --rule-soft:#1B242F;
+  --text:     #DDE6F0;
+  --muted:    #8093A6;
+  --faint:    #5A6B7D;
+  --nominal:  #32D296;
+  --caution:  #F2B134;
+  --alarm:    #FF5C50;
+  --beam:     #6FA8FF;
+
+  --display: "Bahnschrift", "DIN Alternate", "Archivo Narrow", "Roboto Condensed", "Segoe UI", system-ui, sans-serif;
+  --body:    "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --data:    "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
+
+  --gut: 22px;
+  --r: 3px;
 }
+:root[data-theme="light"], html:not([data-theme="dark"]) {
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --ink:      #EBEFF4;
+    --panel:    #FFFFFF;
+    --panel-2:  #F3F6FA;
+    --rule:     #CDD7E3;
+    --rule-soft:#E4EAF1;
+    --text:     #0C1218;
+    --muted:    #536170;
+    --faint:    #7C8998;
+    --nominal:  #0E7A55;
+    --caution:  #8A6100;
+    --alarm:    #C42E26;
+    --beam:     #0B5FCC;
+  }
+}
+:root[data-theme="light"] {
+  --ink:      #EBEFF4;
+  --panel:    #FFFFFF;
+  --panel-2:  #F3F6FA;
+  --rule:     #CDD7E3;
+  --rule-soft:#E4EAF1;
+  --text:     #0C1218;
+  --muted:    #536170;
+  --faint:    #7C8998;
+  --nominal:  #0E7A55;
+  --caution:  #8A6100;
+  --alarm:    #C42E26;
+  --beam:     #0B5FCC;
+}
+:root[data-theme="dark"] {
+  --ink:      #0A0E13;
+  --panel:    #111820;
+  --panel-2:  #18212B;
+  --rule:     #253140;
+  --rule-soft:#1B242F;
+  --text:     #DDE6F0;
+  --muted:    #8093A6;
+  --faint:    #5A6B7D;
+  --nominal:  #32D296;
+  --caution:  #F2B134;
+  --alarm:    #FF5C50;
+  --beam:     #6FA8FF;
+}
+
+/* ── Acento intercambiable ─────────────────────────────────── */
+:root[data-acento="teal"]   { --beam: #2FD4C4; }
+:root[data-acento="ambar"]  { --beam: #F5A524; }
+:root[data-acento="violeta"]{ --beam: #A78BFA; }
+:root[data-acento="rosa"]   { --beam: #FB7185; }
+:root[data-theme="light"][data-acento="teal"],
+html:not([data-theme="dark"])[data-acento="teal"]    { --beam: #0A7A70; }
+:root[data-theme="light"][data-acento="ambar"],
+html:not([data-theme="dark"])[data-acento="ambar"]   { --beam: #8A5A00; }
+:root[data-theme="light"][data-acento="violeta"],
+html:not([data-theme="dark"])[data-acento="violeta"] { --beam: #6D28D9; }
+:root[data-theme="light"][data-acento="rosa"],
+html:not([data-theme="dark"])[data-acento="rosa"]    { --beam: #BE123C; }
+
+/* ── Densidad ──────────────────────────────────────────────── */
+:root { --pad-y: 7px; --pad-x: 12px; --tsize: 12.5px; }
+:root[data-densidad="compacta"] { --pad-y: 3.5px; --pad-x: 9px; --tsize: 11.5px; }
+:root[data-densidad="amplia"]   { --pad-y: 11px;  --pad-x: 15px; --tsize: 13px; }
+
 *,*::before,*::after{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;background:var(--ink);color:var(--text);font-family:var(--body);font-size:15px;line-height:1.6}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ink);color:var(--text);font-family:var(--body);font-size:14px;line-height:1.55;
+  -webkit-font-smoothing:antialiased}
 a{color:var(--beam);text-decoration:none}a:hover{text-decoration:underline}
-.wrap{max-width:920px;margin:0 auto;padding:0 22px 80px}
-.rail{display:flex;align-items:center;gap:14px;padding:20px 0;position:sticky;top:0;z-index:5;
-  background:linear-gradient(180deg,rgba(7,10,14,.98) 70%,transparent);flex-wrap:wrap}
-.rail b{font-family:var(--display);letter-spacing:.08em;text-transform:uppercase;font-size:13px}
-.rail nav{display:flex;flex-wrap:wrap;gap:8px 14px;margin-left:auto;font-family:var(--data);font-size:11px}
-.rail nav a{color:var(--muted)}
-h1{font-family:var(--display);font-size:clamp(26px,4vw,36px);margin:12px 0 10px;font-variation-settings:"wdth" 88;line-height:1.15}
+:focus-visible{outline:2px solid var(--beam);outline-offset:2px;border-radius:2px}
+.wrap{max-width:920px;margin:0 auto;padding:0 var(--gut)}
+
+/* ── Riel superior ─────────────────────────────────────────── */
+.rail{border-bottom:1px solid var(--rule);background:var(--panel);position:sticky;top:0;z-index:40}
+.rail .wrap{display:flex;align-items:center;gap:16px;height:54px}
+.mark{display:flex;align-items:center;gap:10px}
+.mark svg{width:19px;height:19px;flex:none;color:var(--beam)}
+.mark b{font-family:var(--display);font-weight:700;font-size:16px;letter-spacing:.055em;
+  text-transform:uppercase;font-variation-settings:"wdth" 80}
+.mark span{font-size:11px;color:var(--faint);letter-spacing:.1em;text-transform:uppercase;
+  font-family:var(--data);padding-left:12px;border-left:1px solid var(--rule)}
+.rail .sp{margin-left:auto}
+/* Navegación común a las cuatro páginas. Rutas limpias de vercel.json. */
+.nav{display:flex;align-items:center;gap:2px;flex-wrap:wrap}
+.nav a{font-family:var(--data);font-size:11px;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--muted);text-decoration:none;padding:5px 8px;border-radius:var(--r);white-space:nowrap}
+.nav a:hover{color:var(--text);background:var(--panel-2);text-decoration:none}
+.nav a[aria-current="page"]{color:var(--text);box-shadow:inset 0 -2px 0 var(--beam)}
+.led{display:inline-flex;align-items:center;gap:7px;font-size:11px;color:var(--muted);
+  font-family:var(--data);letter-spacing:.06em;text-transform:uppercase}
+.led::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--nominal);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--nominal) 18%,transparent)}
+@media (max-width:720px){
+  :root{--gut:14px}
+  .rail .wrap{height:auto;padding-top:10px;padding-bottom:10px;flex-wrap:wrap}
+  .mark span{display:none}
+}
+
+/* ── Botones y enlaces de acción ───────────────────────────── */
+button, .btn {
+  background: var(--panel-2); color: var(--text); font-family: inherit;
+  border: 1px solid var(--rule); border-radius: var(--r);
+  padding: 7px 13px; font-size: 12.5px; cursor: pointer; font-weight: 500;
+  line-height: 1.4;
+}
+button:hover, .btn:hover { border-color: var(--faint); }
+a.btn { color: var(--text); text-decoration: none; display: inline-block; }
+a.btn:hover { text-decoration: none; }
+button.go { background: var(--beam); border-color: var(--beam); color: #04070B; font-weight: 640; }
+:root[data-theme="light"] button.go, html:not([data-theme="dark"]) button.go { color: #fff; }
+
+h1{font-family:var(--display);font-size:clamp(26px,4vw,36px);margin:26px 0 10px;font-variation-settings:"wdth" 88;line-height:1.15}
 .lead{color:var(--muted);max-width:62ch;margin:0 0 20px}
 .note{font-size:12.5px;color:var(--faint);border-left:2px solid var(--rule);padding-left:12px;margin:0 0 28px;max-width:62ch}
 .toc{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:36px}
 .toc a{font-family:var(--data);font-size:11px;padding:5px 9px;border:1px solid var(--rule);border-radius:var(--r);
   color:var(--muted);background:var(--panel)}
 .toc a:hover{border-color:var(--faint);text-decoration:none;color:var(--text)}
-article{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);padding:20px 20px 18px;margin-bottom:14px}
+article{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);padding:20px 20px 18px;margin-bottom:14px;
+  scroll-margin-top:64px}
 article:target{border-color:color-mix(in srgb,var(--beam) 50%,var(--rule));box-shadow:0 0 0 1px color-mix(in srgb,var(--beam) 25%,transparent)}
 article h2{font-family:var(--display);font-size:16px;margin:0 0 8px;letter-spacing:.02em;font-variation-settings:"wdth" 86}
 .badges{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
-.badge{font-family:var(--data);font-size:10px;letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:2px}
-.badge.v{background:rgba(50,210,150,.15);color:var(--nominal)}
-.badge.i{background:rgba(242,177,52,.15);color:var(--caution)}
-.badge.p{background:rgba(128,147,166,.15);color:var(--muted)}
-.badge.l{background:rgba(111,168,255,.12);color:var(--beam)}
+/* Mismo .chip que el tablero: color-mix sigue al tema, rgba fijo no. */
+.chip {
+  display: inline-block; font-family: var(--data); font-size: 10px;
+  padding: 1.5px 6px; border-radius: 2px; font-weight: 600; letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.chip.a { background: color-mix(in srgb, var(--alarm) 17%, transparent);   color: var(--alarm); }
+.chip.c { background: color-mix(in srgb, var(--caution) 17%, transparent); color: var(--caution); }
+.chip.o { background: color-mix(in srgb, var(--nominal) 17%, transparent); color: var(--nominal); }
+.chip.i { background: var(--panel-2); color: var(--muted); }
+.chip.b { background: color-mix(in srgb, var(--beam) 17%, transparent);    color: var(--beam); }
 article p{margin:0 0 10px;color:var(--muted);font-size:14px}
 article p:last-child{margin-bottom:0}
 article ul{margin:0 0 10px;padding-left:1.2rem;color:var(--muted);font-size:14px}
 article code,article pre{font-family:var(--data);font-size:12px}
 article pre{background:var(--panel-2);padding:12px 14px;border-radius:var(--r);overflow:auto;color:var(--text);line-height:1.5;margin:0 0 10px}
-.tbl{width:100%;border-collapse:collapse;font-size:12.5px;margin:10px 0}
-.tbl th,.tbl td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--rule)}
-.tbl th{font-family:var(--data);font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
-.tbl td{color:var(--muted)}.tbl td:first-child{color:var(--text)}
-.lnk{font-size:12.5px;display:inline-block;margin-top:6px}
+/* ── Tablas: mismo estilo que el tablero ───────────────────── */
+.tw{overflow-x:auto;border:1px solid var(--rule);border-radius:var(--r);background:var(--panel);margin:10px 0}
+table{width:100%;border-collapse:collapse;font-size:var(--tsize)}
+th,td{padding:var(--pad-y) var(--pad-x);text-align:left;border-bottom:1px solid var(--rule-soft);white-space:nowrap}
+th{background:var(--panel-2);font-family:var(--data);font-weight:600;font-size:9.5px;
+  color:var(--muted);text-transform:uppercase;letter-spacing:.1em;position:sticky;top:0;z-index:2}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:hover td{background:color-mix(in srgb,var(--beam) 7%,transparent)}
+td.n,th.n{text-align:right;font-family:var(--data);font-variant-numeric:tabular-nums}
+.lnk{display:inline-block;margin-top:6px}
 h3.sec{font-family:var(--data);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);margin:36px 0 12px}
+
+/* ── Pie ───────────────────────────────────────────────────── */
+.foot{margin-top:44px;padding:18px 0 40px;border-top:1px solid var(--rule-soft);
+  font-size:11.5px;color:var(--faint);display:flex;gap:20px;flex-wrap:wrap}
+.foot-escala{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;
+  margin-top:8px;font-family:var(--data);font-size:11px;color:var(--faint)}
+.foot-escala a{color:var(--muted)}
+.foot-escala a[aria-current="page"]{color:var(--text)}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header class="rail">
-    <b>Memorando</b>
-    <nav>
-      <a href="./presentacion.html">Presentación</a>
-      <a href="./index.html?demo">Tablero</a>
-      <a href="./mapa-3d.html">Mapa 3D</a>
-      <a href="./docs/modelo-planillas.md">Fuente MD</a>
+<div class="rail">
+  <div class="wrap">
+    <span class="mark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/>
+        <path d="M12 10V2.6M12 13.7 5.6 17.4M12 13.7l6.4 3.7" stroke-linecap="round"/>
+      </svg>
+      <b>Tablero</b>
+      <span>Memorando de hallazgos</span>
+    </span>
+    <nav class="nav" aria-label="Secciones">
+      <a href="/tablero">Tablero</a>
+      <a href="/mapa">Mapa</a>
+      <a href="/hallazgos" aria-current="page">Hallazgos</a>
+      <a href="/prevuelo">Pre-vuelo</a>
+      <a href="/producto">Producto</a>
     </nav>
-  </header>
+    <span class="sp"></span>
+    <span class="led">Proceso local</span>
+  </div>
+</div>
 
+<main class="wrap">
   <h1>Ingeniería inversa del sistema de planillas</h1>
   <p class="lead">
     Reconstrucción del modelo de datos y de los relojes de campaña a partir de capturas
@@ -94,7 +243,7 @@ h3.sec{font-family:var(--data);font-size:11px;letter-spacing:.14em;text-transfor
 
   <h3 class="sec">Estructura</h3>
   <article id="topologia">
-    <div class="badges"><span class="badge v">verificado</span></div>
+    <div class="badges"><span class="chip o">verificado</span></div>
     <h2>Topología: dos libros, un proceso</h2>
     <p>
       Libro A (inspección externa, drone) y Libro B (interna, elevador) modelan el mismo
@@ -105,13 +254,13 @@ h3.sec{font-family:var(--data);font-size:11px;letter-spacing:.14em;text-transfor
 RESUMEN TOTAL                  Resumen Total
 Detalle WTG                    Detalle WTG
 pestaña por parque             captura diaria por equipo</pre>
-    <a class="lnk" href="./index.html?demo">El tablero acepta ambas como fuentes separadas →</a>
+    <a class="btn lnk" href="/tablero?demo">El tablero acepta ambas como fuentes separadas →</a>
   </article>
 
   <h3 class="sec">Hallazgos</h3>
 
   <article id="h2-cadena">
-    <div class="badges"><span class="badge v">verificado</span><span class="badge l">H2</span></div>
+    <div class="badges"><span class="chip o">verificado</span><span class="chip b">H2</span></div>
     <h2>Cuatro estaciones, no dos</h2>
     <pre>① INSPECCIÓN ──t1──▸ ② WORKER ──t2──▸ ③ ZOOMABLE ──t3──▸ ④ REPORTE
    terreno              app captura        plataforma         publicado</pre>
@@ -119,11 +268,11 @@ pestaña por parque             captura diaria por equipo</pre>
       En un parque de ejemplo de las capturas: 25 WTG, Worker ~96 %, Zoomable 5.
       La estación ①→② funciona; el atasco está en t2 (capturado y no en plataforma).
     </p>
-    <a class="lnk" href="./presentacion.html#cadena">ver cadena en la presentación →</a>
+    <a class="btn lnk" href="/producto#cadena">ver cadena en la presentación →</a>
   </article>
 
   <article id="h1-lote">
-    <div class="badges"><span class="badge v">verificado</span><span class="badge l">H1</span></div>
+    <div class="badges"><span class="chip o">verificado</span><span class="chip b">H1</span></div>
     <h2>Zoomable es por lote, no por turbina</h2>
     <p>
       Las 21 turbinas del Parque A tienen fechas de inspección repartidas entre el 08/06
@@ -132,31 +281,33 @@ pestaña por parque             captura diaria por equipo</pre>
       real del lote es 13 (16/07 − 03/07).
     </p>
     <pre>latencia de subida = fecha_del_lote − fecha_de_la_última_inspección_del_lote</pre>
-    <table class="tbl">
-      <thead><tr><th>Parque</th><th>Última insp.</th><th>Lote</th><th>Latencia real</th></tr></thead>
-      <tbody>
-        <tr><td>Parque A</td><td>03/07</td><td>16/07</td><td>13 d</td></tr>
-        <tr><td>Parque B</td><td>06/06</td><td>16/07</td><td>40 d</td></tr>
-        <tr><td>Parque E (lote 1)</td><td>15/07</td><td>21/07</td><td>6 d</td></tr>
-      </tbody>
-    </table>
+    <div class="tw">
+      <table>
+        <thead><tr><th>Parque</th><th class="n">Última insp.</th><th class="n">Lote</th><th class="n">Latencia real</th></tr></thead>
+        <tbody>
+          <tr><td>Parque A</td><td class="n">03/07</td><td class="n">16/07</td><td class="n">13 d</td></tr>
+          <tr><td>Parque B</td><td class="n">06/06</td><td class="n">16/07</td><td class="n">40 d</td></tr>
+          <tr><td>Parque E (lote 1)</td><td class="n">15/07</td><td class="n">21/07</td><td class="n">6 d</td></tr>
+        </tbody>
+      </table>
+    </div>
     <p>La métrica de la planilla no distingue un parque de 13 días de uno de 40.</p>
-    <a class="lnk" href="./index.html?demo&amp;tab=subidas&amp;h=lote">calcular en el tablero →</a>
+    <a class="btn lnk" href="/tablero?demo&amp;tab=subidas&amp;h=lote">calcular en el tablero →</a>
   </article>
 
   <article id="h3-reinsp">
-    <div class="badges"><span class="badge v">verificado</span><span class="badge l">H3</span></div>
+    <div class="badges"><span class="chip o">verificado</span><span class="chip b">H3</span></div>
     <h2>Reinspección: 18 % del trabajo, contado como cero</h2>
     <p>
       Sobre 82 turbinas hay 15 reinspecciones → tasa 18 %. Los vuelos reales son 97, no 82.
       La lista “5, 6, 10, 12…” vive como texto en una celda: no se filtra ni se cruza.
       No hay columna de causa de reinspección.
     </p>
-    <a class="lnk" href="./index.html?demo&amp;tab=avance&amp;h=reinsp">ver en Avance →</a>
+    <a class="btn lnk" href="/tablero?demo&amp;tab=avance&amp;h=reinsp">ver en Avance →</a>
   </article>
 
   <article id="h4-standby">
-    <div class="badges"><span class="badge v">verificado</span><span class="badge l">H4</span></div>
+    <div class="badges"><span class="chip o">verificado</span><span class="chip b">H4</span></div>
     <h2>Traslado contiene standby; standby se repite por fila</h2>
     <p>
       <code>Traslado = STOP − Esfuerzo inicio</code>, así que toda espera previa queda
@@ -164,21 +315,21 @@ pestaña por parque             captura diaria por equipo</pre>
       El mismo valor de standby se copia en varias filas del día: al sumar la columna se
       multiplica.
     </p>
-    <a class="lnk" href="./index.html?demo&amp;tab=standby&amp;h=standby">ver Standby →</a>
+    <a class="btn lnk" href="/tablero?demo&amp;tab=standby&amp;h=standby">ver Standby →</a>
   </article>
 
   <article id="h5-total">
-    <div class="badges"><span class="badge v">verificado</span><span class="badge l">H5</span></div>
+    <div class="badges"><span class="chip o">verificado</span><span class="chip b">H5</span></div>
     <h2>Total publicado inflado por filas basura</h2>
     <p>
       Filas de TOTAL/resumen o duplicados dentro del rango de la suma. En un caso documentado
       el total publicado queda ~30 % por encima del detalle limpio.
     </p>
-    <a class="lnk" href="./index.html?demo&amp;tab=audit&amp;h=total">ver Auditoría →</a>
+    <a class="btn lnk" href="/tablero?demo&amp;tab=audit&amp;h=total">ver Auditoría →</a>
   </article>
 
   <article id="h6-entrada">
-    <div class="badges"><span class="badge v">verificado</span><span class="badge l">H6</span></div>
+    <div class="badges"><span class="chip o">verificado</span><span class="chip b">H6</span></div>
     <h2>La entrada al parque domina el desplazamiento</h2>
     <p>
       En una jornada reconstruida: inspección efectiva ~69 %, traslados ~25 %, de los cuales
@@ -190,22 +341,22 @@ pestaña por parque             captura diaria por equipo</pre>
       Duración de inspección externa (Esfuerzo Final − STOP): mediana ~50 min, estable.
       La variación de producción diaria no viene de la velocidad del equipo.
     </p>
-    <a class="lnk" href="./index.html?demo&amp;tab=jornada&amp;h=entrada">ver Jornada →</a>
+    <a class="btn lnk" href="/tablero?demo&amp;tab=jornada&amp;h=entrada">ver Jornada →</a>
   </article>
 
   <article id="h7-sla">
-    <div class="badges"><span class="badge v">verificado</span><span class="badge l">H7</span></div>
+    <div class="badges"><span class="chip o">verificado</span><span class="chip b">H7</span></div>
     <h2>SLA del proveedor ≠ reloj de la planilla</h2>
     <p>
       El protocolo del proveedor cuenta 2 semanas desde que el sitio completo está en
       Zoomable (t3). Las columnas “cumple a 7/14 días” de la planilla miden desde la
       inspección de cada turbina (t1+t2). Se pelea el reloj equivocado.
     </p>
-    <a class="lnk" href="./index.html?demo&amp;tab=subidas">ver relojes en Subidas →</a>
+    <a class="btn lnk" href="/tablero?demo&amp;tab=subidas">ver relojes en Subidas →</a>
   </article>
 
   <article id="h8-color">
-    <div class="badges"><span class="badge p">por confirmar en producto</span><span class="badge l">H8</span><span class="badge l">límite</span></div>
+    <div class="badges"><span class="chip i">por confirmar en producto</span><span class="chip b">H8</span><span class="chip b">límite</span></div>
     <h2>Estados en el color de la letra</h2>
     <p>
       Parte del estado operativo vive solo en formato visual de celda (color de fuente),
@@ -216,7 +367,7 @@ pestaña por parque             captura diaria por equipo</pre>
 
   <h3 class="sec">Límites del reverse engineering</h3>
   <article id="limites">
-    <div class="badges"><span class="badge i">honesto</span></div>
+    <div class="badges"><span class="chip c">honesto</span></div>
     <h2>Qué no se afirma</h2>
     <ul>
       <li>No se usaron planillas reales de clientes en el repositorio ni en el deploy.</li>
@@ -224,8 +375,20 @@ pestaña por parque             captura diaria por equipo</pre>
       <li>El mapa de Chile usa nombres públicos; las turbinas dibujadas no son el layout topográfico real.</li>
       <li>Algunas fórmulas de jornada se reconstruyeron por aritmética de capturas; marcadas verificado cuando cierran celda a celda.</li>
     </ul>
-    <a class="lnk" href="./presentacion.html">volver a la presentación del artefacto →</a>
+    <a class="btn lnk" href="/producto">volver a la presentación del artefacto →</a>
   </article>
-</div>
+
+  <div class="foot">
+    <span>Memorando derivado de docs/modelo-planillas.md. Sin planillas reales.</span>
+    <nav class="foot-escala" aria-label="Secciones">
+      <span>Artefacto · 906 pruebas · 0 deps</span>
+      <a href="/tablero">Tablero</a>
+      <a href="/mapa">Mapa</a>
+      <a href="/hallazgos" aria-current="page">Hallazgos</a>
+      <a href="/prevuelo">Pre-vuelo</a>
+      <a href="/producto">Producto</a>
+    </nav>
+  </div>
+</main>
 </body>
 </html>

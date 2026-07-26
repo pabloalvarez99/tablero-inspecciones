@@ -136,6 +136,15 @@ body {
   padding-left: 12px; border-left: 1px solid var(--rule);
 }
 .rail .sp { margin-left: auto; }
+/* Navegación común a las cuatro páginas. Rutas limpias de vercel.json. */
+.nav { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.nav a {
+  font-family: var(--data); font-size: 11px; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--muted); text-decoration: none;
+  padding: 5px 8px; border-radius: var(--r); white-space: nowrap;
+}
+.nav a:hover { color: var(--text); background: var(--panel-2); }
+.nav a[aria-current="page"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--beam); }
 .led {
   display: inline-flex; align-items: center; gap: 7px;
   font-size: 11px; color: var(--muted); font-family: var(--data);
@@ -707,7 +716,7 @@ button.cifra .chip { cursor: pointer; }
   }
   body { background: #fff; font-size: 10.5pt; }
   .rail { position: static; border-bottom: 2px solid #000; }
-  .icobtn, .led, #raw, .row, .opts, .mapgrid, .tabs, .farm-key { display: none !important; }
+  .icobtn, .led, .nav, #btnMapa3d, #raw, .row, .opts, .mapgrid, .tabs, .farm-key { display: none !important; }
   #stepMap, .step-head .hint { display: none !important; }
   .view[hidden] { display: block !important; }        /* todas las pestañas
                                                           en el papel */
@@ -734,9 +743,16 @@ button.cifra .chip { cursor: pointer; }
       <b>Tablero</b>
       <span>Inspecciones · control de campaña</span>
     </span>
+    <nav class="nav" aria-label="Secciones">
+      <a href="/tablero" aria-current="page">Tablero</a>
+      <a href="/mapa">Mapa</a>
+      <a href="/hallazgos">Hallazgos</a>
+      <a href="/prevuelo">Pre-vuelo</a>
+      <a href="/producto">Producto</a>
+    </nav>
     <span class="sp"></span>
     <span class="led" id="led">Proceso local</span>
-    <button class="b" id="btnMapa3d" style="background:var(--panel-2);color:var(--text);border:1px solid var(--rule);border-radius:var(--r);padding:6px 11px;font-size:12.5px;font-family:inherit;cursor:pointer"
+    <button class="btn" id="btnMapa3d"
             title="Ver los parques en un mapa 3D">Mapa 3D</button>
     <button class="icobtn" id="cmdBtn" title="Paleta de comandos · Ctrl+K" aria-label="Abrir paleta de comandos">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
@@ -914,13 +930,14 @@ También puedes arrastrar un .csv o .tsv exportado desde la planilla
   <div class="foot">
     <span>Sin dependencias externas ni llamadas de red (salvo clima, solo coordenadas).</span>
     <span>Solo se recuerda el mapeo de columnas y el tema. Los datos nunca se guardan.</span>
-    <div class="foot-escala">
+    <nav class="foot-escala" aria-label="Secciones">
       <span>Artefacto · 906 pruebas · 0 deps</span>
-      <a href="./presentacion.html">De pantallazos</a>
-      <a href="./hallazgos.html">Memorando</a>
-      <a href="./mapa-3d.html">Mapa Chile</a>
-      <a href="./checklist-prevuelo.html">Checklist pre-vuelo</a>
-    </div>
+      <a href="/tablero" aria-current="page">Tablero</a>
+      <a href="/mapa">Mapa</a>
+      <a href="/hallazgos">Hallazgos</a>
+      <a href="/prevuelo">Pre-vuelo</a>
+      <a href="/producto">Producto</a>
+    </nav>
   </div>
 </main>
 
