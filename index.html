@@ -389,6 +389,38 @@ a.chip-h:hover { border-color: var(--beam); }
 }
 .foot-escala a { color: var(--muted); }
 
+/* ── Línea de tiempo de campaña ────────────────────────────── */
+.tl { margin: 8px 0 18px; }
+.tl-parque { margin-bottom: 16px; }
+.tl-parque h4 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.tl-track {
+  position: relative; height: 28px; background: var(--panel-2);
+  border: 1px solid var(--rule-soft); border-radius: var(--r); overflow: hidden;
+}
+.tl-track i {
+  position: absolute; top: 4px; bottom: 4px; border-radius: 2px; min-width: 3px;
+  opacity: .92;
+}
+.tl-track i.ok { background: var(--nominal); }
+.tl-track i.pend { background: var(--caution); }
+.tl-track i.venc { background: var(--alarm); }
+.tl-track i.lote {
+  top: 0; bottom: 0; background: transparent;
+  border-left: 1px dashed color-mix(in srgb, var(--beam) 70%, transparent);
+  min-width: 0; width: 0; opacity: 1;
+}
+.tl-key {
+  display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px;
+  font-family: var(--data); font-size: 10px; color: var(--faint); letter-spacing: .04em;
+}
+.tl-key span::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px;
+  margin-right: 5px; vertical-align: middle;
+}
+.tl-key .ok::before { background: var(--nominal); }
+.tl-key .pend::before { background: var(--caution); }
+.tl-key .venc::before { background: var(--alarm); }
+
 /* ── Lecturas ──────────────────────────────────────────────── */
 .readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(152px, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: var(--r); overflow: hidden; }
 .ro { background: var(--panel); padding: 14px 15px 13px; }
@@ -2376,6 +2408,10 @@ function render() {
       columna, aunque tiene los datos para hacerlo. Mediana sobre ${met.durN} inspecciones con horario completo.</p>
       <div class="callout"><strong>${fmtHoras(met.durMediana)} h</strong> por turbina, mediana.</div>`;
   }
+
+  /* Línea de tiempo: un riel por parque, marcas por inspección y guiones de lote. */
+  h += lineaTiempoCampana(filas, met, opt);
+
   $("#v-avance").innerHTML = h;
 
   /* ── Subidas ── */
@@ -2965,6 +3001,65 @@ $("#hojaCsv").onclick = () => {
   ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
   bajar(`detalle-${HOJA.clave.replace(/[^a-z0-9]+/gi, "-")}.csv`, "﻿" + cab + "\n" + cuerpo, "text/csv");
 };
+
+/** Vista de campaña: riel temporal por parque.
+    Cada marca es una inspección; el color es el estado de subida hoy.
+    Las rayas verticales son fechas de lote Zoomable. */
+function lineaTiempoCampana(filas, met, opt) {
+  const H = hoy();
+  const porParque = new Map();
+  for (const f of filas) {
+    if (!f.parque || !f.fecha) continue;
+    if (!porParque.has(f.clave)) {
+      porParque.set(f.clave, { nombre: f.parque, eventos: [], lotes: new Set() });
+    }
+    const p = porParque.get(f.clave);
+    p.eventos.push(f);
+    if (f.zoomable) p.lotes.add(f.zoomable.getTime());
+  }
+  if (!porParque.size) return "";
+
+  let tMin = Infinity, tMax = -Infinity;
+  for (const p of porParque.values()) {
+    for (const f of p.eventos) {
+      tMin = Math.min(tMin, f.fecha.getTime());
+      tMax = Math.max(tMax, f.fecha.getTime());
+      if (f.zoomable) tMax = Math.max(tMax, f.zoomable.getTime());
+    }
+  }
+  tMax = Math.max(tMax, H.getTime());
+  const span = Math.max(DIA_MS, tMax - tMin);
+
+  let html = `<h3 class="blk">Línea de tiempo de campaña</h3>
+    <p class="note">Un riel por parque. Cada marca es una inspección; el color es el estado de subida
+    <em>hoy</em>. Las rayas punteadas son fechas de lote en plataforma.</p>
+    <div class="tl-key"><span class="ok">en plataforma</span><span class="pend">pendiente</span><span class="venc">vencida</span></div>
+    <div class="tl">`;
+
+  const orden = [...porParque.values()].sort((a, b) => a.nombre.localeCompare(b.nombre));
+  for (const p of orden) {
+    const marcas = p.eventos.map(f => {
+      const x = ((f.fecha.getTime() - tMin) / span) * 100;
+      let cls = "ok";
+      if (!f.zoomable) {
+        const d = diffDias(f.fecha, H);
+        cls = d >= opt.sla ? "venc" : "pend";
+      }
+      const w = Math.max(0.6, 100 / Math.max(40, p.eventos.length * 3));
+      return `<i class="${cls}" style="left:${x.toFixed(2)}%;width:${w.toFixed(2)}%"
+                 title="${esc(f.wtg)} · ${fmtFecha(f.fecha)}"></i>`;
+    }).join("");
+    const lotes = [...p.lotes].map(t => {
+      const x = ((t - tMin) / span) * 100;
+      return `<i class="lote" style="left:${x.toFixed(2)}%" title="Lote ${fmtFecha(new Date(t))}"></i>`;
+    }).join("");
+    html += `<div class="tl-parque"><h4>${esc(p.nombre)} · ${p.eventos.length} vuelos</h4>
+      <div class="tl-track">${marcas}${lotes}</div>
+      <div class="tl-key">${fmtFecha(new Date(tMin))} → ${fmtFecha(new Date(tMax))}</div></div>`;
+  }
+  html += `</div>`;
+  return html;
+}
 
 /** Micrográfico de antigüedad: una marca por turbina pendiente sobre la escala
     de días, con la línea de límite. Cabe en una celda de tabla. */
