@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 const SUITES = [
   { id: "tablero",     que: "lógica del tablero",              red: false },
   { id: "apps-script", que: "validador de Google Sheets",      red: false },
+  { id: "mapa",        que: "resumen por parque (vista país)", red: false },
   { id: "xlsx",        que: "lector de .xlsx en Chrome real",  red: true },
   { id: "clima",       que: "integración con Open-Meteo",      red: true }
 ];

@@ -192,15 +192,18 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
     <button class="b" id="btnRuta" title="Tiempo de viaje al pueblo más cercano">Acceso</button>
   </div>
   <div class="row">
+    <button class="b" id="btnPais" title="Un pin por parque en todo Chile, coloreado por el peor estado de subida" aria-pressed="false">Vista país</button>
     <button class="b" id="btnCentrar">Centrar</button>
+  </div>
+  <div class="row">
     <button class="b" id="btnClave">Claves</button>
   </div>
 
   <div class="sep"></div>
-  <h4 style="margin-top:12px">Estado de subida</h4>
-  <div class="l"><i style="background:var(--nominal)"></i><b id="nOk">0</b><span>en plataforma</span></div>
-  <div class="l"><i style="background:var(--caution)"></i><b id="nPend">0</b><span>esperando</span></div>
-  <div class="l"><i style="background:var(--alarm)"></i><b id="nVenc">0</b><span>vencidas</span></div>
+  <h4 style="margin-top:12px" id="titEstado">Estado de subida</h4>
+  <div class="l"><i style="background:var(--nominal)"></i><b id="nOk">0</b><span id="etqOk">en plataforma</span></div>
+  <div class="l"><i style="background:var(--caution)"></i><b id="nPend">0</b><span id="etqPend">esperando</span></div>
+  <div class="l"><i style="background:var(--alarm)"></i><b id="nVenc">0</b><span id="etqVenc">vencidas</span></div>
   <div class="pie" id="pie">—</div>
 </div>
 
@@ -513,6 +516,48 @@ const centroDe = ts => ({
   lat: ts.reduce((a, t) => a + t.lat, 0) / ts.length,
   lon: ts.reduce((a, t) => a + t.lon, 0) / ts.length
 });
+
+/**
+ * Resumen operativo de un parque a partir de sus turbinas.
+ * El color del pin en vista país es el peor estado: vencido > pendiente > ok.
+ * Así un parque "mixto" no se pinta de verde por las que ya subieron.
+ */
+function resumenParque(p) {
+  const t = (p && p.turbinas) || [];
+  let ok = 0, pend = 0, venc = 0, maxDias = 0;
+  for (let i = 0; i < t.length; i++) {
+    const x = t[i];
+    if (x.estado === "ok") ok++;
+    else if (x.estado === "venc") {
+      venc++;
+      if ((x.dias || 0) > maxDias) maxDias = x.dias || 0;
+    } else {
+      pend++;
+      if ((x.dias || 0) > maxDias) maxDias = x.dias || 0;
+    }
+  }
+  const estado = venc ? "venc" : pend ? "pend" : (ok ? "ok" : "pend");
+  const c = t.length ? centroDe(t) : { lat: null, lon: null };
+  return {
+    nombre: p && p.nombre || "Parque",
+    region: p && p.region || "",
+    desc: p && p.desc || "",
+    potencia: p && p.potencia || "",
+    estado, ok, pend, venc, total: t.length, maxDias,
+    lat: c.lat, lon: c.lon
+  };
+}
+
+const COLOR_HEX = { ok: "#32D296", pend: "#F2B134", venc: "#FF5C50" };
+function colorEstado(estado) {
+  return COLOR_HEX[estado] || COLOR_HEX.pend;
+}
+
+/** Bounds de Chile continental + Magallanes para enmarcar la vista país. */
+const CHILE_BOUNDS = { north: -17.5, south: -56.0, west: -76.0, east: -66.5 };
+
+let VISTA_PAIS = false;
+let MARCADORES_PAIS = [];
 
 /* ── Puente hacia las APIs de servicio ─────────────────────── */
 async function gmaps(op, params, cuerpo) {
@@ -1187,16 +1232,20 @@ async function arrancarGoogle(tipo) {
   cargando(true);
   try {
     await cargarGoogle(CFG.mapsKey);
-    const c = centroDe(PARQUE.turbinas);
     cancelAnimationFrame(G.raf);
     $("#lienzo").hidden = true;
     $("#mapa").hidden = false;
 
-    const tiles3d = tipo === "google3d";
+    const tiles3d = tipo === "google3d" && !VISTA_PAIS;
+    const c = PARQUE && PARQUE.turbinas && PARQUE.turbinas.length
+      ? centroDe(PARQUE.turbinas)
+      : { lat: -35.5, lon: -71.2 };
     const op = {
       center: { lat: c.lat, lng: c.lon },
-      zoom: 15.2, tilt: tiles3d ? 67.5 : 45, heading: 20,
-      streetViewControl: true, fullscreenControl: false, mapTypeControl: true,
+      zoom: VISTA_PAIS ? 5 : 15.2,
+      tilt: tiles3d ? 67.5 : (VISTA_PAIS ? 0 : 45),
+      heading: VISTA_PAIS ? 0 : 20,
+      streetViewControl: !VISTA_PAIS, fullscreenControl: false, mapTypeControl: true,
       // Sin esto el Map ID aplica su estilo por defecto, que en un desierto
       // como Calama es un lienzo casi en blanco: parece que el mapa no cargó.
       mapTypeId: "satellite"
@@ -1205,11 +1254,18 @@ async function arrancarGoogle(tipo) {
 
     $("#mapa").innerHTML = "";
     MAPA = new google.maps.Map($("#mapa"), op);
-    $("#modo").textContent = tiles3d
-      ? (CFG.mapId ? "Google · fotorrealista 3D" : "Google · satélite con inclinación")
-      : "Google · satélite";
+    $("#modo").textContent = VISTA_PAIS
+      ? "Vista país · un pin por parque"
+      : tiles3d
+        ? (CFG.mapId ? "Google · fotorrealista 3D" : "Google · satélite con inclinación")
+        : "Google · satélite";
     if (tiles3d && !CFG.mapId) {
       avisar("Falta el <b>Map ID</b> para los tiles fotorrealistas. Se muestra satélite con inclinación.", 7000);
+    }
+
+    if (VISTA_PAIS) {
+      colocarPinsPais();
+      return true;
     }
 
     // Los marcadores avanzados necesitan Map ID. Sin él se usan los clásicos,
@@ -1219,7 +1275,7 @@ async function arrancarGoogle(tipo) {
     const info = new google.maps.InfoWindow();
 
     for (const t of PARQUE.turbinas) {
-      const col = t.estado === "ok" ? "#32D296" : t.estado === "venc" ? "#FF5C50" : "#F2B134";
+      const col = colorEstado(t.estado);
       let m;
       if (avanzados) {
         const punto = document.createElement("div");
@@ -1252,10 +1308,137 @@ async function arrancarGoogle(tipo) {
   } catch (e) {
     avisar("Google Maps falló: " + esc(e.message) + ". Se usa el terreno propio.");
     $("#selMotor").value = "propio";
+    VISTA_PAIS = false;
+    syncBotonPais();
     await arrancarPropio();
     return false;
   } finally {
     cargando(false);
+  }
+}
+
+/** Parques visibles según el filtro de nombre/región del panel. */
+function parquesFiltrados() {
+  const q = normFiltro(($("#filtroParque") || {}).value || "");
+  return (DATOS.parques || []).map((p, i) => ({ p, i })).filter(({ p }) => {
+    if (!q) return true;
+    return normFiltro(p.nombre + " " + (p.region || "")).includes(q);
+  });
+}
+
+/**
+ * Un pin por parque. Color = peor estado de subida entre sus turbinas.
+ * Clic abre ese parque (sale de la vista país).
+ */
+function colocarPinsPais() {
+  MARCADORES_PAIS.forEach(m => {
+    try {
+      if (m.map != null) m.map = null;
+      else if (m.setMap) m.setMap(null);
+    } catch (e) { /* ignorar */ }
+  });
+  MARCADORES_PAIS = [];
+  if (!MAPA || !window.google) return;
+
+  const lib = google.maps.marker;
+  const avanzados = !!(CFG.mapId && lib && lib.AdvancedMarkerElement);
+  const info = new google.maps.InfoWindow();
+  const bounds = new google.maps.LatLngBounds();
+  let nPins = 0;
+
+  for (const { p, i } of parquesFiltrados()) {
+    const r = resumenParque(p);
+    if (!coordOk(r.lat, r.lon)) continue;
+    const col = colorEstado(r.estado);
+    const pos = { lat: r.lat, lng: r.lon };
+    bounds.extend(pos);
+    nPins++;
+
+    let m;
+    if (avanzados) {
+      const punto = document.createElement("div");
+      punto.style.cssText =
+        `min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:${col};` +
+        `border:2px solid #0A0E13;box-shadow:0 2px 8px rgba(0,0,0,.55);cursor:pointer;` +
+        `display:flex;align-items:center;justify-content:center;` +
+        `font:700 10px/1 system-ui,sans-serif;color:#0A0E13`;
+      punto.textContent = String(r.total);
+      punto.title = r.nombre;
+      m = new lib.AdvancedMarkerElement({
+        map: MAPA, position: pos, title: r.nombre, content: punto
+      });
+    } else {
+      m = new google.maps.Marker({
+        position: pos, map: MAPA, title: r.nombre,
+        label: { text: String(r.total), color: "#0A0E13", fontSize: "10px", fontWeight: "700" },
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE, scale: 12, fillColor: col,
+          fillOpacity: 0.95, strokeColor: "#0A0E13", strokeWeight: 2
+        }
+      });
+    }
+
+    const et = r.estado === "ok" ? "al día" : r.estado === "venc" ? "con vencidas" : "con pendientes";
+    const titulo = `${r.nombre} · ${et} · ${r.ok}/${r.total} en plataforma` +
+      (r.maxDias ? ` · peor ${r.maxDias} d` : "");
+    if (m.title !== undefined) m.title = titulo;
+
+    m.addListener(avanzados ? "gmp-click" : "click", async () => {
+      info.close();
+      // Un clic entra al parque: la vista país es el mapa de decisión, no el de detalle.
+      VISTA_PAIS = false;
+      syncBotonPais();
+      PARQUE = DATOS.parques[i];
+      const sel = $("#selParque");
+      if (sel && [...sel.options].some(o => o.value === String(i))) sel.value = String(i);
+      contar();
+      if ($("#windy").classList.contains("on")) pintarWindy();
+      await aplicarMotor();
+    });
+
+    MARCADORES_PAIS.push(m);
+  }
+
+  if (nPins > 1) {
+    try { MAPA.fitBounds(bounds, 48); } catch (e) {
+      MAPA.setCenter({ lat: -35.5, lng: -71.2 });
+      MAPA.setZoom(5);
+    }
+  } else if (nPins === 1) {
+    MAPA.setCenter(bounds.getCenter());
+    MAPA.setZoom(8);
+  } else {
+    MAPA.fitBounds(new google.maps.LatLngBounds(
+      { lat: CHILE_BOUNDS.south, lng: CHILE_BOUNDS.west },
+      { lat: CHILE_BOUNDS.north, lng: CHILE_BOUNDS.east }
+    ));
+  }
+  $("#pie").innerHTML = `${nPins} parque(s) · color = peor estado de subida<br>Clic en un pin para ver turbinas`;
+}
+
+function syncBotonPais() {
+  const b = $("#btnPais");
+  if (!b) return;
+  b.setAttribute("aria-pressed", VISTA_PAIS ? "true" : "false");
+  b.textContent = VISTA_PAIS ? "Salir de país" : "Vista país";
+}
+
+async function toggleVistaPais() {
+  if (!CFG.mapsKey) {
+    avisar("La vista país necesita Google Maps (clave de este despliegue).");
+    return;
+  }
+  VISTA_PAIS = !VISTA_PAIS;
+  syncBotonPais();
+  SEL = null; $("#ficha").classList.remove("on");
+  // El terreno WebGL es por parque: la vista nacional usa satélite.
+  if (VISTA_PAIS && $("#selMotor").value === "propio") {
+    $("#selMotor").value = "satelite";
+  }
+  contar();
+  await aplicarMotor();
+  if (VISTA_PAIS) {
+    avisar("Vista país: un pin por parque. El color es el <b>peor</b> estado de subida. Doble clic para entrar.", 7000);
   }
 }
 
@@ -1285,14 +1468,40 @@ async function arrancarPropio() {
 
 /* ── Interfaz ──────────────────────────────────────────────── */
 function contar() {
-  const t = PARQUE ? PARQUE.turbinas : [];
-  $("#nOk").textContent = t.filter(x => x.estado === "ok").length;
-  $("#nPend").textContent = t.filter(x => x.estado === "pend").length;
-  $("#nVenc").textContent = t.filter(x => x.estado === "venc").length;
+  if (VISTA_PAIS && DATOS && DATOS.parques) {
+    // En vista país la leyenda cuenta parques, no turbinas.
+    let nOk = 0, nPend = 0, nVenc = 0;
+    for (const { p } of parquesFiltrados()) {
+      const r = resumenParque(p);
+      if (r.estado === "ok") nOk++;
+      else if (r.estado === "venc") nVenc++;
+      else nPend++;
+    }
+    $("#nOk").textContent = nOk;
+    $("#nPend").textContent = nPend;
+    $("#nVenc").textContent = nVenc;
+    if ($("#etqOk")) $("#etqOk").textContent = "parques al día";
+    if ($("#etqPend")) $("#etqPend").textContent = "con pendientes";
+    if ($("#etqVenc")) $("#etqVenc").textContent = "con vencidas";
+    if ($("#titEstado")) $("#titEstado").textContent = "Parques por estado";
+  } else {
+    const t = PARQUE ? PARQUE.turbinas : [];
+    $("#nOk").textContent = t.filter(x => x.estado === "ok").length;
+    $("#nPend").textContent = t.filter(x => x.estado === "pend").length;
+    $("#nVenc").textContent = t.filter(x => x.estado === "venc").length;
+    if ($("#etqOk")) $("#etqOk").textContent = "en plataforma";
+    if ($("#etqPend")) $("#etqPend").textContent = "esperando";
+    if ($("#etqVenc")) $("#etqVenc").textContent = "vencidas";
+    if ($("#titEstado")) $("#titEstado").textContent = "Estado de subida";
+  }
 
   // Contexto del parque: qué es y por qué está en la demo.
   const ctx = $("#contexto");
-  if (PARQUE && (PARQUE.region || PARQUE.desc)) {
+  if (VISTA_PAIS) {
+    ctx.hidden = false;
+    ctx.innerHTML = `<b>Chile · catálogo demo</b>` +
+      `<span class="d">Cada pin es un parque. Color = peor estado entre sus turbinas (vencido gana a pendiente).</span>`;
+  } else if (PARQUE && (PARQUE.region || PARQUE.desc)) {
     ctx.hidden = false;
     ctx.innerHTML =
       (PARQUE.region ? `<b>${esc(PARQUE.region)}</b>` : "") +
@@ -1364,6 +1573,11 @@ $("#selParque").onchange = async e => {
 $("#filtroParque").addEventListener("input", e => {
   const antes = PARQUE;
   pintarSelectParques(e.target.value);
+  if (VISTA_PAIS) {
+    contar();
+    if (MAPA && !$("#mapa").hidden) colocarPinsPais();
+    return;
+  }
   // Si el filtro dejó al parque actual fuera, recargar el primero visible.
   if (PARQUE !== antes) {
     contar();
@@ -1371,8 +1585,20 @@ $("#filtroParque").addEventListener("input", e => {
     aplicarMotor();
   }
 });
-$("#selMotor").onchange = aplicarMotor;
+$("#selMotor").onchange = () => {
+  // El motor propio no dibuja el país entero.
+  if (VISTA_PAIS && $("#selMotor").value === "propio") {
+    avisar("Vista país solo con Google Maps. Se mantiene en satélite.");
+    $("#selMotor").value = "satelite";
+  }
+  aplicarMotor();
+};
+$("#btnPais").onclick = toggleVistaPais;
 $("#btnCentrar").onclick = () => {
+  if (VISTA_PAIS && MAPA && !$("#mapa").hidden) {
+    colocarPinsPais();
+    return;
+  }
   if (MAPA && $("#mapa").hidden === false) {
     const c = centroDe(PARQUE.turbinas);
     MAPA.setCenter({ lat: c.lat, lng: c.lon }); MAPA.setZoom(15.2);
