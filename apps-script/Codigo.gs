@@ -62,6 +62,8 @@ const CAMPOS = {
   mes:      ['mes'],
   anio:     ['anio', 'ano', 'year'],
   zoomable: ['zoomable', 'fecha zoomable', 'subida', 'plataforma'],
+  // Worker = app de captura (NearthWIND); el hueco con Zoomable es t2 (H2).
+  worker:   ['worker', 'fecha worker', 'nearthwind', 'app captura', 'fecha app', 'captura app'],
   reporte:  ['reporte', 'fecha reporte', 'informe', 'publicado'],
   standby:  ['stand by', 'standby', 'horas stand by', 'espera'],
   ingreso:  ['ingreso wtg', 'stop', 'ingreso'],
@@ -151,6 +153,45 @@ function armar_(y, m, d) {
   if (!(y >= 1990 && y <= 2100) || !(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) return null;
   const dt = new Date(y, m - 1, d);
   return (dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d) ? dt : null;
+}
+
+/** Worker: fecha, sí/no o número > 0. null si vacío. */
+function aWorker_(v) {
+  if (v == null || v === '') return null;
+  if (v instanceof Date && !isNaN(v)) return v;
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'number' && isFinite(v)) return v > 0 ? v : null;
+  const d = aFecha_(v);
+  if (d) return d;
+  const s = String(v).trim();
+  if (!s) return null;
+  const low = s.toLowerCase();
+  if (low === 'si' || low === 'sí' || low === 'yes' || low === '1' || low === 'true' || low === 'x') return true;
+  if (low === 'no' || low === 'n' || low === '0' || low === 'false' || low === '-') return false;
+  const n = parseFloat(s.replace('%', '').replace(',', '.'));
+  if (isFinite(n) && n > 0) return n;
+  return null;
+}
+
+function enAppCaptura_(t) {
+  if (!t) return false;
+  if (t.worker instanceof Date && !isNaN(t.worker)) return true;
+  if (t.worker === true) return true;
+  if (typeof t.worker === 'number' && t.worker > 0) return true;
+  return false;
+}
+
+/** Estación de la cadena: plataforma | atrapada_t2 | sin_captura | sin_vuelo */
+function estacionCadena_(t, tieneWorker) {
+  if (!t || !t.wtg) return 'sin_wtg';
+  if (t.zoomable) return 'plataforma';
+  if (tieneWorker) {
+    if (enAppCaptura_(t)) return 'atrapada_t2';
+    if (t.fecha) return 'sin_captura';
+    return 'sin_vuelo';
+  }
+  if (t.fecha) return 'atrapada_t2';
+  return 'sin_vuelo';
 }
 
 /** Devuelve minutos. Acepta un Date de duración, "4:25", "31:05:00" o un número. */
@@ -374,6 +415,7 @@ function leerDetalle_() {
       wtgRaw: wtgRaw,
       fecha: fecha,
       zoomable: aFecha_(get('zoomable')),
+      worker: mapa.worker != null ? aWorker_(get('worker')) : null,
       reporte: aFecha_(get('reporte')),
       standbyMin: sb,
       trasladoMin: trasladoMin,
@@ -512,17 +554,29 @@ function calcular_(d) {
 
   const resumen = [];
   let totWtg = 0, totZoom = 0, totPend = 0, totStandby = 0, planificable = 0;
+  let totAtrapadaT2 = 0, totSinCaptura = 0;
+  let tieneWorker = false;
+  d.filas.forEach(function (f) {
+    if (f.worker != null && f.worker !== false) tieneWorker = true;
+  });
 
   Object.keys(parques).forEach(function (k) {
     const p = parques[k];
     const ts = Object.keys(p.turbinas).map(function (w) { return p.turbinas[w]; });
     const zoom = ts.filter(function (t) { return !!t.zoomable; }).length;
+    let atrapada = 0, sinCaptura = 0;
+    ts.forEach(function (t) {
+      const est = estacionCadena_(t, tieneWorker);
+      if (est === 'atrapada_t2') atrapada++;
+      else if (est === 'sin_captura') sinCaptura++;
+    });
 
     ts.forEach(function (t) {
       if (t.zoomable || !t.fecha) return;
       const dd = dias_(t.fecha, H);
       const reg = { parque: p.nombre, wtg: t.wtg, fecha: t.fecha, dias: dd,
-                    limite: new Date(t.fecha.getTime() + CFG.slaDias * DIA_MS) };
+                    limite: new Date(t.fecha.getTime() + CFG.slaDias * DIA_MS),
+                    estacion: estacionCadena_(t, tieneWorker) };
       for (let i = 0; i < buckets.length; i++) {
         if (dd >= buckets[i].min && dd <= buckets[i].max) { buckets[i].wtg.push(reg); break; }
       }
@@ -532,8 +586,11 @@ function calcular_(d) {
       .reduce(function (a, k2) { return a + p.standbyPorDia[k2]; }, 0);
 
     resumen.push({ parque: p.nombre, total: ts.length, zoom: zoom,
-                   pend: ts.length - zoom, standbyMin: sb, eventos: p.eventos });
+                   pend: ts.length - zoom, atrapadaT2: atrapada, sinCaptura: sinCaptura,
+                   standbyMin: sb, eventos: p.eventos });
     totWtg += ts.length; totZoom += zoom; totPend += ts.length - zoom; totStandby += sb;
+    totAtrapadaT2 += atrapada;
+    totSinCaptura += sinCaptura;
   });
 
   // Standby planificable: la mitad de las jornadas perdidas suele ser capacitación.
@@ -738,6 +795,7 @@ function calcular_(d) {
   resumen.sort(function (a, b) { return b.pend - a.pend; });
   return { resumen: resumen, buckets: buckets, lotes: lotes,
            totWtg: totWtg, totZoom: totZoom, totPend: totPend,
+           totAtrapadaT2: totAtrapadaT2, totSinCaptura: totSinCaptura, tieneWorker: tieneWorker,
            totStandby: totStandby, planificable: planificable,
            reinspecciones: reinspecciones, vuelos: totWtg + reinspecciones,
            ritmo: ritmo, jornadas: jornadas, jorn: jorn };
@@ -933,6 +991,28 @@ function enviarResumen() {
             Math.round(m.reinspecciones / Math.max(1, m.totWtg) * 100) + '% de las turbinas volado dos veces. ' +
             'Los vuelos reales son <b>' + m.vuelos + '</b>, no ' + m.totWtg + '. ' +
             'Cualquier promedio que divida por turbinas y no por vuelos subestima el trabajo hecho.</p>';
+  }
+
+  /* Hueco t2: capturadas / inspeccionadas sin Zoomable (atasco real de la cadena). */
+  if (m.totAtrapadaT2 > 0 || m.totSinCaptura > 0) {
+    const topHueco = (m.resumen || [])
+      .filter(function (r) { return r.atrapadaT2 > 0; })
+      .sort(function (a, b) { return b.atrapadaT2 - a.atrapadaT2; })
+      .slice(0, 6)
+      .map(function (r) { return r.parque + ' ' + r.atrapadaT2; })
+      .join(' · ');
+    html += '<p style="margin:0 0 18px;padding:10px 14px;background:#fdecea;' +
+            'border-left:3px solid #c0392b;font-size:13px">' +
+            '<b>Hueco captura → plataforma (t2): ' + m.totAtrapadaT2 + ' turbina(s)</b>' +
+            (m.tieneWorker
+              ? ' con rastro en Worker sin Zoomable.'
+              : ' inspeccionadas sin Zoomable (sin columna Worker: se usa la fecha de inspección).') +
+            (m.totSinCaptura
+              ? ' Además ' + m.totSinCaptura + ' inspeccionada(s) sin app de captura.'
+              : '') +
+            ' Eso no se arregla volando otra vez: hay que subir lo capturado.' +
+            (topHueco ? ' Top: ' + topHueco + '.' : '') +
+            '</p>';
   }
 
   if (m.planificable > 0) {

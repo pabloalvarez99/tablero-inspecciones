@@ -68,6 +68,7 @@ globalThis.__T = {
   isoDia, rangoFechasJornadas, urlArchivoClima, agregarClimaPorDia, cruzarContaminadasClima,
   compararAlturasViento, lecturaContamClima, firmaJornadasClima,
   csvPronosticoDual, instantaneaClima, contrastarInstantaneasClima,
+  parseWorker, enAppCaptura, estacionCadena, resumenHuecoT2,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
@@ -693,6 +694,57 @@ console.log("— sitios desde planilla + heatmap hex —");
   eq("heatmap hex usa #F2B134", /#F2B134/.test(svgHex), true);
   eq("heatmap hex sin var(--", !/var\(--/.test(svgHex), true);
   eq("heatmap hex xmlns", /xmlns=/.test(svgHex), true);
+}
+
+console.log("— hueco Worker → Zoomable (t2) —");
+{
+  eq("parseWorker fecha", T.parseWorker("20/06/2026", true) instanceof Date, true);
+  eq("parseWorker si", T.parseWorker("sí"), true);
+  eq("parseWorker no", T.parseWorker("no"), false);
+  eq("parseWorker pct", T.parseWorker("96%"), 96);
+  eq("parseWorker vacío", T.parseWorker(""), null);
+  eq("enApp true", T.enAppCaptura({ worker: true }), true);
+  eq("enApp false", T.enAppCaptura({ worker: null }), false);
+
+  const tPlat = { wtg: "WTG-01", fecha: new Date(2026, 5, 1), zoomable: new Date(2026, 5, 10), worker: true };
+  const tAtrap = { wtg: "WTG-02", fecha: new Date(2026, 5, 2), zoomable: null, worker: true };
+  const tSinApp = { wtg: "WTG-03", fecha: new Date(2026, 5, 3), zoomable: null, worker: null };
+  const tSinVuelo = { wtg: "WTG-04", fecha: null, zoomable: null, worker: null };
+  eq("est plataforma", T.estacionCadena(tPlat, { tieneWorker: true }), "plataforma");
+  eq("est atrapada", T.estacionCadena(tAtrap, { tieneWorker: true }), "atrapada_t2");
+  eq("est sin captura", T.estacionCadena(tSinApp, { tieneWorker: true }), "sin_captura");
+  eq("est sin vuelo", T.estacionCadena(tSinVuelo, { tieneWorker: true }), "sin_vuelo");
+  // Sin Worker: inspección sin Zoomable = atrapada
+  eq("sin worker → atrapada", T.estacionCadena(tSinApp, { tieneWorker: false }), "atrapada_t2");
+
+  const r = T.resumenHuecoT2([tPlat, tAtrap, tSinApp, tSinVuelo], { tieneWorker: true });
+  eq("hueco 1 atrapada", r.atrapada, 1);
+  eq("hueco 1 sin captura", r.sinCaptura, 1);
+  eq("hueco 1 plataforma", r.plataforma, 1);
+  eq("hueco 1 sin vuelo", r.sinVuelo, 1);
+  eq("modelo Worker×n−Zoom ≈ atrapada", r.hueco, 1);
+
+  // Integración: 5 WTG, 1 en Zoomable, 4 con Worker sin Zoomable → 4 atrapadas
+  const rawT2 = [
+    "Parque\tWTG\tFecha de Inspección\tWorker\tZoomable",
+    "PE Echo\t1\t01/06/2026\tsí\t16/07/2026",
+    "PE Echo\t2\t02/06/2026\tsí\t",
+    "PE Echo\t3\t03/06/2026\tsí\t",
+    "PE Echo\t4\t04/06/2026\tsí\t",
+    "PE Echo\t5\t05/06/2026\tsí\t",
+  ].join("\n");
+  const gT2 = T.parseDelimited(rawT2, "\t");
+  const mapT2 = T.autoMap(gT2[0]);
+  eq("mapea worker", mapT2.worker != null, true);
+  const bT2 = T.construir(gT2.slice(1), gT2[0], mapT2, opt);
+  const mT2 = T.metricas(bT2.filas, opt);
+  eq("tot atrapadas t2", mT2.totAtrapadaT2, 4);
+  eq("tot zoom 1", mT2.totZoom, 1);
+  eq("tieneWorker true", mT2.tieneWorker, true);
+  eq("resumen parque atrapada", mT2.resumen[0].atrapadaT2, 4);
+  T.setEstado({ filas: bT2.filas, errs: [], met: mT2, opt });
+  const mdT2 = T.informe();
+  eq("md menciona atrapadas t2", /Atrapadas en t2/.test(mdT2), true);
 }
 
 console.log("— informe en markdown y HTML con heatmap —");

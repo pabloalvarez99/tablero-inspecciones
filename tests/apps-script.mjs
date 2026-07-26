@@ -69,7 +69,8 @@ const ScriptApp = {
 
 src += `
 globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, aMinutosONull_,
-                   aHora_, mediana_, estimarCampana_, clasificar_,
+                   aHora_, mediana_, estimarCampana_, clasificar_, aWorker_, enAppCaptura_,
+                   estacionCadena_,
                    claveParque_, normalizarWtg_, mapearColumnas_, minutosDelTexto_,
                    validarAhora, construirResumen, enviarResumen, CFG };`;
 
@@ -308,6 +309,27 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   eq("alerta calidad en cuerpo", /Alerta de calidad de dato/.test(CORREOS[0].htmlBody), true);
   eq("prefijo asunto calidad", /^\[Calidad dato\]/.test(CORREOS[0].subject), true);
   G.CFG.umbralContamMes = prevU;
+}
+
+// Hueco t2 Worker → Zoomable en correo
+{
+  HOJAS["Detalle WTG"] = hojaFalsa("Detalle WTG", [
+    ["Parque", "WTG", "Fecha de Inspección", "Worker", "Zoomable", "Stand by"],
+    ["PE Echo", "1", dm(20), "sí", dm(5), "0:00"],
+    ["PE Echo", "2", dm(19), "sí", "", "0:00"],
+    ["PE Echo", "3", dm(18), "sí", "", "0:00"],
+    ["PE Echo", "4", dm(17), "sí", "", "0:00"],
+    ["PE Echo", "5", dm(16), "sí", "", "0:00"],
+  ]);
+  const mHueco = G.calcular_(G.leerDetalle_());
+  eq("GS totAtrapadaT2", mHueco.totAtrapadaT2, 4);
+  eq("GS tieneWorker", mHueco.tieneWorker, true);
+  eq("GS estacion atrapada", G.estacionCadena_({ wtg: "1", fecha: H, worker: true, zoomable: null }, true), "atrapada_t2");
+  eq("GS aWorker si", G.aWorker_("sí"), true);
+  CORREOS.length = 0;
+  G.enviarResumen();
+  eq("correo hueco t2", /Hueco captura → plataforma/.test(CORREOS[0].htmlBody), true);
+  eq("correo 4 atrapadas", /t2\): 4 turbina/.test(CORREOS[0].htmlBody), true);
 }
 
 // Restaurar la hoja original para las pruebas de salida

@@ -1119,6 +1119,11 @@ const CAMPOS = [
   { id: "anio",     etq: "Año suelto",           req: false, alias: ["anio", "año", "ano", "year"] },
   { id: "zoomable", etq: "Fecha en plataforma",  req: false,
     alias: ["zoomable", "fecha zoomable", "subida", "fecha subida", "upload", "cargado", "plataforma"] },
+  /* Worker = app de captura (NearthWIND); distinto de Zoomable (plataforma).
+     El hueco entre ambas es el atasco real (H2 · 19 turbinas en un parque). */
+  { id: "worker",   etq: "En app de captura",    req: false,
+    alias: ["worker", "fecha worker", "nearthwind", "app captura", "fecha app",
+            "captura app", "worker %", "worker pct", "% worker"] },
   { id: "reporte",  etq: "Fecha reporte",        req: false,
     alias: ["reporte", "fecha reporte", "informe", "fecha informe", "publicado"] },
   { id: "standby",  etq: "Standby",              req: false,
@@ -1502,6 +1507,79 @@ const claveParque = v => String(v == null ? "" : v)
   .normalize("NFD").replace(/[̀-ͯ]/g, "")
   .toUpperCase().replace(/[^A-Z0-9]+/g, "");
 
+/**
+ * Worker (app de captura): fecha, sí/no o porcentaje. Nunca se confunde con Zoomable.
+ * null = celda vacía / no interpretable.
+ */
+function parseWorker(v, dayFirst) {
+  if (v == null || v === "") return null;
+  if (v instanceof Date && !isNaN(v)) return v;
+  if (typeof v === "boolean") return v;
+  if (typeof v === "number" && isFinite(v)) return v > 0 ? v : null;
+  const d = parseFecha(v, dayFirst);
+  if (d) return d;
+  const s = String(v).trim();
+  if (!s) return null;
+  const low = s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (["si", "yes", "1", "true", "x", "ok", "listo"].includes(low)) return true;
+  if (["no", "n", "0", "false", "-"].includes(low)) return false;
+  const n = parseFloat(s.replace("%", "").replace(",", "."));
+  if (isFinite(n) && n > 0) return n;
+  return null;
+}
+
+/** ¿La turbina tiene rastro en la app de captura (Worker)? */
+function enAppCaptura(t) {
+  if (!t) return false;
+  if (t.worker instanceof Date && !isNaN(t.worker)) return true;
+  if (t.worker === true) return true;
+  if (typeof t.worker === "number" && t.worker > 0) return true;
+  return false;
+}
+
+/**
+ * Estación en la cadena de 4 tramos (H2 del modelo).
+ * Con columna Worker: distingue «voló pero no está en la app» de «en app, no en Zoomable».
+ * Sin Worker: la fecha de inspección es la mejor proxy de captura → atrapada_t2 = inspeccionada sin Zoomable.
+ */
+function estacionCadena(t, opts) {
+  if (!t || !t.wtg) return "sin_wtg";
+  if (t.zoomable) return "plataforma";
+  const tieneWorker = !!(opts && opts.tieneWorker);
+  if (tieneWorker) {
+    if (enAppCaptura(t)) return "atrapada_t2";
+    if (t.fecha) return "sin_captura";
+    return "sin_vuelo";
+  }
+  if (t.fecha) return "atrapada_t2";
+  return "sin_vuelo";
+}
+
+/**
+ * Resumen del hueco Worker → Zoomable sobre el estado actual por turbina.
+ * atrapada ≈ Worker×WTG − Zoomable cuando hay columna Worker (o inspeccionadas sin Zoomable si no).
+ */
+function resumenHuecoT2(turbinas, opts) {
+  const o = opts || {};
+  let plataforma = 0, atrapada = 0, sinCaptura = 0, sinVuelo = 0;
+  for (const t of turbinas || []) {
+    switch (estacionCadena(t, o)) {
+      case "plataforma": plataforma++; break;
+      case "atrapada_t2": atrapada++; break;
+      case "sin_captura": sinCaptura++; break;
+      case "sin_vuelo": sinVuelo++; break;
+      default: break;
+    }
+  }
+  const n = (turbinas || []).length;
+  return {
+    n, plataforma, atrapada, sinCaptura, sinVuelo,
+    tieneWorker: !!o.tieneWorker,
+    hueco: atrapada,
+    capturadas: plataforma + atrapada
+  };
+}
+
 function construir(rows, headers, map, opt) {
   AMBIGUAS = 0;
   const get = (r, id) => (map[id] == null ? "" : (r[map[id]] == null ? "" : r[map[id]]));
@@ -1551,6 +1629,7 @@ function construir(rows, headers, map, opt) {
         wtg: normWtg(pieza), wtgRaw: String(pieza).trim(),
         fecha,
         zoomable: parseFecha(get(r, "zoomable"), opt.dayFirst),
+        worker: map.worker != null ? parseWorker(get(r, "worker"), opt.dayFirst) : null,
         reporte: parseFecha(get(r, "reporte"), opt.dayFirst),
         standbyMin: pi === 0 ? (listaExpandida ? sbMin : sbPorFila) : 0,
         durMin, hIn, hOut,
@@ -1728,6 +1807,9 @@ function metricas(filas, opt) {
       p.turbinas.set(f.wtg, f);
     } else if (prev && !prev.zoomable && f.zoomable) {
       p.turbinas.set(f.wtg, f);
+    } else if (prev && !enAppCaptura(prev) && enAppCaptura(f)) {
+      // Subió a Worker después: no borrar un Zoomable previo si existía.
+      if (!prev.zoomable) p.turbinas.set(f.wtg, f);
     }
   }
 
@@ -1753,17 +1835,21 @@ function metricas(filas, opt) {
 
   const resumen = [];
   let totWtg = 0, totZoom = 0, totPend = 0;
+  let totAtrapadaT2 = 0, totSinCaptura = 0, totSinVuelo = 0;
+  const tieneWorker = filas.some(f => f.worker != null && f.worker !== false);
   const pendientes = [];
 
   for (const p of parques.values()) {
     const ts = [...p.turbinas.values()];
     const zoom = ts.filter(t => t.zoomable).length;
     const pend = ts.length - zoom;
+    const hueco = resumenHuecoT2(ts, { tieneWorker });
 
     for (const t of ts) {
       if (!t.zoomable && t.fecha) {
         const dias = diffDias(t.fecha, H);
-        const reg = { parque: p.parque, wtg: t.wtg, fecha: t.fecha, dias };
+        const est = estacionCadena(t, { tieneWorker });
+        const reg = { parque: p.parque, wtg: t.wtg, fecha: t.fecha, dias, estacion: est };
         pendientes.push(reg);
         const b = buckets.find(x => dias >= x.min && dias <= x.max);
         if (b) b.wtg.push(reg);
@@ -1777,6 +1863,9 @@ function metricas(filas, opt) {
 
     resumen.push({
       parque: p.parque, clave: p.clave, tipo: p.tipo, total: ts.length, zoom, pend,
+      atrapadaT2: hueco.atrapada,
+      sinCaptura: hueco.sinCaptura,
+      capturadas: hueco.capturadas,
       pct: ts.length ? zoom / ts.length : 0,
       standbyMin: opt.standbyDia ? sbParque
         : filas.filter(f => f.clave === p.clave).reduce((a, f) => a + f.standbyMin, 0),
@@ -1791,6 +1880,9 @@ function metricas(filas, opt) {
       reporte: ts.map(t => t.reporte).filter(Boolean).sort((a, b) => b - a)[0] || null
     });
     totWtg += ts.length; totZoom += zoom; totPend += pend;
+    totAtrapadaT2 += hueco.atrapada;
+    totSinCaptura += hueco.sinCaptura;
+    totSinVuelo += hueco.sinVuelo;
   }
 
   resumen.sort((a, b) => b.pend - a.pend || a.parque.localeCompare(b.parque));
@@ -2038,6 +2130,7 @@ function metricas(filas, opt) {
 
   return { resumen, buckets, pendientes, lotes, calendario, proximo, jornadas, jorn, ritmo,
            reparto, totReparto, curva, sinHorasTotal, totWtg, totZoom, totPend,
+           totAtrapadaT2, totSinCaptura, totSinVuelo, tieneWorker,
            totStandby, sbCrudo, sbPorDia, listaCausas, listaEquipos,
            reinspecciones, vuelos: totWtg + reinspecciones,
            eventos: filas.length, durMediana: durMed, durN: duracionesTodas.length };
@@ -2504,13 +2597,17 @@ function render() {
     Por construcción, un parque repetido en el listado no puede duplicar el total.</div>`;
   h += `<h3 class="blk">Por parque</h3>`;
   h += tabla(
-    [{ t: "Parque" }, { t: "Turbinas", num: true }, { t: "Subidas", num: true }, { t: "Pendientes", num: true },
+    [{ t: "Parque" }, { t: "Turbinas", num: true }, { t: "Subidas", num: true }, { t: "Atrap. t2", num: true },
+     { t: "Pendientes", num: true },
      { t: "Antigüedad" }, { t: "Avance" }, { t: "Reinsp.", num: true }, { t: "Standby", num: true },
      { t: "Duración med.", num: true }, { t: "Primera" }, { t: "Última" }],
     met.resumen.map(r => [
       esc(r.parque) + (r.tipo ? ` <span class="chip i">${esc(r.tipo)}</span>` : ""),
       `<button class="cifra" data-ver="parque:${esc(r.clave)}" title="Ver las filas">${r.total}</button>`,
       r.zoom,
+      (r.atrapadaT2 || 0)
+        ? `<span class="chip ${(r.atrapadaT2 || 0) > 5 ? "a" : "c"}" title="Capturadas sin Zoomable">${r.atrapadaT2}</span>`
+        : `<span class="chip o">0</span>`,
       r.pend
         ? `<button class="cifra" data-ver="pend:${esc(r.clave)}" title="Ver las filas"><span class="chip ${r.pend > 5 ? "a" : "c"}">${r.pend}</span></button>`
         : `<span class="chip o">0</span>`,
@@ -2523,7 +2620,7 @@ function render() {
       r.durMediana ? fmtHoras(r.durMediana) : "—",
       fmtFecha(r.primera), fmtFecha(r.ultima)
     ]).concat([Object.assign(
-      ["<strong>TOTAL</strong>", met.totWtg, met.totZoom, met.totPend, "",
+      ["<strong>TOTAL</strong>", met.totWtg, met.totZoom, met.totAtrapadaT2 || 0, met.totPend, "",
        `${(pctG * 100).toFixed(0)}%`, met.reinspecciones, fmtHoras(met.totStandby),
        met.durMediana ? fmtHoras(met.durMediana) : "—", "", ""], { _cls: "tot" })]));
 
@@ -2563,6 +2660,35 @@ function render() {
       responsabilidad propia                          corre desde el cierre del sitio</span>
     El compromiso del proveedor vive en t3 y arranca cuando el <em>sitio completo</em> terminó de subir.
     La planilla mide t1 + t2 y lo rotula con el nombre del proveedor. Es tiempo propio con etiqueta ajena.</div>`;
+
+  /* Hueco Worker → Zoomable (H2): lo que el resumen de la planilla no suma. */
+  {
+    const atr = met.totAtrapadaT2 || 0;
+    const sc = met.totSinCaptura || 0;
+    if (atr > 0 || sc > 0) {
+      h += `<div class="callout a" style="margin-bottom:14px"><strong>Hueco entre captura y plataforma (t2).</strong>
+        <strong>${atr}</strong> turbina(s) atrapada(s) entre la app de captura (Worker) y Zoomable` +
+        (met.tieneWorker
+          ? " — con columna Worker en la planilla."
+          : " — sin columna Worker: se usa la fecha de inspección como proxy de captura.") +
+        (sc > 0
+          ? ` Además <strong>${sc}</strong> inspeccionada(s) sin rastro en la app.`
+          : "") +
+        ` Eso no se resuelve volando otra vez: hay que <em>subir</em> lo capturado.
+        Por parque (top): ` +
+        met.resumen.filter(r => r.atrapadaT2 > 0).slice(0, 6)
+          .map(r => `<b>${esc(r.parque)}</b> ${r.atrapadaT2}`)
+          .join(" · ") +
+        (met.resumen.filter(r => r.atrapadaT2 > 0).length > 6 ? "…" : "") +
+        `.</div>`;
+      h += `<div class="readouts" style="margin-bottom:14px">
+        ${ro("Atrapadas t2", atr, "en app / inspeccionadas sin Zoomable", atr ? "a" : "o")}
+        ${ro("En plataforma", met.totZoom, "con fecha Zoomable")}
+        ${ro("Sin captura app", sc, met.tieneWorker ? "volaron, no están en Worker" : "solo con columna Worker", sc ? "c" : "o")}
+        ${ro("Pendientes (total)", met.totPend, "cualquier WTG sin Zoomable")}
+      </div>`;
+    }
+  }
 
   h += `<h3 class="blk">Turbinas más atrasadas</h3>`;
   const urg = [...met.buckets[3].wtg, ...met.buckets[2].wtg].sort((a, b) => b.dias - a.dias);
@@ -3904,6 +4030,10 @@ function informe() {
   }
   L.push(`| En plataforma | ${met.totZoom} |`);
   L.push(`| Pendientes de subir | ${met.totPend} |`);
+  if (met.totAtrapadaT2) {
+    L.push(`| Atrapadas en t2 (captura → plataforma) | ${met.totAtrapadaT2} |`);
+    if (met.totSinCaptura) L.push(`| Inspeccionadas sin app de captura | ${met.totSinCaptura} |`);
+  }
   L.push(`| Vencidas (${opt.sla}+ días) | ${met.buckets[3].wtg.length} |`);
   L.push(`| Por vencer (8–${opt.sla - 1} días) | ${met.buckets[2].wtg.length} |`);
   L.push(`| Standby total | ${fmtHoras(met.totStandby)} h |`);
