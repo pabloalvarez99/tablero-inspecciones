@@ -1,12 +1,29 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "redirects": [
-    { "source": "/para-iner", "destination": "/presentacion.html", "permanent": false },
-    { "source": "/de-pantallazos", "destination": "/presentacion.html", "permanent": false },
-    { "source": "/reconstruccion", "destination": "/hallazgos.html", "permanent": false },
-    { "source": "/demo", "destination": "/index.html?demo", "permanent": false },
-    { "source": "/prevuelo", "destination": "/checklist-prevuelo.html", "permanent": false }
+  "cleanUrls": true,
+  "trailingSlash": false,
+
+  "rewrites": [
+    { "source": "/", "destination": "/portada.html" },
+    { "source": "/tablero", "destination": "/index.html" },
+    { "source": "/mapa", "destination": "/mapa-3d.html" },
+    { "source": "/hallazgos", "destination": "/hallazgos.html" },
+    { "source": "/prevuelo", "destination": "/checklist-prevuelo.html" },
+    { "source": "/producto", "destination": "/presentacion.html" }
   ],
+
+  "redirects": [
+    { "source": "/index.html", "destination": "/tablero", "permanent": false },
+    { "source": "/mapa-3d.html", "destination": "/mapa", "permanent": false },
+    { "source": "/checklist-prevuelo.html", "destination": "/prevuelo", "permanent": false },
+    { "source": "/presentacion.html", "destination": "/producto", "permanent": false },
+    { "source": "/hallazgos.html", "destination": "/hallazgos", "permanent": false },
+    { "source": "/demo", "destination": "/tablero?demo", "permanent": false },
+    { "source": "/para-iner", "destination": "/producto", "permanent": false },
+    { "source": "/de-pantallazos", "destination": "/producto", "permanent": false },
+    { "source": "/reconstruccion", "destination": "/hallazgos", "permanent": false }
+  ],
+
   "headers": [
     {
       "source": "/mapa-3d.html",

@@ -27,7 +27,7 @@ const CFG = {
   zona: 'America/Argentina/Buenos_Aires',
   diaPrimero: true,             // fechas día/mes/año
   // URL pública del tablero para deep-links en el correo (sin datos de planilla).
-  urlTablero: 'https://tablero-iner.vercel.app',
+  urlTablero: 'https://tablero-aerogeneradores-dss11.vercel.app',
   // % de jornadas contaminadas del mes a partir del cual el correo marca alerta.
   umbralContamMes: 25,
   // % de atrapadas t2 sobre turbinas totales que dispara prefijo [Subida] en el asunto.

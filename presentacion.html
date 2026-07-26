@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta name="description" content="De capturas de planillas a un sistema multi-capa: ingeniería inversa + producto + pruebas. Datos ficticios, sin servidor de planillas.">
-<title>De pantallazos a sistema · Tablero de inspecciones</title>
+<meta name="description" content="Herramienta que lee las planillas de una campaña de inspección de aerogeneradores y muestra los totales que no cuadran, las turbinas que no llegaron a la plataforma y los plazos mal atribuidos.">
+<title>Tablero de inspecciones · auditoría de campaña</title>
 <style>
 :root {
   --ink:#070A0E; --panel:#10161D; --panel-2:#172029; --rule:#2A3644;
@@ -22,432 +22,184 @@ body{margin:0;background:var(--ink);color:var(--text);font-family:var(--body);fo
 :focus-visible{outline:2px solid var(--beam);outline-offset:2px}
 a{color:var(--beam);text-decoration:none}
 a:hover{text-decoration:underline}
+code{font-family:var(--data);font-size:.92em;color:var(--text)}
 .sky{position:fixed;inset:0;z-index:0;pointer-events:none;
-  background:radial-gradient(ellipse 80% 50% at 70% -10%,rgba(111,168,255,.12),transparent 55%),
-  radial-gradient(ellipse 50% 40% at 10% 100%,rgba(50,210,150,.06),transparent 50%),var(--ink)}
-.grid{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.35;
-  background-image:linear-gradient(rgba(42,54,68,.45) 1px,transparent 1px),linear-gradient(90deg,rgba(42,54,68,.45) 1px,transparent 1px);
-  background-size:48px 48px;mask-image:linear-gradient(180deg,#000 0%,transparent 88%)}
-.shell{position:relative;z-index:1;max-width:1100px;margin:0 auto;padding:0 22px 90px}
-.rail{display:flex;align-items:center;gap:14px;padding:20px 0 8px;position:sticky;top:0;z-index:5;
-  background:linear-gradient(180deg,rgba(7,10,14,.97) 55%,transparent)}
-.mark{display:flex;align-items:baseline;gap:10px}
+  background:radial-gradient(ellipse 80% 50% at 70% -10%,rgba(111,168,255,.10),transparent 55%),
+  radial-gradient(ellipse 50% 40% at 10% 100%,rgba(50,210,150,.05),transparent 50%),var(--ink)}
+.shell{position:relative;z-index:1;max-width:900px;margin:0 auto;padding:0 22px 80px}
+.rail{display:flex;align-items:center;gap:14px;padding:22px 0 10px;border-bottom:1px solid var(--rule)}
+.mark{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
 .mark b{font-family:var(--display);font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-variation-settings:"wdth" 82}
 .mark span{font-family:var(--data);font-size:10.5px;color:var(--faint);letter-spacing:.12em;text-transform:uppercase;
   padding-left:12px;border-left:1px solid var(--rule)}
-.led{margin-left:auto;font-family:var(--data);font-size:10.5px;color:var(--nominal);letter-spacing:.06em;text-transform:uppercase;
-  display:inline-flex;align-items:center;gap:7px}
-.led::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--nominal);box-shadow:0 0 10px var(--nominal)}
-.kicker{font-family:var(--data);font-size:11px;color:var(--beam);letter-spacing:.16em;text-transform:uppercase;margin:0 0 12px}
-h1{font-family:var(--display);font-size:clamp(28px,4.8vw,44px);line-height:1.08;font-weight:700;letter-spacing:.01em;
-  margin:0 0 14px;font-variation-settings:"wdth" 88;max-width:18ch}
-.lead{color:var(--muted);font-size:16px;line-height:1.65;max-width:52ch;margin:0 0 22px}
+.hero{padding:44px 0 4px}
+h1{font-family:var(--display);font-size:clamp(27px,4.4vw,40px);line-height:1.12;font-weight:700;letter-spacing:.01em;
+  margin:0 0 18px;font-variation-settings:"wdth" 88;max-width:22ch}
+.lead{color:var(--muted);font-size:16.5px;line-height:1.62;max-width:62ch;margin:0 0 20px}
 .lead strong{color:var(--text);font-weight:600}
-.disc{font-size:12.5px;color:var(--faint);border-left:2px solid var(--rule);padding-left:12px;margin:0 0 22px;max-width:56ch;line-height:1.55}
-.cta{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.btn{appearance:none;border:1px solid var(--rule);background:var(--panel-2);color:var(--text);border-radius:var(--r);
-  padding:10px 15px;font:inherit;font-size:13px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:8px}
-.btn:hover{border-color:var(--faint);text-decoration:none}
-.btn.go{background:var(--beam);border-color:var(--beam);color:#04070B;font-weight:650}
-.btn.go:hover{filter:brightness(1.08)}
-.hero{padding:36px 0 8px;display:grid;grid-template-columns:1.15fr .85fr;gap:32px;align-items:end}
-@media(max-width:900px){.hero{grid-template-columns:1fr}}
-.stage{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);overflow:hidden;position:relative;min-height:260px}
-.stage canvas{display:block;width:100%;height:260px}
-.stage .cap{position:absolute;left:12px;bottom:12px;right:12px;display:flex;gap:14px;flex-wrap:wrap;
-  font-family:var(--data);font-size:10px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
-.stage .cap i{font-style:normal;display:inline-flex;align-items:center;gap:6px}
-.stage .cap i::before{content:"";width:7px;height:7px;border-radius:50%}
-.stage .cap .ok::before{background:var(--nominal)}
-.stage .cap .pend::before{background:var(--caution)}
-.stage .cap .venc::before{background:var(--alarm)}
-.section{margin-top:48px}
+.disc{font-size:12.5px;color:var(--faint);border-left:2px solid var(--rule);padding-left:12px;margin:0;max-width:60ch;line-height:1.55}
+.section{margin-top:52px}
 .section h2{font-family:var(--display);font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
-  color:var(--muted);margin:0 0 16px;font-variation-settings:"wdth" 80}
-.scale{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
-@media(max-width:900px){.scale{grid-template-columns:repeat(3,1fr)}}
-@media(max-width:520px){.scale{grid-template-columns:repeat(2,1fr)}}
-.sc{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);padding:14px 12px}
-.sc .v{font-family:var(--data);font-size:26px;font-weight:600;letter-spacing:-.02em;color:var(--beam);line-height:1}
-.sc .l{margin-top:6px;font-size:11px;color:var(--muted);line-height:1.35}
-.io{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-@media(max-width:720px){.io{grid-template-columns:1fr}}
-.card{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);padding:16px}
-.card h3{margin:0 0 10px;font-family:var(--display);font-size:14px;letter-spacing:.03em;font-variation-settings:"wdth" 86}
-.sheet{display:grid;gap:4px;font-family:var(--data);font-size:10.5px}
-.sheet .row{display:grid;grid-template-columns:1.2fr .8fr .8fr .7fr;gap:4px}
-.sheet .h{color:var(--faint);text-transform:uppercase;letter-spacing:.06em;padding:4px 6px}
-.sheet .c{background:var(--panel-2);padding:5px 6px;border-radius:2px;color:var(--muted)}
-.sheet .c.same{color:var(--caution)}
-.sheet .c.bad{color:var(--alarm)}
-.out-list{list-style:none;margin:0;padding:0}
-.out-list li{padding:7px 0;border-bottom:1px solid var(--rule);font-size:13px;color:var(--muted);
-  display:flex;justify-content:space-between;gap:10px}
-.out-list li:last-child{border-bottom:0}
-.out-list b{color:var(--text);font-weight:600}
-.diff{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-@media(max-width:700px){.diff{grid-template-columns:1fr}}
-.diff-box{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);padding:18px;position:relative}
-.diff-box .lab{font-family:var(--data);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin-bottom:10px}
-.diff-box .big{font-family:var(--data);font-size:42px;font-weight:600;line-height:1;letter-spacing:-.03em}
-.diff-box.wrong .big{color:var(--alarm)}
-.diff-box.right .big{color:var(--nominal)}
-.diff-box p{margin:10px 0 0;font-size:12.5px;color:var(--muted);line-height:1.5}
-.diff-box .parts{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}
-.diff-box .parts span{font-family:var(--data);font-size:11px;padding:4px 8px;border-radius:2px;background:var(--panel-2);color:var(--text)}
-.findings{display:grid;grid-template-columns:repeat(3,1fr);gap:11px}
-@media(max-width:900px){.findings{grid-template-columns:1fr 1fr}}
-@media(max-width:560px){.findings{grid-template-columns:1fr}}
-.f{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);padding:15px;display:flex;flex-direction:column;gap:7px;min-height:150px}
-.f:hover{border-color:var(--faint)}
-.f .n{font-family:var(--data);font-size:24px;font-weight:600;letter-spacing:-.02em}
-.f .n.a{color:var(--alarm)}.f .n.c{color:var(--caution)}.f .n.o{color:var(--nominal)}.f .n.b{color:var(--beam)}
-.f h3{margin:0;font-size:13.5px;font-weight:600}
-.f p{margin:0;color:var(--muted);font-size:12.5px;line-height:1.45;flex:1}
-.f .src{font-family:var(--data);font-size:10px;color:var(--faint);letter-spacing:.06em;text-transform:uppercase}
-.f a.lnk{font-size:12px}
-.vs{width:100%;border-collapse:collapse;font-size:13px}
-.vs th,.vs td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
-.vs th{font-family:var(--data);font-size:10px;color:var(--faint);letter-spacing:.1em;text-transform:uppercase;font-weight:600}
-.vs td:first-child{color:var(--muted);width:42%}
-.vs td:last-child{color:var(--text)}
-.art{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
-@media(max-width:600px){.art{grid-template-columns:1fr}}
-.art .a{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);padding:12px 14px;font-size:13px;
-  display:flex;gap:10px;align-items:flex-start}
-.art .a i{font-style:normal;font-family:var(--data);font-size:11px;color:var(--nominal);min-width:1.4rem}
-.art .a span{color:var(--muted)}.art .a b{color:var(--text);display:block;margin-bottom:2px}
-.chain{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-@media(max-width:800px){.chain{grid-template-columns:1fr 1fr}}
-.st{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);padding:14px}
-.st.hot{border-color:color-mix(in srgb,var(--caution) 45%,var(--rule))}
-.st .num{font-family:var(--data);font-size:10px;color:var(--faint);letter-spacing:.12em;text-transform:uppercase;margin-bottom:8px}
-.st h3{margin:0 0 6px;font-size:13.5px}.st p{margin:0;color:var(--muted);font-size:12px;line-height:1.45}
-.st .gap{margin-top:10px;font-family:var(--data);font-size:10.5px;color:var(--caution)}
-.foot{margin-top:48px;padding-top:18px;border-top:1px solid var(--rule);display:flex;flex-wrap:wrap;gap:12px 24px;
+  color:var(--muted);margin:0 0 6px;font-variation-settings:"wdth" 80}
+.section .sub{margin:0 0 20px;font-size:13px;color:var(--faint);max-width:60ch}
+.finds{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.finds li{display:grid;grid-template-columns:150px 1fr;gap:26px;padding:22px 0;border-bottom:1px solid var(--rule)}
+@media(max-width:640px){.finds li{grid-template-columns:1fr;gap:12px}}
+.m{display:flex;flex-direction:column;gap:5px}
+.m .v{font-family:var(--data);font-size:29px;font-weight:600;letter-spacing:-.02em;line-height:1}
+.m .v.a{color:var(--alarm)}.m .v.c{color:var(--caution)}.m .v.b{color:var(--beam)}
+.m .u{font-family:var(--data);font-size:10px;color:var(--faint);letter-spacing:.08em;text-transform:uppercase;line-height:1.4}
+.d h3{margin:0 0 8px;font-size:15px;font-weight:600;line-height:1.35}
+.d p{margin:0 0 10px;color:var(--muted);font-size:13.5px;line-height:1.55}
+.lnk{font-family:var(--data);font-size:11.5px;letter-spacing:.04em}
+.does{list-style:none;margin:0;padding:0;display:grid;gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:var(--r);overflow:hidden}
+.does li{background:var(--panel);padding:14px 16px;font-size:13.5px;color:var(--muted);line-height:1.55}
+.does b{color:var(--text);font-weight:600}
+.links{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media(max-width:720px){.links{grid-template-columns:1fr}}
+.lk{display:block;background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);padding:16px;color:inherit}
+.lk:hover{border-color:var(--beam);text-decoration:none}
+.lk b{display:block;font-family:var(--display);font-size:15px;letter-spacing:.02em;margin-bottom:6px;font-variation-settings:"wdth" 86}
+.lk span{display:block;font-size:12.5px;color:var(--muted);line-height:1.5}
+.lk em{display:block;margin-top:8px;font-style:normal;font-family:var(--data);font-size:11px;color:var(--beam)}
+.foot{margin-top:52px;padding-top:18px;border-top:1px solid var(--rule);display:flex;flex-wrap:wrap;gap:8px 24px;
   font-family:var(--data);font-size:11px;color:var(--faint);letter-spacing:.04em}
-.foot a{color:var(--muted)}
 </style>
 </head>
 <body>
 <div class="sky" aria-hidden="true"></div>
-<div class="grid" aria-hidden="true"></div>
 <div class="shell">
   <header class="rail">
-    <div class="mark"><b>Artefacto</b><span>ingeniería inversa · producto</span></div>
-    <span class="led">201 pruebas · 0 dependencias core</span>
+    <div class="mark"><b>Tablero de inspecciones</b><span>auditoría de campaña</span></div>
   </header>
 
   <section class="hero">
-    <div>
-      <p class="kicker">Input pequeño · salida desproporcionada</p>
-      <h1>De unos pantallazos a un sistema multi-capa</h1>
-      <p class="lead">
-        A partir de capturas de planillas de inspección eólica se reconstruyó el
-        modelo de datos, se invalidaron métricas que la hoja publica mal, y se
-        generó un <strong>tablero, un validador en Sheets, un mapa 3D de Chile,
-        pruebas y documentación</strong> — sin backend de planillas y sin librerías.
-      </p>
-      <p class="disc">
-        No es software oficial de ninguna empresa. Los datos del demo son ficticios.
-        Nombres de parques chilenos en el mapa son públicos; la operación de campaña no.
-      </p>
-      <div class="cta">
-        <a class="btn go" href="./index.html?demo">Entrar al sistema generado</a>
-        <a class="btn" href="./hallazgos.html">Memorando de hallazgos</a>
-        <a class="btn" href="./mapa-3d.html">Mapa 3D · Chile</a>
-        <a class="btn" href="./index.html?demo&amp;tab=subidas&amp;h=lote">Ver H1 en vivo</a>
-      </div>
-    </div>
-    <div class="stage" aria-label="Parque en movimiento">
-      <canvas id="farm" width="640" height="260" role="img" aria-label="Turbinas por estado de subida"></canvas>
-      <div class="cap">
-        <i class="ok">En plataforma</i>
-        <i class="pend">Esperando</i>
-        <i class="venc">Vencida</i>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="escala">
-    <h2>Escala del artefacto</h2>
-    <div class="scale">
-      <div class="sc"><div class="v" data-count="201">0</div><div class="l">pruebas automatizadas</div></div>
-      <div class="sc"><div class="v" data-count="9">0</div><div class="l">vistas del tablero</div></div>
-      <div class="sc"><div class="v" data-count="75">0</div><div class="l">parques Chile en mapa</div></div>
-      <div class="sc"><div class="v" data-count="2">0</div><div class="l">runtimes (browser + Sheets)</div></div>
-      <div class="sc"><div class="v" data-count="8">0</div><div class="l">hallazgos de modelo</div></div>
-      <div class="sc"><div class="v" data-count="0">0</div><div class="l">dependencias npm</div></div>
-    </div>
-  </section>
-
-  <section class="section" id="io">
-    <h2>Input → output</h2>
-    <div class="io">
-      <div class="card">
-        <h3>Lo que entró</h3>
-        <div class="sheet" aria-hidden="true">
-          <div class="row h"><span>Parque</span><span>WTG</span><span>Insp.</span><span>Zoomable</span></div>
-          <div class="row"><span class="c">Parque A</span><span class="c">01</span><span class="c">08/06</span><span class="c same">16/07</span></div>
-          <div class="row"><span class="c">Parque A</span><span class="c">02</span><span class="c">12/06</span><span class="c same">16/07</span></div>
-          <div class="row"><span class="c">Parque A</span><span class="c">21</span><span class="c">03/07</span><span class="c same">16/07</span></div>
-          <div class="row"><span class="c bad">TOTAL</span><span class="c">—</span><span class="c">—</span><span class="c">—</span></div>
-        </div>
-        <p style="margin:12px 0 0;font-size:12.5px;color:var(--muted);line-height:1.5">
-          Silueta del patrón: misma fecha de plataforma en todo el lote, fila de total
-          dentro del rango, standby repetido en varias filas del día. Sin datos de cliente.
-        </p>
-      </div>
-      <div class="card">
-        <h3>Lo que salió</h3>
-        <ul class="out-list">
-          <li><b>Motor de auditoría</b><a href="./index.html?demo">index.html</a></li>
-          <li><b>Validador + correo</b><span>apps-script/</span></li>
-          <li><b>Modelo documentado</b><a href="./hallazgos.html">hallazgos</a></li>
-          <li><b>Mapa 3D Chile</b><a href="./mapa-3d.html">75 parques</a></li>
-          <li><b>Pruebas Node</b><span>201 ok</span></li>
-          <li><b>XLSX sin librería</b><span>ZIP+XML</span></li>
-        </ul>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="diff">
-    <h2>Planilla vs realidad</h2>
-    <div class="diff">
-      <div class="diff-box wrong">
-        <div class="lab">Lectura de la planilla · turbina 1</div>
-        <div class="big">38 d</div>
-        <p>Zoomable − fecha de inspección de la primera máquina del lote. La hoja lo pinta como atraso de subida.</p>
-      </div>
-      <div class="diff-box right">
-        <div class="lab">Métrica correcta · por lote</div>
-        <div class="big">13 d</div>
-        <p>Fecha del lote − última inspección incluida. La unidad de subida es el lote, no la turbina.</p>
-        <div class="parts">
-          <span>25 d campaña</span>
-          <span>13 d latencia real</span>
-        </div>
-      </div>
-    </div>
-    <div class="diff" style="margin-top:12px">
-      <div class="diff-box wrong">
-        <div class="lab">Traslado declarado · día con niebla</div>
-        <div class="big">4:41</div>
-        <p>La columna Traslado absorbe la espera previa al STOP. Parece logística; es standby disfrazado.</p>
-      </div>
-      <div class="diff-box right">
-        <div class="lab">Traslado real estimado</div>
-        <div class="big">0:16</div>
-        <p>Traslado − standby declarado del mismo tramo. El resto no era desplazamiento.</p>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="cadena">
-    <h2>Cuatro estaciones · el atasco no es el vuelo</h2>
-    <div class="chain">
-      <div class="st"><div class="num">01 · Campo</div><h3>Inspección</h3><p>Drone / elevador. ~15 min por WTG en externa autónoma.</p></div>
-      <div class="st hot"><div class="num">02 · Cuello</div><h3>Worker → Zoomable</h3><p>Capturado y no en plataforma. Aquí se pierde el reloj.</p><div class="gap">Donde el tablero muerde</div></div>
-      <div class="st"><div class="num">03 · Plataforma</div><h3>Zoomable</h3><p>IA de pala, zoom, trazabilidad. Valor de Nearthlab.</p></div>
-      <div class="st"><div class="num">04 · Cliente</div><h3>Reporte</h3><p>SLA del proveedor desde sitio completo, no desde cada WTG.</p></div>
-    </div>
+    <h1>Las planillas de la campaña, revisadas antes de que el número salga en un informe</h1>
+    <p class="lead">
+      Esta herramienta lee las planillas con que se controla una campaña de inspección de
+      aerogeneradores y muestra lo que la hoja no muestra: <strong>turbinas inspeccionadas que
+      todavía no llegaron a la plataforma, totales que no cuadran y plazos atribuidos al actor
+      equivocado</strong>.
+    </p>
+    <p class="disc">
+      Proyecto independiente; no es software oficial de ninguna empresa ni de la plataforma que
+      usan los equipos. Los datos del demo son ficticios y los parques van anonimizados.
+    </p>
   </section>
 
   <section class="section" id="hallazgos">
-    <h2>Hallazgo → módulo</h2>
-    <div class="findings">
-      <article class="f">
-        <div class="n a">H1</div>
-        <h3>Latencia por lote</h3>
-        <p>38→13. Zoomable es del lote, no de la turbina.</p>
-        <span class="src">verificado</span>
-        <a class="lnk" href="./index.html?demo&amp;tab=subidas&amp;h=lote">abrir Subidas</a>
-      </article>
-      <article class="f">
-        <div class="n c">H2</div>
-        <h3>Cadena de 4 estaciones</h3>
-        <p>El atasco típico está en t2, no en el vuelo.</p>
-        <span class="src">verificado</span>
-        <a class="lnk" href="./hallazgos.html#h2-cadena">memorando</a>
-      </article>
-      <article class="f">
-        <div class="n b">H3</div>
-        <h3>Reinspección 18 %</h3>
-        <p>Vuelos reales ≠ WTG únicas. Hay que sumar la reentrada.</p>
-        <span class="src">verificado</span>
-        <a class="lnk" href="./index.html?demo&amp;tab=avance&amp;h=reinsp">abrir Avance</a>
-      </article>
-      <article class="f">
-        <div class="n a">H4</div>
-        <h3>Standby / traslado</h3>
-        <p>4:41→0:16. Espera contada como movimiento y repetida por fila.</p>
-        <span class="src">verificado</span>
-        <a class="lnk" href="./index.html?demo&amp;tab=standby&amp;h=standby">abrir Standby</a>
-      </article>
-      <article class="f">
-        <div class="n c">H5</div>
-        <h3>Total inflado</h3>
-        <p>Fila TOTAL o duplicado dentro del rango de la suma.</p>
-        <span class="src">verificado</span>
-        <a class="lnk" href="./index.html?demo&amp;tab=audit&amp;h=total">abrir Auditoría</a>
-      </article>
-      <article class="f">
-        <div class="n o">H6</div>
-        <h3>Entrada al parque</h3>
-        <p>El primer traslado del día domina; los hops entre WTG no.</p>
-        <span class="src">verificado</span>
-        <a class="lnk" href="./index.html?demo&amp;tab=jornada&amp;h=entrada">abrir Jornada</a>
-      </article>
-      <article class="f">
-        <div class="n b">H7</div>
-        <h3>SLA ≠ reloj planilla</h3>
-        <p>El proveedor mide t3; la hoja suele medir t1+t2.</p>
-        <span class="src">verificado</span>
-        <a class="lnk" href="./hallazgos.html#h7-sla">memorando</a>
-      </article>
-      <article class="f">
-        <div class="n">H8</div>
-        <h3>Color de letra</h3>
-        <p>Estados operativos solo en formato visual: no consultables. Límite documentado.</p>
-        <span class="src">límite</span>
-        <a class="lnk" href="./hallazgos.html#h8-color">memorando</a>
-      </article>
-    </div>
+    <h2>Lo que apareció al revisar una campaña</h2>
+    <p class="sub">Cinco cosas que las planillas ya contienen y ninguna vista muestra. Cada cifra
+      sale de la aritmética de la propia hoja y se puede señalar fila por fila.</p>
+    <ol class="finds">
+      <li>
+        <div class="m"><span class="v a">30 %</span><span class="u">total inflado</span></div>
+        <div class="d">
+          <h3>El resumen suma un parque dos veces</h3>
+          <p>El total publicado dice 107 turbinas donde hay 82: una fila de parque quedó pegada
+            dentro del rango de la <code>SUMA()</code>, con la numeración reiniciada. Es el número
+            que se reporta hacia arriba.</p>
+          <a class="lnk" href="./index.html?demo&amp;tab=audit&amp;h=total">Ver en Auditoría</a>
+        </div>
+      </li>
+      <li id="cadena">
+        <div class="m"><span class="v a">19</span><span class="u">turbinas detenidas</span></div>
+        <div class="d">
+          <h3>Capturadas en la app, sin llegar a la plataforma</h3>
+          <p>En un parque hay 24 turbinas capturadas en Worker y 5 visibles en Zoomable. El trabajo
+            de terreno está hecho y el dato quedó detenido en la subida. Ninguna columna de la
+            planilla muestra ese hueco, aunque se puede calcular con lo que ya está anotado.</p>
+          <a class="lnk" href="./index.html?demo&amp;h=cadena">Ver en Subidas</a>
+        </div>
+      </li>
+      <li>
+        <div class="m"><span class="v c">38 → 13</span><span class="u">días de atraso · aparente y real</span></div>
+        <div class="d">
+          <h3>El plazo se cuenta desde el evento equivocado</h3>
+          <p>El proveedor publica sus reportes dentro de 14 días contados desde que el sitio
+            completo terminó de subir. La planilla los cuenta desde la inspección de cada turbina, y
+            como la fecha de subida es del lote, la primera máquina del parque aparece con 38 días
+            de atraso cuando la subida tardó 13. Un parque que tardó 13 días y otro que tardó 40
+            salen pintados iguales.</p>
+          <a class="lnk" href="./index.html?demo&amp;tab=subidas&amp;h=sla">Ver en Subidas</a>
+        </div>
+      </li>
+      <li>
+        <div class="m"><span class="v c">18 %</span><span class="u">de reinspección</span></div>
+        <div class="d">
+          <h3>La reinspección está registrada y nunca sumada</h3>
+          <p>15 de 82 turbinas se volaron dos veces, anotadas parque por parque. Los vuelos reales
+            son 97, no 82: la productividad diaria se divide por el número equivocado. Tampoco se
+            registra el motivo, así que no se distingue una repetición pedida por la plataforma de
+            un problema en terreno.</p>
+          <a class="lnk" href="./index.html?demo&amp;tab=avance&amp;h=reinsp">Ver en Avance</a>
+        </div>
+      </li>
+      <li>
+        <div class="m"><span class="v b">4 de 8</span><span class="u">jornadas perdidas · agendables</span></div>
+        <div class="d">
+          <h3>La mitad de las jornadas perdidas no fue clima</h3>
+          <p>De ocho jornadas sin producción, cuatro fueron capacitación: tres días seguidos de
+            renovación GWO y un curso de manejo defensivo, en plena campaña. El clima no se negocia;
+            la capacitación se agenda. Hoy las dos causas caen en el mismo saco de texto libre.</p>
+          <a class="lnk" href="./index.html?demo&amp;tab=jornada">Ver en Jornada</a>
+        </div>
+      </li>
+    </ol>
   </section>
 
-  <section class="section" id="vs">
-    <h2>Pedido típico vs lo construido</h2>
-    <div class="card" style="padding:0;overflow:hidden">
-      <table class="vs">
-        <thead><tr><th>Lo que suele pedirse</th><th>Lo que salió del reverse engineering</th></tr></thead>
-        <tbody>
-          <tr><td>App móvil de la empresa</td><td>Instrumento de auditoría de campaña offline</td></tr>
-          <tr><td>Dashboard bonito</td><td>Motor de validación + métricas defendibles</td></tr>
-          <tr><td>Integrar Zoomable</td><td>Respetar el límite: datos no salen; se corrige la planilla</td></tr>
-          <tr><td>Mapa decorativo</td><td>75 parques Chile + estados de subida + Windy</td></tr>
-          <tr><td>Informe con IA genérica</td><td>Hallazgos aritméticos verificados contra la grilla</td></tr>
-        </tbody>
-      </table>
-    </div>
+  <section class="section" id="hoy">
+    <h2>Qué se puede hacer hoy</h2>
+    <ul class="does">
+      <li><b>Cargar la planilla como está.</b> Pegar el rango o abrir un archivo <code>.csv</code>,
+        <code>.tsv</code> o <code>.xlsx</code>, con mapeo de columnas para cada juego de encabezados.
+        El archivo se procesa en el navegador y no se sube a ningún servidor.</li>
+      <li><b>Ver qué rompe los totales.</b> Filas de resumen dentro del rango de la suma, filas
+        duplicadas y standby escrito una vez por turbina en lugar de una vez por jornada.</li>
+      <li><b>Ver la cola de subida.</b> Turbinas inspeccionadas que aún no están en la plataforma,
+        ordenadas por cuánto llevan esperando, y latencia medida por lote en vez de por turbina.</li>
+      <li><b>Contar los vuelos reales.</b> Reinspecciones sumadas al avance y a la productividad,
+        por parque y por equipo.</li>
+      <li><b>Separar en qué se va la jornada.</b> Inspección, reinspección, standby por clima y
+        standby planificable, en horas y episodios, con las causas leídas del texto de observaciones.</li>
+      <li><b>Elegir la ventana de vuelo.</b> Horas volables por sitio a 10 y 100 m cruzadas con la
+        cola pendiente. Es la única parte del tablero que sale a la red, y envía solo las coordenadas
+        del sitio.</li>
+      <li><b>Llevarse el resultado.</b> Informe autocontenido en <code>.html</code> o <code>.md</code>
+        y tablas <code>.tsv</code> para pegar de vuelta en Sheets. Aparte, un script de Apps Script
+        repite las mismas revisiones dentro de la planilla y manda un resumen diario por correo.</li>
+    </ul>
   </section>
 
-  <section class="section" id="artefactos">
-    <h2>Mapa de artefactos</h2>
-    <div class="art">
-      <div class="a"><i>✓</i><div><b>index.html</b><span>Parseo, validación, 9 vistas, canvas, xlsx nativo</span></div></div>
-      <div class="a"><i>✓</i><div><b>apps-script/</b><span>Validador diario + correo (segundo runtime)</span></div></div>
-      <div class="a"><i>✓</i><div><b>docs/modelo-planillas.md</b><span>Ingeniería inversa con certeza marcada</span></div></div>
-      <div class="a"><i>✓</i><div><b>hallazgos.html</b><span>Memorando navegable</span></div></div>
-      <div class="a"><i>✓</i><div><b>mapa-3d.html</b><span>WebGL propio + Google + catálogo Chile</span></div></div>
-      <div class="a"><i>✓</i><div><b>tests/</b><span>tablero · sheets · xlsx · clima</span></div></div>
-      <div class="a"><i>✓</i><div><b>api/*</b><span>Proxy Maps sin claves en el repo</span></div></div>
-      <div class="a"><i>✓</i><div><b>CSP auditable</b><span>default-src 'none' en el tablero</span></div></div>
-      <div class="a"><i>✓</i><div><b>checklist-prevuelo.html</b><span>Pre-vuelo imprimible, solo localStorage</span></div></div>
-      <div class="a"><i>✓</i><div><b>Informe .html</b><span>Autocontenido desde el tablero</span></div></div>
+  <section class="section" id="enlaces">
+    <h2>Abrir</h2>
+    <div class="links">
+      <a class="lk" href="./index.html?demo">
+        <b>Tablero</b>
+        <span>Carga una planilla o recorre el ejemplo ficticio con los hallazgos ya marcados.</span>
+        <em>index.html</em>
+      </a>
+      <a class="lk" href="./mapa-3d.html">
+        <b>Mapa</b>
+        <span>75 parques eólicos de Chile sobre el terreno, con el estado de subida de cada campaña.
+          Nombres y regiones son públicos; turbinas y estados son de ejemplo. Es una página aparte:
+          usa un servicio de mapas externo y recibe solo parque, turbina, coordenadas y estado.</span>
+        <em>mapa-3d.html</em>
+      </a>
+      <a class="lk" href="./checklist-prevuelo.html">
+        <b>Checklist pre-vuelo</b>
+        <span>Lista operativa para llenar en el parque, con firmas, imprimible o exportable a PNG.
+          Queda guardada solo en el navegador.</span>
+        <em>checklist-prevuelo.html</em>
+      </a>
     </div>
   </section>
-
-  <div class="cta" style="margin-top:28px">
-    <a class="btn go" href="./index.html?demo">Sistema vivo</a>
-    <a class="btn" href="./hallazgos.html">Memorando</a>
-    <a class="btn" href="./mapa-3d.html">Mapa Chile</a>
-    <a class="btn" href="./checklist-prevuelo.html">Checklist pre-vuelo</a>
-    <a class="btn" href="./index.html?demo&amp;tab=standby&amp;h=standby">H4 en vivo</a>
-  </div>
 
   <footer class="foot">
-    <span>Artefacto de capacidad · no afiliado a INER ni Nearthlab</span>
-    <span>Demo sintético · sin planillas de clientes</span>
-    <a href="./LOOP.md">LOOP.md</a>
+    <span>Demo con datos ficticios · sin planillas de clientes</span>
+    <span>906 pruebas automatizadas sobre los cálculos</span>
+    <a href="https://tablero-aerogeneradores-dss11.vercel.app">tablero-aerogeneradores-dss11.vercel.app</a>
   </footer>
 </div>
-<script>
-"use strict";
-/* Contadores de escala */
-(function () {
-  const els = document.querySelectorAll("[data-count]");
-  const run = () => els.forEach(el => {
-    const target = +el.dataset.count;
-    const t0 = performance.now();
-    const dur = 900;
-    const tick = now => {
-      const p = Math.min(1, (now - t0) / dur);
-      const e = 1 - Math.pow(1 - p, 3);
-      el.textContent = String(Math.round(target * e));
-      if (p < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  });
-  if ("IntersectionObserver" in window) {
-    const io = new IntersectionObserver(es => {
-      if (es.some(e => e.isIntersecting)) { run(); io.disconnect(); }
-    }, { threshold: 0.3 });
-    const sec = document.getElementById("escala");
-    if (sec) io.observe(sec); else run();
-  } else run();
-})();
-
-/* Parque canvas */
-(function () {
-  const c = document.getElementById("farm");
-  if (!c) return;
-  const ctx = c.getContext("2d");
-  const DPR = Math.min(devicePixelRatio || 1, 2);
-  const T = [];
-  for (let i = 0; i < 28; i++) {
-    const r = Math.random();
-    const estado = r < 0.42 ? "ok" : r < 0.78 ? "pend" : "venc";
-    T.push({
-      estado, ang: Math.random() * Math.PI * 2,
-      jx: Math.sin(i * 1.7) * 6, jy: Math.cos(i * 2.1) * 5,
-      vel: estado === "ok" ? 0.05 : estado === "pend" ? 0.014 : 0.002
-    });
-  }
-  function size() {
-    const w = c.clientWidth || 640, h = 260;
-    c.width = Math.round(w * DPR); c.height = Math.round(h * DPR);
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  }
-  function color(e) {
-    return e === "ok" ? "#32D296" : e === "pend" ? "#F2B134" : "#FF5C50";
-  }
-  function turbine(x, y, ang, col, scale) {
-    const mastH = 40 * scale;
-    ctx.strokeStyle = "#3A4A5C"; ctx.lineWidth = 2 * scale;
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - mastH); ctx.stroke();
-    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y - mastH, 2.5 * scale, 0, Math.PI * 2); ctx.fill();
-    ctx.save(); ctx.translate(x, y - mastH); ctx.rotate(ang);
-    ctx.strokeStyle = col; ctx.lineWidth = 1.6 * scale; ctx.lineCap = "round";
-    for (let i = 0; i < 3; i++) {
-      ctx.rotate((Math.PI * 2) / 3);
-      ctx.beginPath(); ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(4 * scale, -10 * scale, 1 * scale, -21 * scale); ctx.stroke();
-    }
-    ctx.restore();
-  }
-  function frame() {
-    const w = c.clientWidth || 640, h = 260;
-    ctx.clearRect(0, 0, w, h);
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, "rgba(16,22,29,0)"); g.addColorStop(1, "rgba(23,32,41,.9)");
-    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = "rgba(42,54,68,.8)";
-    ctx.beginPath(); ctx.moveTo(0, h - 34); ctx.lineTo(w, h - 34); ctx.stroke();
-    const cols = 7, rows = 4, cellW = w / (cols + 0.6), cellH = (h - 48) / rows;
-    T.forEach((t, i) => {
-      const col = i % cols, row = Math.floor(i / cols);
-      if (row >= rows) return;
-      const x = cellW * (col + 0.8) + t.jx;
-      const y = 26 + cellH * (row + 0.85) + t.jy;
-      t.ang += t.vel;
-      const pulse = t.estado === "venc" ? 0.85 + 0.15 * Math.sin(performance.now() / 700 + i) : 1;
-      turbine(x, y, t.ang, color(t.estado), 0.95 * pulse);
-    });
-    requestAnimationFrame(frame);
-  }
-  size(); addEventListener("resize", size); requestAnimationFrame(frame);
-})();
-</script>
 </body>
 </html>
