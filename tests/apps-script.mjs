@@ -79,7 +79,7 @@ src += `
 globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, aMinutosONull_,
                    aHora_, mediana_, estimarCampana_, clasificar_, aWorker_, enAppCaptura_,
                    estacionCadena_, scoreDesatascarT2_, rankingPrioridadT2_,
-                   truncarAsuntoCorreo_, construirAsuntoResumen_, tsvRankingT2_,
+                   truncarAsuntoCorreo_, construirAsuntoResumen_, kpiJornadaAsunto_, tsvRankingT2_,
                    packSnapshotRankingT2_, diffRankingT2Listas_, leerSnapshotRankingT2_,
                    guardarSnapshotRankingT2_, bloqueDiffRankingCorreo_, contarDoblePresion_,
                    claveParque_, normalizarWtg_, mapearColumnas_, minutosDelTexto_,
@@ -424,6 +424,19 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   }, 1, "[Doble] ");
   eq("prefijo Doble en asunto", asuPref.indexOf("[Doble]") === 0, true);
   eq("CFG umbralDoble", G.CFG.umbralDoblePresion >= 1, true);
+  eq("CFG umbralEntrada", G.CFG.umbralEntradaMin >= 60, true);
+
+  // KPI jornada en asunto (entrada + contaminadas)
+  eq("kpi jorn vacío", G.kpiJornadaAsunto_(null), "");
+  eq("kpi jorn ent", G.kpiJornadaAsunto_({
+    n: 4, entradaMediana: 83, entradaDeclarada: 281, contaminadas: 1, pctEntrada: 0.7
+  }), "ent 1:23, decl 4:41, 1 contam, 70% ent");
+  const asuEnt = G.construirAsuntoResumen_({
+    totPend: 3, totAtrapadaT2: 0,
+    jorn: { n: 2, entradaMediana: 95, entradaDeclarada: 100, contaminadas: 0, pctEntrada: 0.6 }
+  }, 0, "[Acceso] ");
+  eq("asunto prefijo Acceso", asuEnt.indexOf("[Acceso]") === 0, true);
+  eq("asunto menciona ent", /ent 1:35/.test(asuEnt), true);
 }
 
 // Restaurar la hoja original para las pruebas de salida

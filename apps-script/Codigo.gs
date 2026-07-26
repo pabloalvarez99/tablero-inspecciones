@@ -34,6 +34,9 @@ const CFG = {
   umbralAtrapadaT2: 15,
   // Mínimo de parques en doble presión (t2 + standby viento) para prefijo [Doble].
   umbralDoblePresion: 1,
+  // Mediana de entrada real (min) que dispara prefijo [Acceso] en el asunto.
+  // H5: la entrada al parque es el grueso del desplazamiento; >90 min conviene mirar.
+  umbralEntradaMin: 90,
   // Gmail recorta la bandeja ~100 caracteres; se conserva «1º parque» al final.
   maxAsunto: 100
 };
@@ -508,6 +511,31 @@ function contarDoblePresion_(filas, resumen) {
 }
 
 /**
+ * KPI compacto de jornada para el asunto: entrada real (mediana) y contaminadas.
+ * Paridad con el bloque HTML «Entrada al parque y traslados» (H4/H5).
+ * Devuelve '' si no hay jorn con datos útiles.
+ */
+function kpiJornadaAsunto_(jorn) {
+  if (!jorn || !jorn.n) return '';
+  const partes = [];
+  if (jorn.entradaMediana != null && jorn.entradaMediana >= 0) {
+    partes.push('ent ' + fHoras_(jorn.entradaMediana));
+  }
+  if (jorn.entradaDeclarada != null && jorn.entradaMediana != null &&
+      jorn.entradaDeclarada > jorn.entradaMediana + 15) {
+    // Declarado muy por encima de real → standby metido en traslado (alerta corta).
+    partes.push('decl ' + fHoras_(jorn.entradaDeclarada));
+  }
+  if (jorn.contaminadas > 0) {
+    partes.push(jorn.contaminadas + ' contam');
+  }
+  if (jorn.pctEntrada != null && jorn.pctEntrada >= 0.5) {
+    partes.push(Math.round(jorn.pctEntrada * 100) + '% ent');
+  }
+  return partes.join(', ');
+}
+
+/**
  * Arma el asunto del resumen diario (prefijos + KPIs + 1º del ranking t2).
  * Separado del envío para poder probarlo y truncarlo con una sola regla.
  */
@@ -527,6 +555,9 @@ function construirAsuntoResumen_(m, venc, prefijo) {
   if (m.nDoblePresion > 0) {
     asunto += ', ' + m.nDoblePresion + ' doble';
   }
+  // Entrada al parque / traslados (si hay descomposición de jornada).
+  const kpiJ = kpiJornadaAsunto_(m.jorn);
+  if (kpiJ) asunto += ' · ' + kpiJ;
   const max = CFG.maxAsunto != null ? CFG.maxAsunto : 100;
   return truncarAsuntoCorreo_(asunto, max);
 }
@@ -1630,6 +1661,14 @@ function enviarResumen() {
     prefijoAsunto = prefijoAsunto
       ? prefijoAsunto.replace(/\s+$/, '') + ' [Doble] '
       : '[Doble] ';
+  }
+  // Prefijo [Acceso] si la mediana de entrada real supera el umbral (logística).
+  const uEnt = CFG.umbralEntradaMin != null ? CFG.umbralEntradaMin : 90;
+  if (m.jorn && m.jorn.entradaMediana != null && m.jorn.entradaMediana >= uEnt &&
+      prefijoAsunto.indexOf('[Acceso]') < 0) {
+    prefijoAsunto = prefijoAsunto
+      ? prefijoAsunto.replace(/\s+$/, '') + ' [Acceso] '
+      : '[Acceso] ';
   }
 
   const asunto = construirAsuntoResumen_(m, venc, prefijoAsunto);
