@@ -68,7 +68,8 @@ const ScriptApp = {
 };
 
 src += `
-globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, clasificar_,
+globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, aMinutosONull_,
+                   aHora_, mediana_, clasificar_,
                    claveParque_, normalizarWtg_, mapearColumnas_, minutosDelTexto_,
                    validarAhora, construirResumen, enviarResumen, CFG };`;
 
@@ -213,6 +214,54 @@ CORREOS.length = 0;
 G.enviarResumen();
 eq("el correo muestra ritmo y cola", /Ritmo y cola pendiente/.test(CORREOS[0].htmlBody), true);
 eq("el correo da WTG por día", /WTG\/día/.test(CORREOS[0].htmlBody), true);
+
+console.log("— paridad: entrada al parque y traslado contaminado —");
+// Día clásico H5: traslado 4:41 + standby 4:25 → entrada real ~0:16, contaminada.
+// Segundo día limpio: entrada 1:23, saltos 0:05+0:07, sin standby.
+// Orden por STOP: 9:23, 10:18, 11:39.
+HOJAS["Detalle WTG"] = hojaFalsa("Detalle WTG", [
+  ["Parque", "WTG", "Fecha de Inspección", "Traslado", "STOP", "Stand by", "Observaciones"],
+  ["PE Entrada", "21", "20/06/2026", "4:41", "12:41", "4:25", "Niebla sin STOP"],
+  ["PE Entrada", "20", "20/06/2026", "0:08", "13:00", "4:25", "Niebla sin STOP"],
+  ["PE Entrada", "19", "20/06/2026", "0:07", "13:20", "4:25", "Niebla sin STOP"],
+  ["PE Entrada", "9",  "17/06/2026", "1:23", "9:23",  "0:00", ""],
+  ["PE Entrada", "8",  "17/06/2026", "0:05", "10:18", "0:00", ""],
+  ["PE Entrada", "7",  "17/06/2026", "0:07", "11:39", "0:00", ""],
+]);
+const dEnt = G.leerDetalle_();
+eq("columna traslado mapeada", dEnt.mapa.traslado != null, true);
+eq("columna stop mapeada", dEnt.mapa.ingreso != null, true);
+eq("traslado leído 4:41", dEnt.filas[0].trasladoMin, 4 * 60 + 41);
+eq("hIn leído 9:23", dEnt.filas.filter(f => f.wtg === "WTG-09")[0].hIn, 9 * 60 + 23);
+
+const mEnt = G.calcular_(dEnt);
+eq("dos jornadas con descomposición", mEnt.jornadas.length, 2);
+eq("jorn agregado presente", !!mEnt.jorn, true);
+
+const contam = mEnt.jornadas.find(j => j.contaminada);
+eq("jornada contaminada detectada", !!contam, true);
+eq("entrada real ~16 min", contam && contam.entradaReal, 16); // 4:41 − 4:25
+eq("traslado declarado 4:41", contam && contam.trasPrim, 4 * 60 + 41);
+eq("una jornada contaminada en el total", mEnt.jorn.contaminadas, 1);
+
+const limpia = mEnt.jornadas.find(j => !j.contaminada);
+eq("día limpio: entrada 1:23", limpia && limpia.entradaReal, 1 * 60 + 23);
+eq("día limpio: dos saltos", limpia && limpia.saltos, 2);
+eq("día limpio: resto 0:12", limpia && limpia.trasResto, 12);
+
+// Mediana de entradas reales: 16 y 83 → mediana (16+83)/2 = 50 si par, o… dos valores.
+eq("mediana de entrada real", mEnt.jorn.entradaMediana, Math.round((16 + 83) / 2));
+eq("% del tiempo de traslado en la entrada", mEnt.jorn.pctEntrada > 0.5, true);
+
+eq("aHora 12:41", G.aHora_("12:41"), 12 * 60 + 41);
+eq("aMinutosONull vacío es null", G.aMinutosONull_(""), null);
+eq("mediana de tres", G.mediana_([10, 30, 20]), 20);
+
+CORREOS.length = 0;
+G.enviarResumen();
+eq("el correo muestra entrada al parque", /Entrada al parque y traslados/.test(CORREOS[0].htmlBody), true);
+eq("el correo marca traslado contaminado", /standby metido dentro del traslado/.test(CORREOS[0].htmlBody), true);
+eq("el correo da entrada real", /Entrada real/.test(CORREOS[0].htmlBody), true);
 
 // Restaurar la hoja original para las pruebas de salida
 HOJAS["Detalle WTG"] = hojaFalsa("Detalle WTG", [

@@ -62,6 +62,8 @@ const CAMPOS = {
   standby:  ['stand by', 'standby', 'horas stand by', 'espera'],
   ingreso:  ['ingreso wtg', 'stop', 'ingreso'],
   salida:   ['salida wtg', 'esfuerzo final', 'run', 'salida'],
+  // Primer traslado del día ≈ entrada al parque; el resto son saltos (H5).
+  traslado: ['traslado', 'tras wtg', 'traslado wtg', 'tiempo traslado'],
   obs:      ['observaciones', 'observacion', 'notas', 'comentarios'],
   equipo:   ['equipo', 'responsable', 'piloto', 'cuadrilla'],
   causa:    ['causa', 'causa standby', 'motivo']
@@ -156,6 +158,38 @@ function aMinutos_(v) {
   if (m) return (+m[1]) * 60 + (+m[2]);
   const n = parseFloat(s.replace(',', '.'));
   return isFinite(n) ? n : 0;
+}
+
+/**
+ * Minutos si hay valor usable; null si la celda está vacía o no se puede leer.
+ * Sirve para no tratar "sin columna / sin dato" como cero de traslado.
+ */
+function aMinutosONull_(v) {
+  if (v == null || v === '') return null;
+  if (v instanceof Date && !isNaN(v)) return v.getHours() * 60 + v.getMinutes();
+  const s = String(v).trim();
+  if (!s || s === '-') return null;
+  const m = s.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+  if (m) return (+m[1]) * 60 + (+m[2]);
+  const n = parseFloat(s.replace(',', '.'));
+  return isFinite(n) ? n : null;
+}
+
+/** Hora del día en minutos desde medianoche, o null. */
+function aHora_(v) {
+  if (v instanceof Date && !isNaN(v)) return v.getHours() * 60 + v.getMinutes();
+  const m = String(v == null ? '' : v).trim().match(/^(\d{1,2})[:.](\d{2})/);
+  if (!m) return null;
+  const h = +m[1], mm = +m[2];
+  if (h > 23 || mm > 59) return null;
+  return h * 60 + mm;
+}
+
+function mediana_(arr) {
+  if (!arr || !arr.length) return null;
+  const a = arr.slice().sort(function (x, y) { return x - y; });
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : Math.round((a[m - 1] + a[m]) / 2);
 }
 
 function dias_(a, b) { return Math.round((b - a) / DIA_MS); }
@@ -292,6 +326,10 @@ function leerDetalle_() {
 
     const causaManual = String(get('causa') || '').trim();
 
+    // Traslado e ingreso (STOP) solo si la columna existe: sin dato ≠ cero.
+    const trasladoMin = mapa.traslado != null ? aMinutosONull_(get('traslado')) : null;
+    const hIn = mapa.ingreso != null ? aHora_(get('ingreso')) : null;
+
     filas.push({
       nFila: nFila,
       parque: parque,
@@ -302,6 +340,8 @@ function leerDetalle_() {
       zoomable: aFecha_(get('zoomable')),
       reporte: aFecha_(get('reporte')),
       standbyMin: sb,
+      trasladoMin: trasladoMin,
+      hIn: hIn,
       obs: obs,
       causa: causaManual || clasificar_(obs),
       equipo: String(get('equipo') || '').trim()
@@ -541,12 +581,105 @@ function calcular_(d) {
     };
   }
 
+  /* Descomposición de jornada (paridad con el tablero, H4/H5).
+     La planilla calcula Traslado = llegada − inicio, así que el standby previo
+     queda anotado como desplazamiento. El primer traslado del día es la entrada
+     al parque; los siguientes son saltos entre máquinas. Si el primer traslado
+     casi coincide con el standby del día, esa "entrada" era espera. */
+  const jMap = {};
+  d.filas.forEach(function (f) {
+    if (!f.fecha || !f.parque) return;
+    const k = f.claveParque + '|' + f.fecha.getTime();
+    if (!jMap[k]) {
+      jMap[k] = { parque: f.parque, fecha: f.fecha, evs: [], standby: 0 };
+    }
+    const j = jMap[k];
+    j.evs.push(f);
+    j.standby = Math.max(j.standby, f.standbyMin || 0);
+  });
+
+  const jornadas = [];
+  Object.keys(jMap).forEach(function (k) {
+    const j = jMap[k];
+    const conIn = j.evs.filter(function (e) { return e.hIn != null; })
+      .sort(function (a, b) { return a.hIn - b.hIn; });
+    const conTras = j.evs.filter(function (e) {
+      return e.trasladoMin != null && e.trasladoMin > 0;
+    });
+    if (!conIn.length && !conTras.length) return;
+
+    const orden = conIn.length ? conIn : conTras;
+    // Sin hora de ingreso: ordenar por traslado no es fiable; tomar el mayor
+    // como "primero" solo si no hay ingreso — mejor el primero del array con
+    // ingreso, o si solo hay traslados, el de mayor traslado (entrada típica).
+    let primero = orden[0];
+    if (!conIn.length && conTras.length) {
+      primero = conTras.slice().sort(function (a, b) {
+        return (b.trasladoMin || 0) - (a.trasladoMin || 0);
+      })[0];
+      // Resto = todos menos ese "primero" (entrada).
+      const resto = conTras.filter(function (e) { return e !== primero; });
+      const trasPrim = primero.trasladoMin;
+      const trasResto = resto.reduce(function (a, e) { return a + (e.trasladoMin || 0); }, 0);
+      const saltos = resto.length;
+      const entradaReal = Math.max(0, trasPrim - j.standby);
+      const contaminada = j.standby > 0 && Math.abs(trasPrim - j.standby) <= 30;
+      jornadas.push({
+        parque: j.parque, fecha: j.fecha, n: 0,
+        trasPrim: trasPrim, trasResto: trasResto, saltos: saltos,
+        entradaReal: entradaReal, standby: j.standby, contaminada: contaminada
+      });
+      return;
+    }
+
+    const trasPrim = primero && primero.trasladoMin != null ? primero.trasladoMin : null;
+    const trasResto = orden.slice(1).reduce(function (a, e) {
+      return a + (e.trasladoMin || 0);
+    }, 0);
+    const saltos = orden.slice(1).filter(function (e) {
+      return e.trasladoMin != null && e.trasladoMin > 0;
+    }).length;
+    const entradaReal = trasPrim == null ? null : Math.max(0, trasPrim - j.standby);
+    const contaminada = trasPrim != null && j.standby > 0 &&
+      Math.abs(trasPrim - j.standby) <= 30;
+
+    jornadas.push({
+      parque: j.parque, fecha: j.fecha, n: conIn.length,
+      trasPrim: trasPrim, trasResto: trasResto, saltos: saltos,
+      entradaReal: entradaReal, standby: j.standby, contaminada: contaminada
+    });
+  });
+
+  const conEntrada = jornadas.filter(function (j) { return j.entradaReal != null; });
+  let jorn = null;
+  if (conEntrada.length) {
+    let sumEntrada = 0, sumSaltos = 0, nSaltos = 0, contaminadas = 0;
+    for (let i = 0; i < jornadas.length; i++) {
+      if (jornadas[i].entradaReal != null) sumEntrada += jornadas[i].entradaReal;
+      sumSaltos += jornadas[i].trasResto || 0;
+      nSaltos += jornadas[i].saltos || 0;
+      if (jornadas[i].contaminada) contaminadas++;
+    }
+    jorn = {
+      n: jornadas.length,
+      entradaMediana: mediana_(conEntrada.map(function (j) { return j.entradaReal; })),
+      entradaDeclarada: mediana_(conEntrada.map(function (j) { return j.trasPrim; })),
+      saltoMedio: nSaltos ? Math.round(sumSaltos / nSaltos) : 0,
+      pctEntrada: (sumEntrada + sumSaltos)
+        ? sumEntrada / (sumEntrada + sumSaltos) : 0,
+      contaminadas: contaminadas,
+      sumEntrada: sumEntrada,
+      sumSaltos: sumSaltos,
+      nSaltos: nSaltos
+    };
+  }
+
   resumen.sort(function (a, b) { return b.pend - a.pend; });
   return { resumen: resumen, buckets: buckets, lotes: lotes,
            totWtg: totWtg, totZoom: totZoom, totPend: totPend,
            totStandby: totStandby, planificable: planificable,
            reinspecciones: reinspecciones, vuelos: totWtg + reinspecciones,
-           ritmo: ritmo };
+           ritmo: ritmo, jornadas: jornadas, jorn: jorn };
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -767,6 +900,43 @@ function enviarResumen() {
       '</td></tr></table>';
     html += '<p style="margin:0 0 18px;color:#9aa5b1;font-size:12px">' +
             'Son días productivos, no de calendario: falta sumar clima y jornadas de capacitación.</p>';
+  }
+
+  /* Entrada al parque vs saltos. El primer traslado del día concentra el acceso;
+     el standby metido en Traslado contamina cualquier lectura logística. */
+  if (m.jorn) {
+    const j = m.jorn;
+    html += '<h3 style="font-size:14px;margin:0 0 4px">Entrada al parque y traslados</h3>';
+    html += '<p style="margin:0 0 8px;color:#616e7c;font-size:12px">' +
+            'La planilla calcula <code>Traslado = llegada − inicio</code>: la espera previa ' +
+            'queda anotada como desplazamiento. Aquí se separan entrada (primer traslado del día, ' +
+            'ya sin standby) y saltos entre turbinas.</p>';
+    html += '<table style="border-collapse:collapse;width:100%;margin-bottom:12px"><tr>' +
+      ['Jornadas', 'Entrada real (mediana)', 'Traslado declarado', 'Salto medio', '% en la entrada']
+        .map(function (t) { return '<th ' + th + '>' + t + '</th>'; }).join('') + '</tr>';
+    html += '<tr>' +
+      '<td ' + td + '>' + j.n + '</td>' +
+      '<td ' + td + ' style="padding:6px 10px;font-weight:600">' +
+        (j.entradaMediana == null ? '—' : fHoras_(j.entradaMediana)) + '</td>' +
+      '<td ' + td + '>' +
+        (j.entradaDeclarada == null ? '—' : fHoras_(j.entradaDeclarada)) + '</td>' +
+      '<td ' + td + '>' +
+        (j.nSaltos ? fHoras_(j.saltoMedio) : '—') + '</td>' +
+      '<td ' + td + '>' +
+        (j.pctEntrada != null ? Math.round(j.pctEntrada * 100) + '%' : '—') +
+      '</td></tr></table>';
+    if (j.contaminadas > 0) {
+      html += '<p style="margin:0 0 18px;padding:10px 14px;background:#f5f7fa;' +
+              'border-left:3px solid #946200;font-size:13px">' +
+              '<b>' + j.contaminadas + ' jornada(s) con el standby metido dentro del traslado</b>. ' +
+              'Cuando el primer traslado del día casi coincide con el standby (±30 min), ' +
+              'esas horas no son desplazamiento: son espera. Optimizar la ruta entre turbinas ' +
+              'no las mueve.</p>';
+    } else {
+      html += '<p style="margin:0 0 18px;color:#9aa5b1;font-size:12px">' +
+              'Ninguna jornada muestra el patrón traslado ≈ standby. ' +
+              'La mediana de entrada ya descuenta el standby del día.</p>';
+    }
   }
 
   if (nErr) {
