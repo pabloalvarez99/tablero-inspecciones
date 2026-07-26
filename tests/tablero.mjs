@@ -82,6 +82,7 @@ globalThis.__T = {
   packContextoOperativo, cargarConteoOsmPreferencias, KEY_CONTEO_OSM,
   parseContextoOperativo, diffContextosOperativos, htmlDiffContextos,
   sparkNDoble, registrarNDobleHist, leerNDobleHist, tsvNDobleHist,
+  serieNDoblePorDia, celdasHeatmapNDoble, htmlHeatmapNDoble,
   packRankingT2Local, parseRankingT2Local, guardarRankingT2Local, cargarRankingT2Local,
   autoGuardarRankingAlSalir,
   diffInstantaneas, scoreTotalT2,
@@ -1099,6 +1100,25 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("parse snap suelta", pSnap.ok, true);
   eq("html diff ctx", /nDoble|doble/i.test(T.htmlDiffContextos(dCtx)), true);
   eq("parse basura", T.parseContextoOperativo("{no").ok, false);
+
+  // Heatmap nDoble
+  const ser = T.serieNDoblePorDia([
+    { f: "2026-07-01", n: 1 },
+    { f: "2026-07-01", n: 3 },
+    { f: "2026-07-02", n: 0 }
+  ]);
+  eq("serie max día", ser.find(x => x.f === "2026-07-01").n, 3);
+  eq("serie n días", ser.length, 2);
+  const cells = T.celdasHeatmapNDoble([
+    { f: "2026-07-25", n: 2 },
+    { f: "2026-07-26", n: 4 }
+  ], 7, "2026-07-26");
+  eq("heatmap 7 celdas", cells.celdas.length, 7);
+  eq("heatmap maxN", cells.maxN, 4);
+  const cUlt = cells.celdas[cells.celdas.length - 1];
+  eq("heatmap hoy", cUlt.f, "2026-07-26");
+  eq("heatmap nivel hoy", cUlt.nivel >= 1, true);
+  eq("html heatmap", /Heatmap nDoble|Calendario nDoble/.test(T.htmlHeatmapNDoble(ser, 14, "2026-07-02")), true);
 }
 
 console.log("— informe en markdown y HTML con heatmap —");

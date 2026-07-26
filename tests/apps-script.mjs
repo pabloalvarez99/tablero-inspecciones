@@ -437,6 +437,15 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   }, 0, "[Acceso] ");
   eq("asunto prefijo Acceso", asuEnt.indexOf("[Acceso]") === 0, true);
   eq("asunto menciona ent", /ent 1:35/.test(asuEnt), true);
+
+  // Cobertura Zoomable en asunto
+  const asuCob = G.construirAsuntoResumen_({
+    totPend: 8, totAtrapadaT2: 0, totWtg: 20, totZoom: 6
+  }, 0, "[Cobertura] ");
+  eq("prefijo Cobertura", asuCob.indexOf("[Cobertura]") === 0, true);
+  eq("asunto % zoom", /30% zoom/.test(asuCob), true);
+  eq("CFG umbral cobertura", G.CFG.umbralCoberturaZoom <= 50, true);
+  eq("CFG min wtg cobertura", G.CFG.minWtgCobertura >= 5, true);
 }
 
 // Restaurar la hoja original para las pruebas de salida

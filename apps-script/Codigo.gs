@@ -37,6 +37,11 @@ const CFG = {
   // Mediana de entrada real (min) que dispara prefijo [Acceso] en el asunto.
   // H5: la entrada al parque es el grueso del desplazamiento; >90 min conviene mirar.
   umbralEntradaMin: 90,
+  // % de turbinas en Zoomable por debajo del cual se antepone [Cobertura].
+  // Bajo = campaña capturó pero la plataforma no refleja el avance (o hay hueco masivo).
+  umbralCoberturaZoom: 50,
+  // Mínimo de WTG para que [Cobertura] aplique (evita ruido en muestras chicas).
+  minWtgCobertura: 10,
   // Gmail recorta la bandeja ~100 caracteres; se conserva «1º parque» al final.
   maxAsunto: 100
 };
@@ -554,6 +559,11 @@ function construirAsuntoResumen_(m, venc, prefijo) {
   // KPI compacto: parques con viento + t2 a la vez (si hay).
   if (m.nDoblePresion > 0) {
     asunto += ', ' + m.nDoblePresion + ' doble';
+  }
+  // Cobertura Zoomable (si hay base suficiente).
+  if ((m.totWtg || 0) > 0 && m.totZoom != null) {
+    const pctZ = Math.round((m.totZoom / m.totWtg) * 100);
+    asunto += ', ' + pctZ + '% zoom';
   }
   // Entrada al parque / traslados (si hay descomposición de jornada).
   const kpiJ = kpiJornadaAsunto_(m.jorn);
@@ -1669,6 +1679,18 @@ function enviarResumen() {
     prefijoAsunto = prefijoAsunto
       ? prefijoAsunto.replace(/\s+$/, '') + ' [Acceso] '
       : '[Acceso] ';
+  }
+  // Prefijo [Cobertura]: % en Zoomable bajo (plataforma no refleja la captura).
+  const minW = CFG.minWtgCobertura != null ? CFG.minWtgCobertura : 10;
+  const uCob = CFG.umbralCoberturaZoom != null ? CFG.umbralCoberturaZoom : 50;
+  if ((m.totWtg || 0) >= minW && m.totZoom != null &&
+      prefijoAsunto.indexOf('[Cobertura]') < 0) {
+    const pctZ = Math.round((m.totZoom / m.totWtg) * 100);
+    if (pctZ < uCob) {
+      prefijoAsunto = prefijoAsunto
+        ? prefijoAsunto.replace(/\s+$/, '') + ' [Cobertura] '
+        : '[Cobertura] ';
+    }
   }
 
   const asunto = construirAsuntoResumen_(m, venc, prefijoAsunto);

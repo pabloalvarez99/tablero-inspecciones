@@ -3254,6 +3254,7 @@ function render() {
     <span class="stat-line" id="snapAvanceMsg"></span>
     <span class="stat-line" id="sparkNDoble" style="margin-left:10px;font-family:var(--data);font-size:14px;letter-spacing:1px" title="Histórico de parques en doble presión (viento×t2) en este navegador"></span>
     <button type="button" id="btnTsvNDoble" style="margin-left:6px;font-size:11px" title="Exporta el histórico nDoble de este navegador como TSV">TSV nDoble</button>
+    <div id="heatNDoble" style="margin-top:6px"></div>
     <label style="margin-left:10px;font-size:11px;cursor:pointer" for="fileCtxAntes" title="Contexto o instantánea de la mañana">Ctx antes…</label>
     <input type="file" id="fileCtxAntes" accept=".json,application/json" style="display:none">
     <label style="margin-left:4px;font-size:11px;cursor:pointer" for="fileCtxAhora" title="Contexto o instantánea actual">Ctx ahora…</label>
@@ -3547,10 +3548,10 @@ function render() {
   }
   {
     const sp = $("#sparkNDoble");
-    if (sp) {
-      const hist = leerNDobleHist();
-      if (hist.length) sp.textContent = "doble " + sparkNDoble(hist.map(x => x.n));
-    }
+    const hist = leerNDobleHist();
+    if (sp && hist.length) sp.textContent = "doble " + sparkNDoble(hist.map(x => x.n));
+    const heat = $("#heatNDoble");
+    if (heat) heat.innerHTML = hist.length ? htmlHeatmapNDoble(hist, 28) : "";
   }
   // Diff de dos contextos del día (nDoble / t2 / OSM)
   const CTX_DIFF = { antes: null, ahora: null };
@@ -4470,6 +4471,78 @@ function tsvNDobleHist(hist) {
   return cab + "\n" + arr.map(x =>
     [(x.f || ""), x.n != null ? x.n : ""].join("\t")
   ).join("\n");
+}
+
+/**
+ * Agrega nDoble por día (máximo del día si hay varias instantáneas).
+ * Cambia decisión: ver en qué días del mes la doble presión fue peor.
+ */
+function serieNDoblePorDia(hist) {
+  const map = Object.create(null);
+  (hist || []).forEach(x => {
+    const f = x && x.f ? String(x.f).slice(0, 10) : null;
+    if (!f || !/^\d{4}-\d{2}-\d{2}$/.test(f)) return;
+    const n = Math.max(0, +x.n || 0);
+    if (map[f] == null || n > map[f]) map[f] = n;
+  });
+  return Object.keys(map).sort().map(f => ({ f: f, n: map[f] }));
+}
+
+/**
+ * Celdas de calendario (últimos `dias` días) con nDoble.
+ * nivel 0–4 para color CSS (0 = sin dato).
+ */
+function celdasHeatmapNDoble(hist, dias, hoyIso) {
+  const nDias = Math.max(7, Math.min(90, +dias || 28));
+  const porDia = Object.create(null);
+  serieNDoblePorDia(hist).forEach(x => { porDia[x.f] = x.n; });
+  const maxN = Math.max(1, ...Object.keys(porDia).map(k => porDia[k]));
+  let base;
+  if (hoyIso && /^\d{4}-\d{2}-\d{2}$/.test(hoyIso)) {
+    const p = hoyIso.split("-").map(Number);
+    base = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+  } else {
+    const n = new Date();
+    base = new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()));
+  }
+  const out = [];
+  for (let i = nDias - 1; i >= 0; i--) {
+    const d = new Date(base.getTime() - i * 86400000);
+    const f = d.toISOString().slice(0, 10);
+    const n = porDia[f] != null ? porDia[f] : null;
+    let nivel = 0;
+    if (n != null) {
+      if (n <= 0) nivel = 1;
+      else nivel = Math.min(4, 1 + Math.ceil((n / maxN) * 3));
+    }
+    out.push({ f: f, n: n, nivel: nivel });
+  }
+  return { celdas: out, maxN: maxN, nDias: nDias };
+}
+
+/** HTML del heatmap de nDoble (inline, sin red). */
+function htmlHeatmapNDoble(hist, dias, hoyIso) {
+  const hmap = celdasHeatmapNDoble(hist, dias, hoyIso);
+  if (!hmap.celdas.length) return "";
+  const colores = {
+    0: "var(--faint)",
+    1: "#2a4a3a",
+    2: "#3d6b4f",
+    3: "#c9a227",
+    4: "#c0392b"
+  };
+  let h = '<div class="note" style="margin:6px 0 4px">Calendario nDoble (máx del día; más oscuro/rojo = más doble presión)</div>';
+  h += '<div style="display:flex;flex-wrap:wrap;gap:3px;max-width:420px" role="img" aria-label="Heatmap nDoble">';
+  hmap.celdas.forEach(c => {
+    const bg = colores[c.nivel] || colores[0];
+    const title = c.f + (c.n != null ? (": " + c.n + " doble") : ": sin dato");
+    h += '<span title="' + title.replace(/"/g, "&quot;") + '" style="width:12px;height:12px;border-radius:2px;background:' +
+      bg + ';display:inline-block;opacity:' + (c.nivel ? "1" : "0.35") + '"></span>';
+  });
+  h += "</div>";
+  h += '<p class="stat-line" style="margin:4px 0 0;font-size:11px">' +
+    hmap.nDias + " d · máx " + hmap.maxN + " parque(s) en doble presión</p>";
+  return h;
 }
 
 /**
