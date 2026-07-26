@@ -1598,6 +1598,16 @@ function textoRankingT2(resumen, sla) {
   return lineas.join("\n");
 }
 
+/** TSV del ranking t2 para pegar en Sheets/Excel (sin obs ni personas). */
+function tsvRankingT2(resumen, sla) {
+  const rk = rankingDesatascarT2(resumen, sla);
+  const cab = "rank\tparque\tatrapadas\tmed_dias\tscore";
+  if (!rk.length) return cab + "\n";
+  return cab + "\n" + rk.map((r, i) =>
+    [i + 1, r.parque, r.atrapadaT2, r.medDiasT2 != null ? r.medDiasT2 : "", r.score]
+      .join("\t")).join("\n");
+}
+
 /**
  * Resumen del hueco Worker → Zoomable sobre el estado actual por turbina.
  * atrapada ≈ Worker×WTG − Zoomable cuando hay columna Worker (o inspeccionadas sin Zoomable si no).
@@ -2657,6 +2667,7 @@ function render() {
       Más turbinas y más antiguas suben en la lista. No es un KPI de productividad: es
       <em>dónde conviene empujar la subida a Zoomable hoy</em>.
       <button type="button" id="btnCopiarRankT2" style="font-size:12px;margin-left:8px">Copiar ranking</button>
+      <button type="button" id="btnTsvRankT2" style="font-size:12px;margin-left:6px" title="TSV para pegar en Sheets">Exportar ranking .tsv</button>
       <span class="stat-line" id="rankT2Msg"></span></p>`;
     h += tabla(
       [{ t: "#" }, { t: "Parque" }, { t: "Atrapadas", num: true }, { t: "Med. días", num: true },
@@ -2741,6 +2752,15 @@ function render() {
       } catch (e) {
         if (msg) msg.textContent = "No se pudo copiar. Seleccioná el texto a mano.";
       }
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
+    };
+  }
+  if ($("#btnTsvRankT2")) {
+    $("#btnTsvRankT2").onclick = () => {
+      const tsv = tsvRankingT2(met.resumen, opt.sla);
+      bajar(`prioridad-t2-${isoDia(new Date()) || "hoy"}.tsv`, "\uFEFF" + tsv, "text/tab-separated-values");
+      const msg = $("#rankT2Msg");
+      if (msg) msg.textContent = "TSV descargado.";
       setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
     };
   }

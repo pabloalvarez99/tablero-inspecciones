@@ -223,6 +223,7 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   <dl>
     <dt>Parque</dt><dd id="fParque">—</dd>
     <dt>Estado</dt><dd id="fEstado">—</dd>
+    <dt>Viento región</dt><dd id="fViento" title="Proxy regional ~100 m (no GWA punto a punto)">—</dd>
     <dt>Inspección</dt><dd id="fFecha">—</dd>
     <dt>En plataforma</dt><dd id="fZoom">—</dd>
     <dt>Espera</dt><dd id="fDias">—</dd>
@@ -1463,6 +1464,9 @@ function mostrarFicha(t) {
   $("#fParque").textContent = PARQUE.nombre;
   const et = { ok:["o","en plataforma"], pend:["c","esperando"], venc:["a","vencida"] }[t.estado] || ["i","—"];
   $("#fEstado").innerHTML = `<span class="chip ${et[0]}">${et[1]}</span>`;
+  const v = PARQUE.vientoEtq || (PARQUE.region ? vientoMedioRegion(PARQUE.region).etq : "");
+  const fv = $("#fViento");
+  if (fv) fv.textContent = v || "—";
   $("#fFecha").textContent = t.fecha ? fmtFecha(new Date(t.fecha + "T12:00:00")) : "—";
   $("#fZoom").textContent = t.zoomable ? fmtFecha(new Date(t.zoomable + "T12:00:00")) : "—";
   $("#fDias").textContent = t.estado === "ok" ? "—" : (t.dias || 0) + " días";

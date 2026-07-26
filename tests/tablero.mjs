@@ -69,7 +69,7 @@ globalThis.__T = {
   compararAlturasViento, lecturaContamClima, firmaJornadasClima,
   csvPronosticoDual, instantaneaClima, contrastarInstantaneasClima,
   parseWorker, enAppCaptura, estacionCadena, resumenHuecoT2, csvHuecoT2,
-  scoreDesatascarT2, rankingDesatascarT2, textoRankingT2, informeHuecoT2Html,
+  scoreDesatascarT2, rankingDesatascarT2, textoRankingT2, tsvRankingT2, informeHuecoT2Html,
   diffInstantaneas, scoreTotalT2,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
@@ -784,6 +784,14 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("texto ranking Echo primero", /1\. PE Echo/.test(txtRk), true);
   eq("texto ranking sin html", !/</.test(txtRk), true);
   eq("texto vacío", T.textoRankingT2([], 14), "Sin atrapadas t2.");
+  const tsv = T.tsvRankingT2([
+    { parque: "PE Echo", clave: "E", atrapadaT2: 19, medDiasT2: 20 },
+    { parque: "PE Costa", clave: "C", atrapadaT2: 3, medDiasT2: 5 }
+  ], 14);
+  eq("tsv cabecera", tsv.startsWith("rank\tparque"), true);
+  eq("tsv dos filas", tsv.trim().split("\n").length, 3);
+  eq("tsv Echo primero", /PE Echo/.test(tsv.split("\n")[1]), true);
+  eq("tsv vacío seguro", T.tsvRankingT2([], 14).startsWith("rank\t"), true);
 
   const htmlT2 = T.informeHuecoT2Html(bT2.filas, mT2, opt);
   eq("html t2 doctype", /<!doctype html>/i.test(htmlT2), true);
