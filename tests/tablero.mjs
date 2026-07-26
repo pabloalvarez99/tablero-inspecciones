@@ -64,7 +64,7 @@ globalThis.__T = {
   parseDelimited, sniffDelim, autoMap, construir, validar, metricas,
   parseFecha, parseDur, clasificar, minutosDelTexto, normWtg, expandirListaWtg, informe, informeHtml, tabla, huellaDe,
   serializarReglasCausa, parsearReglasCausa, diffReglasCausa, chispa, estimarCampana,
-  calendarioContaminadas, heatmapContaminadas,
+  calendarioContaminadas, heatmapContaminadas, CONSULTAS,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
@@ -453,6 +453,28 @@ console.log("— estimador de campaña —");
   eq("estima productivas", e && e.productivas > 0, true);
   eq("calendario ≥ productivas", e && e.calendario >= e.productivas, true);
   eq("sin n no estima", T.estimarCampana(0, r), null);
+}
+
+console.log("— consultas de drill-down —");
+{
+  const C = T.CONSULTAS;
+  const filas = [
+    { nFila: 1, clave: "PEA", parque: "PE A", wtg: "WTG-01", fecha: new Date(2026, 5, 1), zoomable: new Date(2026, 5, 10), standbyMin: 0 },
+    { nFila: 2, clave: "PEA", parque: "PE A", wtg: "WTG-02", fecha: new Date(2026, 5, 2), zoomable: null, standbyMin: 60 },
+    { nFila: 3, clave: "PEB", parque: "PE B", wtg: "WTG-01", fecha: new Date(2026, 5, 20), zoomable: null, standbyMin: 265 },
+  ];
+  const met = {
+    jornadas: [
+      { fecha: new Date(2026, 5, 20), parque: "PE B", contaminada: true },
+      { fecha: new Date(2026, 5, 1), parque: "PE A", contaminada: false },
+    ]
+  };
+  const errs = [{ sev: "bad", fila: 2, cod: "DUPLICADO" }, { sev: "warn", fila: 3, cod: "X" }];
+  eq("plataforma solo subidas", filas.filter(f => C.plataforma(f, "")).length, 1);
+  eq("pend sin zoomable", filas.filter(f => C.pend(f, "")).length, 2);
+  eq("contam solo día sucio", filas.filter(f => C.contam(f, "", filas, {}, met)).map(f => f.nFila), [3]);
+  eq("errores solo sev bad", filas.filter(f => C.errores(f, "", filas, {}, met, errs)).map(f => f.nFila), [2]);
+  eq("standby con horas", filas.filter(f => C.standby(f, "")).length, 2);
 }
 
 console.log("— heatmap de jornadas contaminadas —");

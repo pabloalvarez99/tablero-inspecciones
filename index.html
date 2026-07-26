@@ -2409,13 +2409,14 @@ function render() {
   const tasaRe = met.totWtg ? met.reinspecciones / met.totWtg : 0;
   const abrible = (etq, v, n, cls, q) =>
     ro(etq, v, n ? `<button class="cifra" data-ver="${q}">${n}</button>` : "", cls);
+  const nErr = errs.filter(e => e.sev === "bad").length;
   $("#readouts").innerHTML =
     abrible("Turbinas", met.totWtg, `${met.vuelos} vuelos reales`, "", "todas") +
-    ro("En plataforma", met.totZoom, met.totWtg ? `${(met.totZoom / met.totWtg * 100).toFixed(0)}% del total` : "", "o") +
+    abrible("En plataforma", met.totZoom, met.totWtg ? `${(met.totZoom / met.totWtg * 100).toFixed(0)}% del total` : "", "o", "plataforma:") +
     abrible("Pendientes", met.totPend, "con reloj corriendo", met.totPend ? "c" : "o", "pend:") +
     abrible("Vencidas", venc, `más de ${opt.sla} días`, venc ? "a" : "o", "vencidas:") +
     abrible("Reinspecciones", met.reinspecciones, `${(tasaRe * 100).toFixed(0)}% de las turbinas`, tasaRe > .15 ? "c" : "", "reinsp:") +
-    ro("Errores", errs.filter(e => e.sev === "bad").length, "a corregir", errs.some(e => e.sev === "bad") ? "a" : "o") +
+    abrible("Errores", nErr, "a corregir", nErr ? "a" : "o", "errores:") +
     abrible("Standby", fmtHoras(met.totStandby), opt.standbyDia ? "sumado por jornada" : "suma cruda", "c", "standby");
   animarLecturas();
 
@@ -2727,7 +2728,7 @@ function render() {
       ${ro("Jornadas", j.n, "días con actividad")}
       ${ro("Entrada al parque", fmtHoras(j.entradaMediana), "mediana, ya sin el standby")}
       ${ro("Salto entre turbinas", fmtHoras(j.saltoMedio), `${j.nSaltos} saltos`)}
-      ${ro("Traslado contaminado", j.contaminadas, "jornadas donde el traslado era espera", j.contaminadas ? "c" : "o")}
+      ${abrible("Traslado contaminado", j.contaminadas, "jornadas donde el traslado era espera · ver filas", j.contaminadas ? "c" : "o", "contam:")}
     </div>`;
 
     if (j.contaminadas) {
@@ -3100,6 +3101,7 @@ const delParque = (f, arg) => !arg || f.clave === arg || f.clave.startsWith(arg 
 const CONSULTAS = {
   parque: delParque,
   pend:   (f, arg) => delParque(f, arg) && !f.zoomable,
+  plataforma: (f, arg) => delParque(f, arg) && !!f.zoomable,
   reinsp: (f, arg, todas) => {
     if (!delParque(f, arg) || !f.wtg || !f.fecha) return false;
     const mismas = todas.filter(x => x.clave === f.clave && x.wtg === f.wtg && x.fecha);
@@ -3109,21 +3111,36 @@ const CONSULTAS = {
     delParque(f, arg) && !f.zoomable && f.fecha && diffDias(f.fecha, hoy()) >= opt.sla,
   standby: (f, arg) => delParque(f, arg) && f.standbyMin > 0,
   causa:   (f, arg) => f.causa && f.causa.cod === arg,
+  // Filas de jornadas donde traslado ≈ standby (±30 min).
+  contam: (f, arg, todas, opt, met) => {
+    if (!f.fecha || !f.parque) return false;
+    if (arg && !delParque(f, arg)) return false;
+    const js = (met && met.jornadas) || [];
+    const t = f.fecha.getTime();
+    return js.some(j => j.contaminada && j.fecha && j.fecha.getTime() === t &&
+      claveParque(j.parque) === f.clave);
+  },
+  errores: (f, arg, todas, opt, met, errs) => {
+    const list = errs || [];
+    return list.some(e => e.sev === "bad" && e.fila === f.nFila);
+  },
   todas:   () => true
 };
 
 const TITULOS = {
   parque: "Turbinas del parque", pend: "Pendientes de subir",
+  plataforma: "En plataforma",
   reinsp: "Reinspecciones", vencidas: "Vencidas", standby: "Con standby",
-  causa: "Standby por causa", todas: "Todas las filas"
+  causa: "Standby por causa", contam: "Jornadas con traslado contaminado",
+  errores: "Filas con error de datos", todas: "Todas las filas"
 };
 
 function abrirHoja(clave) {
   if (!ESTADO) return;
   const [tipo, arg] = clave.split(":");
   const fn = CONSULTAS[tipo]; if (!fn) return;
-  const { filas, opt } = ESTADO;
-  const sel = filas.filter(f => fn(f, arg || "", filas, opt));
+  const { filas, opt, met, errs } = ESTADO;
+  const sel = filas.filter(f => fn(f, arg || "", filas, opt, met, errs));
 
   const nombre = arg && ESTADO.met.resumen.find(r => r.clave === arg || r.clave.startsWith(arg + "#"));
   HOJA = { clave, filas: sel };

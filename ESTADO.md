@@ -16,7 +16,7 @@
 
 ```
 node tests/todas.mjs
-→ 334 ok (146 tablero + 91 sheets + 43 mapa + 33 xlsx + 21 clima)
+→ 339 ok (151 tablero + 91 sheets + 43 mapa + 33 xlsx + 21 clima)
 ```
 
 ## Entregado en este loop
@@ -24,30 +24,31 @@ node tests/todas.mjs
 | # | Mejora | Evidencia |
 |---|--------|-----------|
 | 1–17 | (checkpoint previo) | ESTADO anterior |
-| 18 | **Estimador de campaña en correo GS** + ritmo cronológico (fix bug) | `estimarCampana_` · mejor/peor caso |
+| 18 | **Estimador de campaña en correo GS** + ritmo cronológico (fix bug) | `estimarCampana_` |
 | 19 | **Heatmap jornadas contaminadas** por mes | pestaña Jornada |
-| 20 | **Diff preview** al importar reglas de causa | `diffReglasCausa` + confirm |
-| 21 | **Listar días contaminados** en correo GS | fechas accionables en el mail |
-| 22 | **Desfase mediano OSM↔demo** (m) al cargar Overpass | `haversineM` · `desfaseOsmDemo` |
+| 20 | **Diff preview** al importar reglas de causa | `diffReglasCausa` |
+| 21 | **Listar días contaminados** en correo GS | fechas en el mail |
+| 22 | **Desfase mediano OSM↔demo** (m) | `desfaseOsmDemo` |
+| 23 | **Drill-down** plataforma / errores / contam | `CONSULTAS` + KPIs clicables |
 
 ## Siguiente en la cola (paso 3)
 
-1. Drill-down universal en KPIs que aún no abren hoja  
-2. Open-Meteo histórico cruzado con días contaminados  
-3. Modo “reemplazar todo” al importar reglas (diff simétrico)  
-4. Export heatmap contaminación en el informe HTML  
+1. Open-Meteo histórico × días contaminados  
+2. Re-anclar layout demo al centroide OSM (opcional)  
+3. Modo “reemplazar todo” al importar reglas  
+4. % jornadas contaminadas del mes en correo GS  
 
 ### Ideas nuevas (esta vuelta)
 
-1. Usar el desfase OSM para **re-anclar** el layout demo al centroide OSM (opcional, un clic).  
-2. En el correo GS, un renglón “% jornadas contaminadas este mes” como KPI de calidad de dato.  
-3. Checklist: QR local (canvas) con hash del estado del pre-vuelo para auditar versiones.
+1. Usar desfase OSM para re-anclar layout demo al centroide público (un clic).  
+2. KPI “% jornadas contaminadas este mes” en el correo Sheets.  
+3. Checklist: QR local (canvas) con hash del estado del pre-vuelo.
 
 ### API / fuente
 
-- Overpass + desfase mediano en m.  
-- Siguiente: **Open-Meteo Archive** (ya hay cliente clima) × días con `contaminada` para ver si el “traslado largo” coincide con niebla/viento real.  
-- Global Wind Atlas si hace falta capa de recurso a largo plazo.
+- Overpass + desfase m.  
+- Siguiente: **Open-Meteo Archive** × días `contaminada` (niebla/viento real vs traslado inflado).  
+- Global Wind Atlas si hace falta recurso a largo plazo.
 
 ## Cómo seguir
 
