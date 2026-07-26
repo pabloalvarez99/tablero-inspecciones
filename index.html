@@ -2606,7 +2606,7 @@ function render() {
   h += `<h3 class="blk">Por parque</h3>`;
   h += tabla(
     [{ t: "Parque" }, { t: "Turbinas", num: true }, { t: "Subidas", num: true }, { t: "Atrap. t2", num: true },
-     { t: "Pendientes", num: true },
+     { t: "Med. t2", num: true }, { t: "Pendientes", num: true },
      { t: "Antigüedad" }, { t: "Avance" }, { t: "Reinsp.", num: true }, { t: "Standby", num: true },
      { t: "Duración med.", num: true }, { t: "Primera" }, { t: "Última" }],
     met.resumen.map(r => [
@@ -2616,6 +2616,11 @@ function render() {
       (r.atrapadaT2 || 0)
         ? `<button class="cifra" data-ver="atrapada:${esc(r.clave)}" title="Ver atrapadas t2"><span class="chip ${(r.atrapadaT2 || 0) > 5 ? "a" : "c"}">${r.atrapadaT2}</span></button>`
         : `<span class="chip o">0</span>`,
+      r.medDiasT2 != null
+        ? (r.medDiasT2 >= opt.sla
+          ? `<span class="chip a">${r.medDiasT2} d</span>`
+          : `${r.medDiasT2} d`)
+        : "—",
       r.pend
         ? `<button class="cifra" data-ver="pend:${esc(r.clave)}" title="Ver las filas"><span class="chip ${r.pend > 5 ? "a" : "c"}">${r.pend}</span></button>`
         : `<span class="chip o">0</span>`,
@@ -2628,7 +2633,7 @@ function render() {
       r.durMediana ? fmtHoras(r.durMediana) : "—",
       fmtFecha(r.primera), fmtFecha(r.ultima)
     ]).concat([Object.assign(
-      ["<strong>TOTAL</strong>", met.totWtg, met.totZoom, met.totAtrapadaT2 || 0, met.totPend, "",
+      ["<strong>TOTAL</strong>", met.totWtg, met.totZoom, met.totAtrapadaT2 || 0, "—", met.totPend, "",
        `${(pctG * 100).toFixed(0)}%`, met.reinspecciones, fmtHoras(met.totStandby),
        met.durMediana ? fmtHoras(met.durMediana) : "—", "", ""], { _cls: "tot" })]));
 
