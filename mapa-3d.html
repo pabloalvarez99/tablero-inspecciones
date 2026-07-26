@@ -317,7 +317,13 @@ function avisar(t, ms) {
   clearTimeout(avisar.t);
   avisar.t = setTimeout(() => a.classList.remove("on"), ms || 5200);
 }
-const cargando = on => $("#cargando").classList.toggle("on", !!on);
+/** Indicador de espera. Admite un texto: "cargando…" a secas no dice qué se
+    está esperando ni si la culpa es de un servicio externo lento. */
+function cargando(on, texto) {
+  const el = $("#cargando");
+  el.textContent = texto || "cargando…";
+  el.classList.toggle("on", !!on);
+}
 
 /* ── Datos ─────────────────────────────────────────────────── */
 const VERSION_TRASPASO = 2;
@@ -2367,10 +2373,24 @@ function construirTerreno() {
     // Pendiente fuerte → roca; micro-variación por posición (evita “plástico”).
     const roca = [0.36, 0.36, 0.37];
     const noise = (Math.sin(x*17.1 + z*13.7) * Math.cos(x*9.3 - z*11.2)) * 0.035;
+
+    /* Oclusión ambiental por concavidad. Un vértice más bajo que su entorno
+       recibe menos cielo: es lo que hace que quebradas y vaguadas se lean.
+       Sin esto el primer plano queda plano y lavado, porque la luz difusa
+       sola no distingue un hoyo de una loma. */
+    let vecinos = 0, n4 = 0;
+    for (const [di, dj] of [[-2,0],[2,0],[0,-2],[0,2],[-1,-1],[1,1],[-1,1],[1,-1]]) {
+      const ii = i+di, jj = j+dj;
+      if (ii < 0 || ii >= n || jj < 0 || jj >= n) continue;
+      vecinos += hs[ii*n+jj]; n4++;
+    }
+    const conc = n4 ? (vecinos / n4 - h) / Math.max(1, rango * 0.06) : 0;
+    const ao = 1 - Math.min(0.42, Math.max(0, conc) * 0.38);
+
     col.push(
-      Math.min(1, base[0] + (roca[0]-base[0])*pend*0.85 + noise),
-      Math.min(1, base[1] + (roca[1]-base[1])*pend*0.85 + noise*0.7),
-      Math.min(1, base[2] + (roca[2]-base[2])*pend*0.85 + noise*0.5)
+      Math.min(1, (base[0] + (roca[0]-base[0])*pend*0.85 + noise) * ao),
+      Math.min(1, (base[1] + (roca[1]-base[1])*pend*0.85 + noise*0.7) * ao),
+      Math.min(1, (base[2] + (roca[2]-base[2])*pend*0.85 + noise*0.5) * ao)
     );
   }
 
@@ -2886,7 +2906,7 @@ async function verAcceso() {
     return;
   }
   const c = centroDe(PARQUE.turbinas);
-  cargando(true);
+  cargando(true, "calculando el acceso");
   try {
     const lug = await gmaps("cercanos", {
       location: c.lat + "," + c.lon, radius: "50000", type: "locality", language: "es"
@@ -3034,7 +3054,7 @@ let MAPA = null;
 
 async function arrancarGoogle(tipo) {
   if (!CFG.mapsKey) { avisar("No hay clave de Google configurada en este despliegue."); return false; }
-  cargando(true);
+  cargando(true, "cargando Google Maps");
   try {
     await cargarGoogle(CFG.mapsKey);
     cancelAnimationFrame(G.raf);
@@ -3367,10 +3387,19 @@ function colocarPinsOsm() {
   }
 }
 
-async function fetchOverpassQL(q) {
+/* Overpass es público, gratuito y a veces se satura: una consulta puede tardar
+   minutos o no volver nunca. Sin tiempo límite la interfaz se quedaba en
+   "cargando" para siempre, sin forma de salir. */
+const OVERPASS_MS = 45000;
+
+async function fetchOverpassQL(q, ms) {
   if (!q) throw new Error("consulta vacía");
+  const tope = ms || OVERPASS_MS;
   let lastErr = null;
+
   for (const url of OVERPASS_URLS) {
+    const ctl = new AbortController();
+    const reloj = setTimeout(() => ctl.abort(), tope);
     try {
       const r = await fetch(url, {
         method: "POST",
@@ -3378,19 +3407,30 @@ async function fetchOverpassQL(q) {
           "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
           "Accept": "application/json"
         },
-        body: "data=" + encodeURIComponent(q)
+        body: "data=" + encodeURIComponent(q),
+        signal: ctl.signal
       });
-      if (!r.ok) { lastErr = new Error("HTTP " + r.status); continue; }
+      if (!r.ok) {
+        // 429 y 504 son los que devuelve cuando está saturado.
+        lastErr = new Error(r.status === 429 ? "Overpass saturado (429)"
+                          : r.status === 504 ? "Overpass agotó su propio tiempo (504)"
+                          : "HTTP " + r.status);
+        continue;
+      }
       const text = await r.text();
       let j;
       try { j = JSON.parse(text); }
       catch (e) { lastErr = new Error("respuesta no JSON"); continue; }
       return parsearOverpass(j);
     } catch (e) {
-      lastErr = e;
+      lastErr = e.name === "AbortError"
+        ? new Error(`sin respuesta en ${Math.round(tope / 1000)} s`)
+        : e;
+    } finally {
+      clearTimeout(reloj);
     }
   }
-  throw lastErr || new Error("Overpass no respondió");
+  throw new Error("Overpass no respondió: " + (lastErr ? lastErr.message : "causa desconocida"));
 }
 
 async function fetchOverpass(lat, lon, radioM) {
@@ -3413,7 +3453,7 @@ async function cargarOsmPais() {
       await toggleVistaPais();
     }
   }
-  cargando(true);
+  cargando(true, "consultando OpenStreetMap · todo Chile, puede tardar");
   try {
     let pts = [];
     try {
@@ -3505,7 +3545,7 @@ async function toggleOsm() {
     $("#selMotor").value = "satelite";
     await aplicarMotor();
   }
-  cargando(true);
+  cargando(true, "consultando OpenStreetMap · hasta 45 s");
   try {
     // Radio ~8 km: cubre un parque mediano sin bajar medio Chile.
     const pts = await fetchOverpass(c.lat, c.lon, 8000);
@@ -3574,7 +3614,7 @@ async function arrancarPropio() {
   $("#mapa").hidden = true;
   $("#lienzo").hidden = false;
   $("#modo").textContent = "terreno propio";
-  cargando(true);
+  cargando(true, "levantando el terreno");
   try {
     if (!G.listo) { iniciarGL(); construirTurbina(); construirSombra(); armarCamara(); }
     ELEV = await traerElevacion(bboxDe(PARQUE.turbinas));
