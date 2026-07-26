@@ -3519,6 +3519,12 @@ function render() {
     <button type="button" id="btnSnapAvance" style="margin-left:10px;font-size:12px" title="Guarda conteos (incl. score t2 y nDoble) para comparar después. Sin filas ni personas.">Guardar instantánea</button>
     <button type="button" id="btnContextoOp" style="margin-left:6px;font-size:12px" title="Descarga instantánea + conteos (nDoble). Solo números, sin planilla.">Contexto del día</button>
     <button type="button" id="btnPackDiario" style="margin-left:6px;font-size:12px" title="Un JSON: contexto + ranking t2 + ranking doble + hist nDoble. Sin planilla.">Pack diario</button>
+    <label style="margin-left:8px;font-size:11px;cursor:pointer" for="filePackAntes" title="Pack diario anterior">Pack antes…</label>
+    <input type="file" id="filePackAntes" accept=".json,application/json" style="display:none">
+    <label style="margin-left:4px;font-size:11px;cursor:pointer" for="filePackAhora" title="Pack diario actual">Pack ahora…</label>
+    <input type="file" id="filePackAhora" accept=".json,application/json" style="display:none">
+    <button type="button" id="btnDiffPack" style="margin-left:4px;font-size:11px" title="Compara dos packs diarios (contexto + rankings).">Diff packs</button>
+    <div id="diffPackOut" style="margin-top:6px"></div>
     <label style="margin-left:12px;font-size:12px;cursor:pointer" title="Si está activo, al cerrar o recargar se guarda el ranking t2 en este navegador (solo conteos) para «vs última».">
       <input type="checkbox" id="chkAutoRankSnap"> Auto-guardar ranking al salir
     </label>
@@ -3886,6 +3892,78 @@ function render() {
           " (t2:" + nT2 + " · doble:" + nDob +
           (pack.contexto.conteoOsm ? " · OSM" : "") + ").";
       }
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 5000);
+    };
+  }
+  const PACK_DIFF = { antes: null, ahora: null };
+  function leerPackFile(file) {
+    return file.text().then(txt => parsePackDiario(txt));
+  }
+  if ($("#filePackAntes")) {
+    $("#filePackAntes").onchange = async e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!f) return;
+      const msg = $("#snapAvanceMsg");
+      try {
+        const p = await leerPackFile(f);
+        if (!p.ok) { if (msg) msg.textContent = p.mensaje; return; }
+        PACK_DIFF.antes = p.pack;
+        if (msg) msg.textContent = "Pack antes: " + (p.pack.exportado || f.name);
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 3500);
+      } catch (err) {
+        if (msg) msg.textContent = "No se pudo leer el pack.";
+      }
+    };
+  }
+  if ($("#filePackAhora")) {
+    $("#filePackAhora").onchange = async e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!f) return;
+      const msg = $("#snapAvanceMsg");
+      try {
+        const p = await leerPackFile(f);
+        if (!p.ok) { if (msg) msg.textContent = p.mensaje; return; }
+        PACK_DIFF.ahora = p.pack;
+        if (msg) msg.textContent = "Pack ahora: " + (p.pack.exportado || f.name);
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 3500);
+      } catch (err) {
+        if (msg) msg.textContent = "No se pudo leer el pack.";
+      }
+    };
+  }
+  if ($("#btnDiffPack")) {
+    $("#btnDiffPack").onclick = () => {
+      const msg = $("#snapAvanceMsg");
+      const out = $("#diffPackOut");
+      let ahora = PACK_DIFF.ahora;
+      if (!ahora && ESTADO && ESTADO.met) {
+        const p = packDiarioOperativo({ snap: instantanea(), sla: opt.sla });
+        if (p.ok) ahora = p;
+      }
+      if (!PACK_DIFF.antes || !ahora) {
+        if (msg) msg.textContent = "Cargá «Pack antes». «Ahora» usa el tablero si falta.";
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
+        return;
+      }
+      const dif = diffPackDiario(PACK_DIFF.antes, ahora);
+      if (!dif.ok) {
+        if (msg) msg.textContent = dif.mensaje || "Error al comparar packs.";
+        return;
+      }
+      let h = "";
+      if (dif.contexto && dif.contexto.ok) h += htmlDiffContextos(dif.contexto);
+      if (dif.rankingT2 && dif.rankingT2.ok) {
+        h += '<p class="note" style="margin-top:8px"><b>Ranking t2:</b> ' +
+          esc(dif.rankingT2.titulo) + " (Δ atr " +
+          (dif.rankingT2.dAtr > 0 ? "+" : "") + dif.rankingT2.dAtr + ").</p>";
+      }
+      if (dif.rankingDoble && dif.rankingDoble.ok) {
+        h += htmlDiffRankingDoble(dif.rankingDoble);
+      }
+      if (out) out.innerHTML = h || '<p class="note">' + esc(dif.titulo) + "</p>";
+      if (msg) msg.textContent = dif.titulo;
       setTimeout(() => { if (msg) msg.textContent = ""; }, 5000);
     };
   }
