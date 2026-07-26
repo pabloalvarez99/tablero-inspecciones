@@ -1185,13 +1185,15 @@ function enviarResumen() {
     const umbral = CFG.umbralContamMes != null ? CFG.umbralContamMes : 25;
     if (nMes && pctMes >= umbral) prefijoAsunto = '[Calidad dato] ';
   }
-  // Prefijo [Subida] si el hueco t2 supera el umbral (prioridad operativa).
+  // Prefijo [Subida] si el hueco t2 supera el umbral. Si ya hay [Calidad dato],
+  // se concatena después (la calidad de registro manda en el triage del correo).
   if (m.totAtrapadaT2 > 0 && m.totWtg > 0) {
     const pctT2 = Math.round(m.totAtrapadaT2 / m.totWtg * 100);
     const uT2 = CFG.umbralAtrapadaT2 != null ? CFG.umbralAtrapadaT2 : 15;
-    if (pctT2 >= uT2 && !prefijoAsunto) prefijoAsunto = '[Subida] ';
-    else if (pctT2 >= uT2 && prefijoAsunto.indexOf('[Subida]') < 0) {
-      prefijoAsunto = '[Subida] ' + prefijoAsunto;
+    if (pctT2 >= uT2 && prefijoAsunto.indexOf('[Subida]') < 0) {
+      prefijoAsunto = prefijoAsunto
+        ? prefijoAsunto.replace(/\s+$/, '') + ' [Subida] '
+        : '[Subida] ';
     }
   }
 
