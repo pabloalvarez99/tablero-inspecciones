@@ -33,7 +33,7 @@ globalThis.__M = {
   centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS, tamanoPinPais,
   vientoMedioRegion, vientoMedioPunto, vientoDeParque, colorVientoClase, debeMostrarPinPais,
   consultaOverpassViento, parsearOverpass, OVERPASS_URLS,
-  haversineM, desfaseOsmDemo, centroidePts, reanclarLayout,
+  haversineM, desfaseOsmDemo, compararDensidadOsm, centroidePts, reanclarLayout,
   aplicarOffsetTurbinas, aplicarOffsetsGuardados,
   cargarOffsetsOsm, guardarOffsetOsm, borrarOffsetOsm,
   KEY_OFFSETS_OSM, _store
@@ -286,6 +286,26 @@ console.log("— desfase OSM vs demo —");
   eq("min ≤ mediana ≤ max", des.min <= des.mediana && des.mediana <= des.max, true);
   eq("vacío sin osm", M.desfaseOsmDemo(demo, []).n, 0);
   eq("vacío sin demo", M.desfaseOsmDemo([], osm).mediana, null);
+
+  // Densidad demo vs OSM
+  const denOk = M.compararDensidadOsm(demo, osm);
+  eq("densidad nDemo", denOk.nDemo, 2);
+  eq("densidad nOsm", denOk.nOsm, osm.length);
+  eq("densidad ratio 1 si mismo n", denOk.nOsm === 2 ? denOk.ratio : denOk.ratio != null, denOk.nOsm === 2 ? 1 : true);
+  const denMasOsm = M.compararDensidadOsm(demo, [
+    { lat: -22.50, lon: -68.70 }, { lat: -22.51, lon: -68.71 },
+    { lat: -22.52, lon: -68.72 }, { lat: -22.53, lon: -68.73 },
+    { lat: -22.54, lon: -68.74 }
+  ]);
+  eq("densidad OSM > demo delta+", denMasOsm.delta > 0, true);
+  eq("densidad lectura incompleto demo", /incompleto|más generadores/i.test(denMasOsm.lectura), true);
+  const denPocoOsm = M.compararDensidadOsm(
+    [{ lat: -22.5, lon: -68.7 }, { lat: -22.51, lon: -68.71 }, { lat: -22.52, lon: -68.72 }, { lat: -22.53, lon: -68.73 }],
+    [{ lat: -22.5, lon: -68.7 }]
+  );
+  eq("densidad OSM < demo", denPocoOsm.delta < 0, true);
+  eq("densidad sin osm", M.compararDensidadOsm(demo, []).nOsm, 0);
+  eq("densidad vacía lectura", /Sin/.test(M.compararDensidadOsm([], []).lectura), true);
 }
 
 console.log("— re-anclar layout a centroide OSM —");

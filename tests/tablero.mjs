@@ -878,6 +878,13 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("diff textos ok", dTxt.ok, true);
   eq("diff textos Echo bajó", dTxt.porParque.find(p => p.parque === "PE Echo").dAtr, -11);
   eq("diff textos basura", T.diffTsvRankingT2Textos("xxx", tsvAhora).ok, false);
+  // Guardar ranking local sin descargar (misma API que el botón «Guardar ranking»)
+  const g2 = T.guardarRankingT2Local(
+    T.filasDesdeRankingT2([{ parque: "Z", atrapadaT2: 4, medDiasT2: 2, score: 4.6 }]),
+    "2026-07-20"
+  );
+  eq("guardar rank botón ok", g2.ok, true);
+  eq("cargar tras guardar rank", T.cargarRankingT2Local().filas[0].parque, "Z");
 
   const htmlT2 = T.informeHuecoT2Html(bT2.filas, mT2, opt);
   eq("html t2 doctype", /<!doctype html>/i.test(htmlT2), true);

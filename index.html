@@ -800,6 +800,26 @@ También puedes arrastrar un .csv o .tsv exportado desde la planilla
     <div class="fuentes" id="fuentes" hidden></div>
   </div>
 
+  <div class="legend">
+    <h2>Comparar rankings t2</h2>
+    <span class="aside">sin planilla · solo conteos de dos exportaciones</span>
+  </div>
+  <div class="panel" id="panelDiffRankLibre">
+    <p class="note" style="margin-top:0">Pegá o abrí dos TSV del ranking (correo GS o «Exportar ranking .tsv»).
+      Sirve para ver qué parque empeoró entre dos semanas sin volver a cargar la planilla.</p>
+    <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center">
+      <label class="btn" for="fileRankAntes" tabindex="0" style="cursor:pointer">TSV anterior…</label>
+      <input type="file" id="fileRankAntes" accept=".tsv,.txt,.csv" style="display:none">
+      <span class="stat-line" id="rankAntesNom" style="min-width:8em">—</span>
+      <label class="btn" for="fileRankAhora" tabindex="0" style="cursor:pointer">TSV actual…</label>
+      <input type="file" id="fileRankAhora" accept=".tsv,.txt,.csv" style="display:none">
+      <span class="stat-line" id="rankAhoraNom" style="min-width:8em">—</span>
+      <button type="button" id="btnDiffRankLibre" class="go">Comparar los dos</button>
+      <span class="stat-line" id="diffRankLibreMsg"></span>
+    </div>
+    <div id="diffRankLibre" style="margin-top:10px"></div>
+  </div>
+
   <section id="stepMap" hidden>
     <div class="legend">
       <h2>Columnas</h2>
@@ -3007,6 +3027,7 @@ function render() {
       <em>dónde conviene empujar la subida a Zoomable hoy</em>.
       <button type="button" id="btnCopiarRankT2" style="font-size:12px;margin-left:8px">Copiar ranking</button>
       <button type="button" id="btnTsvRankT2" style="font-size:12px;margin-left:6px" title="TSV para pegar en Sheets">Exportar ranking .tsv</button>
+      <button type="button" id="btnGuardarRankLocal" style="font-size:12px;margin-left:6px" title="Guarda solo conteos en este navegador para «vs última», sin descargar archivo.">Guardar ranking</button>
       <label class="btn" for="fileRankTsv" tabindex="0" style="font-size:12px;margin-left:6px;cursor:pointer" title="Compará un TSV exportado antes con el ranking actual. Solo conteos, sin planilla.">Comparar con .tsv</label>
       <input type="file" id="fileRankTsv" accept=".tsv,.txt,.csv" style="display:none">
       <button type="button" id="btnRankVsUltima" style="font-size:12px;margin-left:6px" title="Compara con el último ranking exportado o guardado en este navegador (solo conteos).">vs última</button>
@@ -3133,6 +3154,20 @@ function render() {
       const msg = $("#rankT2Msg");
       if (msg) msg.textContent = "TSV descargado y guardado para «vs última».";
       setTimeout(() => { if (msg) msg.textContent = ""; }, 3500);
+    };
+  }
+  if ($("#btnGuardarRankLocal")) {
+    $("#btnGuardarRankLocal").onclick = () => {
+      const filas = filasDesdeRankingT2(rankingDesatascarT2(met.resumen, opt.sla));
+      const dia = isoDia(new Date()) || "hoy";
+      const g = guardarRankingT2Local(filas, dia);
+      const msg = $("#rankT2Msg");
+      if (msg) {
+        msg.textContent = g.ok
+          ? ("Ranking guardado (" + filas.length + " parques · " + dia + "). Usá «vs última» después.")
+          : (g.mensaje || "No se pudo guardar.");
+      }
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
     };
   }
   if ($("#btnRankVsUltima")) {
@@ -5920,6 +5955,85 @@ $("#file").onchange = async e => {
 document.querySelector('label[for="file"]').addEventListener("keydown", e => {
   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#file").click(); }
 });
+
+/* Diff de dos TSV de ranking sin planilla (panel de entrada). */
+const RANK_LIBRE = { antes: null, ahora: null, nomAntes: "", nomAhora: "" };
+function leerArchivoTexto(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ""));
+    r.onerror = () => reject(new Error("lectura"));
+    r.readAsText(file, "utf-8");
+  });
+}
+function pintarDiffRankLibre() {
+  const box = $("#diffRankLibre");
+  const msg = $("#diffRankLibreMsg");
+  if (!RANK_LIBRE.antes || !RANK_LIBRE.ahora) {
+    if (msg) msg.textContent = "Falta elegir los dos archivos.";
+    return;
+  }
+  const dif = diffTsvRankingT2Textos(RANK_LIBRE.antes, RANK_LIBRE.ahora);
+  if (!dif.ok) {
+    if (msg) msg.textContent = dif.mensaje || "No se pudo comparar.";
+    if (box) box.innerHTML = "";
+    return;
+  }
+  if (msg) {
+    msg.textContent = (RANK_LIBRE.nomAntes || "anterior") + " → " + (RANK_LIBRE.nomAhora || "actual");
+  }
+  if (box) box.innerHTML = htmlDiffRankingT2(dif);
+  const btnCopy = $("#btnCopiarDiffRank");
+  if (btnCopy) {
+    btnCopy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(textoDiffRankingT2(dif));
+        if (msg) msg.textContent = "Diff copiado.";
+      } catch (err) {
+        if (msg) msg.textContent = "No se pudo copiar.";
+      }
+    };
+  }
+}
+if ($("#fileRankAntes")) {
+  $("#fileRankAntes").onchange = async e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try {
+      RANK_LIBRE.antes = await leerArchivoTexto(f);
+      RANK_LIBRE.nomAntes = f.name;
+      const n = $("#rankAntesNom");
+      if (n) n.textContent = f.name;
+      const msg = $("#diffRankLibreMsg");
+      if (msg) msg.textContent = "Anterior listo.";
+    } catch (err) {
+      const msg = $("#diffRankLibreMsg");
+      if (msg) msg.textContent = "No se pudo leer el TSV anterior.";
+    }
+  };
+}
+if ($("#fileRankAhora")) {
+  $("#fileRankAhora").onchange = async e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try {
+      RANK_LIBRE.ahora = await leerArchivoTexto(f);
+      RANK_LIBRE.nomAhora = f.name;
+      const n = $("#rankAhoraNom");
+      if (n) n.textContent = f.name;
+      const msg = $("#diffRankLibreMsg");
+      if (msg) msg.textContent = "Actual listo.";
+    } catch (err) {
+      const msg = $("#diffRankLibreMsg");
+      if (msg) msg.textContent = "No se pudo leer el TSV actual.";
+    }
+  };
+}
+if ($("#btnDiffRankLibre")) {
+  $("#btnDiffRankLibre").onclick = () => pintarDiffRankLibre();
+}
 
 const ta = $("#raw");
 ta.addEventListener("paste", () => setTimeout(() => cargar(ta.value), 0));

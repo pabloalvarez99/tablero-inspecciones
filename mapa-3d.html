@@ -799,6 +799,47 @@ function desfaseOsmDemo(turbinas, osm) {
   };
 }
 
+/**
+ * Densidad demo vs OSM: cuántos generadores públicos hay frente al layout
+ * inventado. Cambia la lectura del ancla: no solo “está lejos”, sino
+ * “faltan/sobran máquinas en el catálogo público”.
+ * ratio = nOsm / nDemo (null si no hay demo usable).
+ */
+function compararDensidadOsm(turbinasDemo, osmPts) {
+  const demo = (turbinasDemo || []).filter(t => t && coordOk(+t.lat, +t.lon));
+  const osm = (osmPts || []).filter(p => p && coordOk(+p.lat, +p.lon));
+  const nDemo = demo.length;
+  const nOsm = osm.length;
+  const desfase = desfaseOsmDemo(demo, osm);
+  const ratio = nDemo > 0 ? Math.round((nOsm / nDemo) * 100) / 100 : null;
+  let lectura;
+  if (!nOsm && !nDemo) {
+    lectura = "Sin puntos demo ni OSM para comparar.";
+  } else if (!nOsm) {
+    lectura = "Sin generadores OSM en el recuadro: el mapa público no muestra este parque (o el bbox es chico).";
+  } else if (!nDemo) {
+    lectura = "Hay " + nOsm + " OSM pero el layout demo no tiene coordenadas usables.";
+  } else if (ratio >= 0.7 && ratio <= 1.35 && desfase.mediana != null && desfase.mediana < 400) {
+    lectura = "Conteo y ancla coherentes entre demo y OSM.";
+  } else if (nOsm > nDemo * 1.5) {
+    lectura = "OSM lista bastantes más generadores que el layout demo: el catálogo demo puede estar incompleto.";
+  } else if (nOsm < nDemo * 0.55) {
+    lectura = "OSM lista menos generadores que el demo: mapa público incompleto o layout demo inflado.";
+  } else if (desfase.mediana != null && desfase.mediana >= 400) {
+    lectura = "Conteos parecidos pero ancla desplazada: conviene re-anclar al centroide OSM.";
+  } else {
+    lectura = "Comparación mixta entre conteo y desfase; revisar a mano.";
+  }
+  const delta = nOsm - nDemo;
+  return {
+    nDemo, nOsm, delta, ratio,
+    desfaseMediana: desfase.mediana,
+    desfaseMin: desfase.min,
+    desfaseMax: desfase.max,
+    lectura
+  };
+}
+
 /** Centroide simple de puntos {lat,lon}. */
 function centroidePts(pts) {
   if (!pts || !pts.length) return null;
@@ -2161,19 +2202,30 @@ async function toggleOsm() {
       if (btnR) btnR.hidden = true;
     } else {
       const des = desfaseOsmDemo(PARQUE.turbinas, pts);
+      const den = compararDensidadOsm(PARQUE.turbinas, pts);
       let extra = "";
       if (des.n && des.mediana != null) {
         const cual = des.mediana < 80 ? "ancla alineada"
           : des.mediana < 400 ? "ancla razonable"
           : "ancla desplazada (layout demo ≠ OSM)";
         extra = ` Desfase mediano demo↔OSM: <b>${des.mediana} m</b> (${cual}; min ${des.min} · máx ${des.max}).`;
-        $("#pie").innerHTML =
-          `${pts.length} OSM · desfase mediano ${des.mediana} m<br>` +
-          `min ${des.min} m · máx ${des.max} m · ${esc(cual)}`;
         const btnR = $("#btnReanclar");
         if (btnR) btnR.hidden = des.mediana < 80; // solo si vale la pena mover
       }
-      avisar(`<b>${pts.length}</b> generador(es) públicos de OpenStreetMap. Anillos celestes = OSM; rellenos = estado de subida (demo).${extra}`, 9000);
+      if (den && den.nDemo != null) {
+        const sig = den.delta > 0 ? "+" + den.delta : String(den.delta);
+        extra += ` Densidad: <b>${den.nOsm} OSM</b> vs <b>${den.nDemo} demo</b> (Δ ${sig}` +
+          (den.ratio != null ? `, ratio ${den.ratio}` : "") + `). ${esc(den.lectura)}`;
+        $("#pie").innerHTML =
+          `${den.nOsm} OSM · ${den.nDemo} demo · Δ ${den.delta > 0 ? "+" : ""}${den.delta}` +
+          (des.mediana != null ? `<br>desfase med. ${des.mediana} m · min ${des.min} · máx ${des.max}` : "") +
+          `<br>${esc(den.lectura)}`;
+      } else if (des.n && des.mediana != null) {
+        $("#pie").innerHTML =
+          `${pts.length} OSM · desfase mediano ${des.mediana} m<br>` +
+          `min ${des.min} m · máx ${des.max} m`;
+      }
+      avisar(`<b>${pts.length}</b> generador(es) públicos de OpenStreetMap. Anillos celestes = OSM; rellenos = estado de subida (demo).${extra}`, 10000);
     }
   } catch (e) {
     avisar("Overpass falló: " + esc(e.message || e) + ". Reintentá en un minuto (rate limit público).", 8000);
