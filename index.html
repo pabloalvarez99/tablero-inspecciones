@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<meta name="description" content="Auditoría y control de inspecciones de aerogeneradores. Los datos se procesan en el navegador y no salen del equipo.">
-<title>Tablero de Inspecciones</title>
+<meta name="description" content="Sala de control operativa para campañas de inspección de aerogeneradores. Recalcula lo que la planilla no defiende. Los datos se procesan en el navegador y no salen del equipo.">
+<title>Tablero de Inspecciones · control de campaña</title>
 <style>
 /* ═══════════════════════════════════════════════════════════════════
    Tablero de Inspecciones — instrumento de sala de control
@@ -480,6 +480,35 @@ html:not([data-theme="dark"]) .seg button[aria-pressed="true"] { color: #fff; }
   color: var(--muted); cursor: pointer; margin-top: 8px;
 }
 
+/* ── Cifras que se pueden abrir ────────────────────────────── */
+button.cifra {
+  background: none; border: none; padding: 0; font: inherit; color: inherit;
+  border-bottom: 1px dotted var(--faint); border-radius: 0; cursor: pointer;
+}
+button.cifra:hover { border-bottom-color: var(--beam); color: var(--beam); }
+button.cifra .chip { cursor: pointer; }
+
+.hoja {
+  position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.5);
+  display: flex; justify-content: flex-end;
+}
+.hoja-panel {
+  width: min(860px, 96vw); height: 100%; background: var(--panel);
+  border-left: 1px solid var(--rule); display: flex; flex-direction: column;
+  box-shadow: -18px 0 50px rgba(0,0,0,.4);
+}
+.hoja-cab {
+  display: flex; align-items: center; gap: 12px; padding: 15px 18px;
+  border-bottom: 1px solid var(--rule);
+}
+.hoja-cab h3 {
+  margin: 0; font-family: var(--display); font-size: 14px; font-weight: 700;
+  letter-spacing: .04em; text-transform: uppercase; font-variation-settings: "wdth" 84;
+}
+.hoja-cab .n { font-family: var(--data); font-size: 11.5px; color: var(--faint); }
+.hoja-cuerpo { flex: 1; overflow: auto; padding: 16px 18px 30px; }
+@media (max-width: 640px) { .hoja-panel { width: 100%; } }
+
 /* ── Paleta de comandos ────────────────────────────────────── */
 .cmdk {
   position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.55);
@@ -607,10 +636,12 @@ html:not([data-theme="dark"]) .seg button[aria-pressed="true"] { color: #fff; }
         <path d="M12 10V2.6M12 13.7 5.6 17.4M12 13.7l6.4 3.7" stroke-linecap="round"/>
       </svg>
       <b>Tablero</b>
-      <span>Inspecciones · auditoría</span>
+      <span>Inspecciones · control de campaña</span>
     </span>
     <span class="sp"></span>
     <span class="led" id="led">Proceso local</span>
+    <button class="b" id="btnMapa3d" style="background:var(--panel-2);color:var(--text);border:1px solid var(--rule);border-radius:var(--r);padding:6px 11px;font-size:12.5px;font-family:inherit;cursor:pointer"
+            title="Ver los parques en un mapa 3D">Mapa 3D</button>
     <button class="icobtn" id="cmdBtn" title="Paleta de comandos · Ctrl+K" aria-label="Abrir paleta de comandos">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
         <path d="M10.5 10.5h3v3h-3zM7.5 10.5H6a2.5 2.5 0 1 1 2.5-2.5v1.5M13.5 10.5H15A2.5 2.5 0 1 0 12.5 8v1.5M10.5 13.5V15A2.5 2.5 0 1 1 8 12.5h1.5M13.5 13.5V15a2.5 2.5 0 1 0 2.5-2.5h-1.5" stroke-linejoin="round"/>
@@ -668,6 +699,24 @@ html:not([data-theme="dark"]) .seg button[aria-pressed="true"] { color: #fff; }
 
 <main class="wrap">
 
+  <div id="demoBanner" hidden style="
+    margin: 18px 0 0; padding: 14px 16px; border-radius: 3px;
+    border: 1px solid color-mix(in srgb, var(--beam) 35%, var(--rule));
+    background: color-mix(in srgb, var(--beam) 8%, var(--panel));
+    display: none; gap: 12px; align-items: flex-start; flex-wrap: wrap;">
+    <div style="flex:1; min-width: 220px;">
+      <div style="font-family:var(--data); font-size:10.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--beam); margin-bottom:4px;">Modo demostración</div>
+      <div style="font-size:13.5px; color:var(--muted); line-height:1.5;">
+        Datos ficticios con problemas plantados a propósito: lote mal leído, standby repetido, duplicado y pendientes de subida.
+        Nada de esto se guarda ni se envía.
+      </div>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <a href="./presentacion.html" style="font-size:12.5px; color:var(--beam);">Ver la presentación</a>
+      <button type="button" id="demoBannerX" style="font-size:12px; padding:5px 10px;">Ocultar</button>
+    </div>
+  </div>
+
   <div class="legend">
     <h2>Entrada</h2>
     <span class="aside">selecciona en la planilla y pega con Ctrl+V</span>
@@ -682,7 +731,7 @@ También puedes arrastrar un .csv o .tsv exportado desde la planilla
       <button class="go" id="btnParse">Analizar</button>
       <button id="btnAdd" title="Suma esta tabla a lo ya cargado, con su propio mapeo">Agregar como fuente</button>
       <label class="btn" for="file" tabindex="0">Abrir archivo</label>
-      <input type="file" id="file" accept=".csv,.tsv,.txt">
+      <input type="file" id="file" accept=".csv,.tsv,.txt,.xlsx" multiple>
       <button id="btnDemo">Datos de ejemplo</button>
       <button id="btnClear">Limpiar</button>
       <span class="stat-line" id="parseInfo"></span>
@@ -754,6 +803,23 @@ También puedes arrastrar un .csv o .tsv exportado desde la planilla
 
 <div class="tip" id="tip" role="status"></div>
 
+<div class="hoja" id="hoja" hidden>
+  <div class="hoja-panel" role="dialog" aria-label="Filas detrás de la cifra">
+    <div class="hoja-cab">
+      <h3 id="hojaTitulo">Detalle</h3>
+      <span class="n" id="hojaN"></span>
+      <span style="margin-left:auto"></span>
+      <button id="hojaCsv">Descargar .csv</button>
+      <button class="icobtn" id="hojaCerrar" aria-label="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+    <div class="hoja-cuerpo" id="hojaCuerpo"></div>
+  </div>
+</div>
+
 <script>
 "use strict";
 
@@ -794,6 +860,181 @@ function parseDelimited(text, delim) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════
+   1b. LECTURA DE .XLSX SIN NINGUNA LIBRERÍA
+
+   Un .xlsx es un ZIP con XML adentro. El navegador ya trae todo lo
+   necesario: DecompressionStream para inflar y DOMParser para leer.
+   Así se puede abrir el libro tal cual lo descargan, sin pedirle a
+   nadie que exporte a CSV primero.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/** Lee el directorio central del ZIP y devuelve Map<nombre, Uint8Array>. */
+async function abrirZip(buf) {
+  const b = new Uint8Array(buf);
+  const dv = new DataView(buf);
+  const u16 = o => dv.getUint16(o, true), u32 = o => dv.getUint32(o, true);
+
+  // El fin del directorio central está al final, detrás de un comentario
+  // de largo variable: hay que buscarlo hacia atrás.
+  let eocd = -1;
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 66000); i--) {
+    if (u32(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("No parece un archivo .xlsx válido (falta el índice del ZIP).");
+
+  const nEntradas = u16(eocd + 10);
+  let p = u32(eocd + 16);
+  const salida = new Map();
+  const dec = new TextDecoder("utf-8");
+
+  for (let i = 0; i < nEntradas; i++) {
+    if (u32(p) !== 0x02014b50) break;
+    const metodo = u16(p + 10);
+    const compLen = u32(p + 20);
+    const nomLen = u16(p + 28), extLen = u16(p + 30), comLen = u16(p + 32);
+    const offLocal = u32(p + 42);
+    const nombre = dec.decode(b.subarray(p + 46, p + 46 + nomLen));
+    p += 46 + nomLen + extLen + comLen;
+
+    if (!/^xl\/(worksheets\/|sharedStrings|styles|workbook|_rels\/)/.test(nombre)) continue;
+    if (u32(offLocal) !== 0x04034b50) continue;
+
+    // El campo extra de la cabecera local puede diferir del central.
+    const nomLenL = u16(offLocal + 26), extLenL = u16(offLocal + 28);
+    const ini = offLocal + 30 + nomLenL + extLenL;
+    const crudo = b.subarray(ini, ini + compLen);
+
+    if (metodo === 0) { salida.set(nombre, crudo); continue; }
+    if (metodo !== 8) throw new Error(`Compresión no soportada (método ${metodo}) en ${nombre}.`);
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("Este navegador no puede descomprimir .xlsx. Exporta la hoja a CSV.");
+    }
+    const ds = new DecompressionStream("deflate-raw");
+    const stream = new Blob([crudo]).stream().pipeThrough(ds);
+    salida.set(nombre, new Uint8Array(await new Response(stream).arrayBuffer()));
+  }
+  return salida;
+}
+
+const RE_FECHA_FMT = /[dmyh]/i;
+
+/** "AB12" → 27 (índice de columna, base 0). */
+function colDeRef(ref) {
+  let n = 0;
+  for (let i = 0; i < ref.length; i++) {
+    const c = ref.charCodeAt(i);
+    if (c < 65 || c > 90) break;
+    n = n * 26 + (c - 64);
+  }
+  return n - 1;
+}
+
+/** Serial de Excel a fecha. El origen es 1899-12-30 por el bug del año 1900. */
+function serialAFecha(n) {
+  const ms = Math.round((n - 25569) * 86400000);
+  const d = new Date(ms);
+  return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`;
+}
+
+async function leerXlsx(buf) {
+  const files = await abrirZip(buf);
+  const dec = new TextDecoder("utf-8");
+  const xml = n => {
+    if (!files.has(n)) return null;
+    const d = new DOMParser().parseFromString(dec.decode(files.get(n)), "application/xml");
+    return d.getElementsByTagName("parsererror").length ? null : d;
+  };
+  const attr = (el, a) => (el && el.getAttribute(a)) || "";
+
+  // Cadenas compartidas
+  const sst = [];
+  const ss = xml("xl/sharedStrings.xml");
+  if (ss) for (const si of ss.getElementsByTagName("si")) {
+    let s = "";
+    for (const t of si.getElementsByTagName("t")) s += t.textContent;
+    sst.push(s);
+  }
+
+  // Qué estilos son fecha: sin esto, una fecha se lee como 45810.
+  const esFecha = [];
+  const st = xml("xl/styles.xml");
+  if (st) {
+    const codigos = new Map();
+    for (const n of st.getElementsByTagName("numFmt")) {
+      codigos.set(attr(n, "numFmtId"), attr(n, "formatCode"));
+    }
+    const xfs = st.getElementsByTagName("cellXfs")[0];
+    if (xfs) for (const xf of xfs.children) {
+      const id = attr(xf, "numFmtId") || "0";
+      const n = +id;
+      const code = (codigos.get(id) || "").replace(/\[[^\]]*\]|"[^"]*"/g, "");
+      esFecha.push((n >= 14 && n <= 22) || (n >= 45 && n <= 47) || RE_FECHA_FMT.test(code));
+    }
+  }
+
+  // Nombres de hoja y a qué archivo apunta cada una
+  const rels = new Map();
+  const rd = xml("xl/_rels/workbook.xml.rels");
+  if (rd) for (const r of rd.getElementsByTagName("Relationship")) {
+    rels.set(attr(r, "Id"), attr(r, "Target").replace(/^\/?xl\//, "").replace(/^\.\//, ""));
+  }
+  const hojas = [];
+  const wb = xml("xl/workbook.xml");
+  if (wb) for (const s of wb.getElementsByTagName("sheet")) {
+    const rid = s.getAttribute("r:id") || s.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+    const destino = rels.get(rid);
+    hojas.push({ nombre: attr(s, "name") || `Hoja ${hojas.length + 1}`, archivo: destino ? "xl/" + destino : null });
+  }
+  if (!hojas.length) {
+    for (const n of files.keys()) if (/^xl\/worksheets\/sheet\d+\.xml$/.test(n)) hojas.push({ nombre: n, archivo: n });
+  }
+
+  const salida = [];
+  for (const h of hojas) {
+    if (!h.archivo || !files.has(h.archivo)) continue;
+    const doc = xml(h.archivo);
+    if (!doc) continue;
+    const filas = [];
+    let ancho = 0;
+
+    for (const row of doc.getElementsByTagName("row")) {
+      const celdas = [];
+      for (const c of row.getElementsByTagName("c")) {
+        const ref = attr(c, "r");
+        const col = ref ? colDeRef(ref) : celdas.length;
+        const tipo = attr(c, "t");
+        let valor = "";
+
+        if (tipo === "inlineStr") {
+          for (const t of c.getElementsByTagName("t")) valor += t.textContent;
+        } else {
+          const v = c.getElementsByTagName("v")[0];
+          const bruto = v ? v.textContent : "";
+          if (tipo === "s") valor = sst[+bruto] != null ? sst[+bruto] : "";
+          else if (tipo === "b") valor = bruto === "1" ? "VERDADERO" : "FALSO";
+          else if (tipo === "e") valor = bruto;
+          else if (bruto !== "") {
+            const s = +attr(c, "s") || 0;
+            const num = parseFloat(bruto);
+            valor = (esFecha[s] && Number.isFinite(num) && num > 0) ? serialAFecha(num) : bruto;
+          }
+        }
+        celdas[col] = valor;
+      }
+      for (let i = 0; i < celdas.length; i++) if (celdas[i] == null) celdas[i] = "";
+      ancho = Math.max(ancho, celdas.length);
+      filas.push(celdas);
+    }
+
+    const utiles = filas.filter(f => f.some(v => String(v).trim()));
+    if (utiles.length) salida.push({ nombre: h.nombre, filas: utiles, ancho });
+  }
+
+  if (!salida.length) throw new Error("El archivo no tiene ninguna hoja con datos.");
+  return salida;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
    2. MAPEO — reconocimiento difuso de encabezados
    ═══════════════════════════════════════════════════════════════════ */
 
@@ -818,6 +1059,10 @@ const CAMPOS = [
     alias: ["ingreso wtg", "stop", "ingreso", "hora ingreso", "inicio inspeccion"] },
   { id: "salida",   etq: "Salida de turbina",    req: false,
     alias: ["salida wtg", "esfuerzo final", "run", "salida", "hora salida", "fin inspeccion"] },
+  { id: "lat",      etq: "Latitud",              req: false,
+    alias: ["latitud", "lat", "latitude", "coord y"] },
+  { id: "lon",      etq: "Longitud",             req: false,
+    alias: ["longitud", "lon", "lng", "longitude", "coord x"] },
   { id: "traslado", etq: "Traslado",             req: false,
     alias: ["traslado", "tras wtg", "traslado wtg", "tiempo traslado"] },
   { id: "inicioJ",  etq: "Inicio de jornada",    req: false,
@@ -908,6 +1153,14 @@ function parseDur(v) {
   if (m) return (+m[1]) * 60 + (+m[2]) + (m[3] ? (+m[3]) / 60 : 0);
   const n = parseFloat(s.replace(",", "."));
   return Number.isFinite(n) ? n : 0;
+}
+
+/** Coordenada decimal dentro de rango, o null. Acepta coma decimal. */
+function numCoord(v, tope) {
+  const s = String(v == null ? "" : v).trim().replace(",", ".");
+  if (!s) return null;
+  const n = parseFloat(s);
+  return (Number.isFinite(n) && Math.abs(n) <= tope && n !== 0) ? n : null;
 }
 
 /** Hora del día en minutos desde medianoche, o null. */
@@ -1048,6 +1301,7 @@ function construir(rows, headers, map, opt) {
       zoomable: parseFecha(get(r, "zoomable"), opt.dayFirst),
       reporte: parseFecha(get(r, "reporte"), opt.dayFirst),
       standbyMin: sbMin, durMin, hIn, hOut,
+      lat: numCoord(get(r, "lat"), 90), lon: numCoord(get(r, "lon"), 180),
       trasladoMin: map.traslado != null ? parseDur(get(r, "traslado")) : null,
       inicioJMin: parseHora(get(r, "inicioJ")),
       salidaPMin: parseHora(get(r, "salidaP")),
@@ -1493,7 +1747,38 @@ function metricas(filas, opt) {
     sumEntrada, sumSaltos, nSaltos
   } : null;
 
-  return { resumen, buckets, pendientes, lotes, calendario, proximo, jornadas, jorn,
+  /* ── Ritmo observado ─────────────────────────────────────────
+     Turbinas por jornada productiva, separando el arranque del régimen.
+     Sirve para estimar cuánto dura una campaña nueva sin inventar nada:
+     el número sale del propio historial del equipo. */
+  const jProd = jornadas.filter(j => j.n > 0).sort((a, b) => a.fecha - b.fecha);
+  const jPerdidas = jornadas.filter(j => j.n === 0).length;
+  let ritmo = null;
+  if (jProd.length >= 3) {
+    const mitad = Math.floor(jProd.length / 2);
+    const wIni = jProd.slice(0, mitad).reduce((a, j) => a + j.n, 0);
+    const wFin = jProd.slice(mitad).reduce((a, j) => a + j.n, 0);
+    ritmo = {
+      jornadas: jProd.length,
+      perdidas: jPerdidas,
+      total: jProd.length + jPerdidas,
+      global: jProd.reduce((a, j) => a + j.n, 0) / jProd.length,
+      inicial: mitad ? wIni / mitad : 0,
+      regimen: wFin / (jProd.length - mitad),
+      mejorDia: Math.max(...jProd.map(j => j.n)),
+      tasaPerdida: (jProd.length + jPerdidas) ? jPerdidas / (jProd.length + jPerdidas) : 0
+    };
+  }
+
+  /* Distribución de antigüedad por parque, para el micrográfico. */
+  for (const r of resumen) {
+    const ps = pendientes.filter(p => claveParque(p.parque) === claveParque(r.parque));
+    r.edades = ps.map(p => p.dias).sort((a, b) => a - b);
+    r.edadMax = ps.length ? r.edades[r.edades.length - 1] : 0;
+    r.edadMedia = ps.length ? Math.round(r.edades.reduce((a, b) => a + b, 0) / ps.length) : 0;
+  }
+
+  return { resumen, buckets, pendientes, lotes, calendario, proximo, jornadas, jorn, ritmo,
            reparto, totReparto, curva, sinHorasTotal, totWtg, totZoom, totPend,
            totStandby, sbCrudo, sbPorDia, listaCausas, listaEquipos,
            reinspecciones, vuelos: totWtg + reinspecciones,
@@ -1889,14 +2174,16 @@ function render() {
   /* ── Lecturas ── */
   const venc = met.buckets[3].wtg.length;
   const tasaRe = met.totWtg ? met.reinspecciones / met.totWtg : 0;
+  const abrible = (etq, v, n, cls, q) =>
+    ro(etq, v, n ? `<button class="cifra" data-ver="${q}">${n}</button>` : "", cls);
   $("#readouts").innerHTML =
-    ro("Turbinas", met.totWtg, `${met.vuelos} vuelos reales`) +
+    abrible("Turbinas", met.totWtg, `${met.vuelos} vuelos reales`, "", "todas") +
     ro("En plataforma", met.totZoom, met.totWtg ? `${(met.totZoom / met.totWtg * 100).toFixed(0)}% del total` : "", "o") +
-    ro("Pendientes", met.totPend, "con reloj corriendo", met.totPend ? "c" : "o") +
-    ro("Vencidas", venc, `más de ${opt.sla} días`, venc ? "a" : "o") +
-    ro("Reinspecciones", met.reinspecciones, `${(tasaRe * 100).toFixed(0)}% de las turbinas`, tasaRe > .15 ? "c" : "") +
+    abrible("Pendientes", met.totPend, "con reloj corriendo", met.totPend ? "c" : "o", "pend:") +
+    abrible("Vencidas", venc, `más de ${opt.sla} días`, venc ? "a" : "o", "vencidas:") +
+    abrible("Reinspecciones", met.reinspecciones, `${(tasaRe * 100).toFixed(0)}% de las turbinas`, tasaRe > .15 ? "c" : "", "reinsp:") +
     ro("Errores", errs.filter(e => e.sev === "bad").length, "a corregir", errs.some(e => e.sev === "bad") ? "a" : "o") +
-    ro("Standby", fmtHoras(met.totStandby), opt.standbyDia ? "sumado por jornada" : "suma cruda", "c");
+    abrible("Standby", fmtHoras(met.totStandby), opt.standbyDia ? "sumado por jornada" : "suma cruda", "c", "standby");
   animarLecturas();
 
   /* ── Auditoría ── */
@@ -1946,19 +2233,25 @@ function render() {
   h += `<h3 class="blk">Por parque</h3>`;
   h += tabla(
     [{ t: "Parque" }, { t: "Turbinas", num: true }, { t: "Subidas", num: true }, { t: "Pendientes", num: true },
-     { t: "Avance" }, { t: "Reinsp.", num: true }, { t: "Standby", num: true },
+     { t: "Antigüedad" }, { t: "Avance" }, { t: "Reinsp.", num: true }, { t: "Standby", num: true },
      { t: "Duración med.", num: true }, { t: "Primera" }, { t: "Última" }],
     met.resumen.map(r => [
       esc(r.parque) + (r.tipo ? ` <span class="chip i">${esc(r.tipo)}</span>` : ""),
-      r.total, r.zoom,
-      r.pend ? `<span class="chip ${r.pend > 5 ? "a" : "c"}">${r.pend}</span>` : `<span class="chip o">0</span>`,
+      `<button class="cifra" data-ver="parque:${esc(r.clave)}" title="Ver las filas">${r.total}</button>`,
+      r.zoom,
+      r.pend
+        ? `<button class="cifra" data-ver="pend:${esc(r.clave)}" title="Ver las filas"><span class="chip ${r.pend > 5 ? "a" : "c"}">${r.pend}</span></button>`
+        : `<span class="chip o">0</span>`,
+      r.pend ? `${chispa(r.edades, opt.sla)} <span style="font-family:var(--data);font-size:10.5px;color:var(--faint)">máx ${r.edadMax}d</span>` : "—",
       `<div style="display:flex;align-items:center;gap:9px"><div class="meter" style="flex:1"><i class="${r.pct === 1 ? "o" : r.pct > .6 ? "" : "a"}" style="width:${(r.pct * 100).toFixed(1)}%"></i></div><span style="font-family:var(--data);font-size:11px;min-width:32px">${(r.pct * 100).toFixed(0)}%</span></div>`,
-      r.reinsp ? `<span class="chip ${r.reinsp / r.total > .15 ? "c" : "i"}">${r.reinsp}</span>` : "0",
+      r.reinsp
+        ? `<button class="cifra" data-ver="reinsp:${esc(r.clave)}" title="Ver las filas"><span class="chip ${r.reinsp / r.total > .15 ? "c" : "i"}">${r.reinsp}</span></button>`
+        : "0",
       fmtHoras(r.standbyMin),
       r.durMediana ? fmtHoras(r.durMediana) : "—",
       fmtFecha(r.primera), fmtFecha(r.ultima)
     ]).concat([Object.assign(
-      ["<strong>TOTAL</strong>", met.totWtg, met.totZoom, met.totPend,
+      ["<strong>TOTAL</strong>", met.totWtg, met.totZoom, met.totPend, "",
        `${(pctG * 100).toFixed(0)}%`, met.reinspecciones, fmtHoras(met.totStandby),
        met.durMediana ? fmtHoras(met.durMediana) : "—", "", ""], { _cls: "tot" })]));
 
@@ -2099,6 +2392,38 @@ function render() {
     }
   }
 
+  if (met.ritmo) {
+    const R = met.ritmo;
+    const n = ESTADO.estimarN || 30;
+    const e = estimarCampana(n, R);
+    h += `<h3 class="blk">Duración de una campaña nueva</h3>
+      <p class="note">Estimado con el ritmo que este equipo ya demostró, no con un supuesto. Aplica el
+      arranque más lento de los primeros días y descuenta la tasa histórica de jornadas perdidas.</p>
+      <div class="readouts" style="margin-bottom:14px">
+        ${ro("Ritmo en régimen", R.regimen.toFixed(2), "turbinas por jornada")}
+        ${ro("Ritmo al arrancar", R.inicial.toFixed(2), "primeras jornadas")}
+        ${ro("Mejor día", R.mejorDia, "turbinas")}
+        ${ro("Jornadas perdidas", `${(R.tasaPerdida * 100).toFixed(0)}%`, `${R.perdidas} de ${R.total}`, R.tasaPerdida > .2 ? "c" : "")}
+      </div>
+      <div class="row" style="margin-top:0;margin-bottom:14px">
+        <label style="font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:8px">
+          Parque de <input type="number" id="estN" value="${n}" min="1" max="500"
+            style="width:70px;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:var(--r);padding:5px 8px;font-family:var(--data)"> turbinas
+        </label>
+      </div>`;
+    if (e) {
+      h += tabla([{ t: "Escenario" }, { t: "Jornadas", num: true }, { t: "" }],
+        [["Al ritmo de régimen, sin clima", e.productivas, `<span style="color:var(--faint)">solo días productivos</span>`],
+         [`<strong>Estimación de calendario</strong>`, `<strong>${e.calendario}</strong>`,
+          `<span style="color:var(--faint)">con ${(R.tasaPerdida * 100).toFixed(0)}% de jornadas perdidas</span>`],
+         ["Mejor caso", e.optimista, `<span style="color:var(--faint)">todo al ritmo del mejor día</span>`],
+         ["Peor caso", e.pesimista, `<span style="color:var(--faint)">todo al ritmo de arranque</span>`]]);
+      h += `<div class="callout"><strong>${n} turbinas: alrededor de ${e.calendario} días de calendario</strong>,
+        con un rango de ${e.optimista} a ${e.pesimista}. El rango no es adorno: la diferencia entre el mejor
+        día y el arranque es real, y el clima la amplía.</div>`;
+    }
+  }
+
   if (met.curva) {
     const c = met.curva;
     const mejora = c.cambio < 0;
@@ -2124,6 +2449,16 @@ function render() {
   $("#v-proyeccion").innerHTML = h ||
     `<div class="blank">Faltan datos para proyectar. Mapea la fecha de inspección y, si se puede,
      las horas de ingreso y salida de turbina.</div>`;
+
+  if ($("#estN")) {
+    $("#estN").oninput = e => {
+      const v = Math.max(1, Math.min(500, +e.target.value || 1));
+      ESTADO.estimarN = v;
+      const foco = document.activeElement === e.target;
+      render();
+      if (foco && $("#estN")) { $("#estN").focus(); $("#estN").select(); }
+    };
+  }
 
   /* ── Jornada ── */
   h = "";
@@ -2193,7 +2528,8 @@ function render() {
   h += tabla([{ t: "Causa" }, { t: "Horas", num: true }, { t: "%", num: true },
               { t: "Episodios", num: true }, { t: "Sin horas", num: true }, { t: "" }],
     met.listaCausas.map(c => [
-      (c.cod === "OTRO" ? `<span class="chip c">${esc(c.etq)}</span>` : esc(c.etq)) +
+      `<button class="cifra" data-ver="causa:${esc(c.cod)}" title="Ver las filas">` +
+        (c.cod === "OTRO" ? `<span class="chip c">${esc(c.etq)}</span>` : esc(c.etq)) + `</button>` +
         (c.nota ? ` <span style="color:var(--faint);font-size:11.5px">${esc(c.nota)}</span>` : ""),
       c.min > 0 ? fmtHoras(c.min) : `<span class="chip i">—</span>`,
       totC ? `${(c.min / totC * 100).toFixed(1)}%` : "—", c.n,
@@ -2351,6 +2687,143 @@ function pintarComparacion() {
         if (!b) return [esc(a.p) + ` <span class="chip i">ya no aparece</span>`, a.d, "—", ""];
         return [nom, a.d, b.d, sig(d(a.d, b.d), true)];
       }));
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   VER LAS FILAS DETRÁS DE UNA CIFRA
+
+   Todo número que se reporta hacia arriba tiene que poder rastrearse
+   hasta las filas de la planilla que lo produjeron, con su número de
+   fila. Sin eso, el tablero pide un acto de fe.
+   ═══════════════════════════════════════════════════════════════════ */
+
+let HOJA = null;
+
+/* Argumento vacío = sin filtrar por parque. Así la misma consulta sirve para la
+   lectura global de arriba y para la celda de un parque concreto. */
+const delParque = (f, arg) => !arg || f.clave === arg || f.clave.startsWith(arg + "#");
+
+const CONSULTAS = {
+  parque: delParque,
+  pend:   (f, arg) => delParque(f, arg) && !f.zoomable,
+  reinsp: (f, arg, todas) => {
+    if (!delParque(f, arg) || !f.wtg || !f.fecha) return false;
+    const mismas = todas.filter(x => x.clave === f.clave && x.wtg === f.wtg && x.fecha);
+    return new Set(mismas.map(x => x.fecha.getTime())).size > 1;
+  },
+  vencidas: (f, arg, todas, opt) =>
+    delParque(f, arg) && !f.zoomable && f.fecha && diffDias(f.fecha, hoy()) >= opt.sla,
+  standby: (f, arg) => delParque(f, arg) && f.standbyMin > 0,
+  causa:   (f, arg) => f.causa && f.causa.cod === arg,
+  todas:   () => true
+};
+
+const TITULOS = {
+  parque: "Turbinas del parque", pend: "Pendientes de subir",
+  reinsp: "Reinspecciones", vencidas: "Vencidas", standby: "Con standby",
+  causa: "Standby por causa", todas: "Todas las filas"
+};
+
+function abrirHoja(clave) {
+  if (!ESTADO) return;
+  const [tipo, arg] = clave.split(":");
+  const fn = CONSULTAS[tipo]; if (!fn) return;
+  const { filas, opt } = ESTADO;
+  const sel = filas.filter(f => fn(f, arg || "", filas, opt));
+
+  const nombre = arg && ESTADO.met.resumen.find(r => r.clave === arg || r.clave.startsWith(arg + "#"));
+  HOJA = { clave, filas: sel };
+
+  $("#hojaTitulo").textContent = TITULOS[tipo] || "Detalle";
+  $("#hojaN").textContent = `${sel.length} fila(s)` + (nombre ? ` · ${nombre.parque}` : "");
+  $("#hojaCuerpo").innerHTML =
+    `<p class="note">Número de fila tal como aparece en la planilla original, contando el encabezado.
+     Es lo que hay que abrir para verificar o corregir.</p>` +
+    tabla([{ t: "Fila", num: true }, { t: "Fuente" }, { t: "Parque" }, { t: "Turbina" },
+           { t: "Inspección" }, { t: "Plataforma" }, { t: "Espera", num: true },
+           { t: "Standby", num: true }, { t: "Causa" }, { t: "Equipo" }, { t: "Observaciones", wide: true }],
+      sel.map(f => {
+        const dias = (!f.zoomable && f.fecha) ? diffDias(f.fecha, hoy()) : null;
+        return [
+          f.nFila,
+          f.fuente ? esc(f.fuente) : "—",
+          esc(f.parque) + (f.tipo ? ` <span class="chip i">${esc(f.tipo)}</span>` : ""),
+          `<code>${esc(f.wtg)}</code>`,
+          fmtFecha(f.fecha),
+          f.zoomable ? fmtFecha(f.zoomable) : `<span class="chip i">pendiente</span>`,
+          dias == null ? "—"
+            : (dias >= opt.sla ? `<span class="chip a">${dias} d</span>`
+              : dias >= opt.sla - opt.warn ? `<span class="chip c">${dias} d</span>` : `${dias} d`),
+          f.standbyMin ? fmtHoras(f.standbyMin) : "—",
+          f.causa ? esc(f.causa.etq) : "—",
+          f.equipo ? esc(f.equipo) : "—",
+          f.obs ? esc(f.obs) : "—"
+        ];
+      }), { max: 400, vacio: "Ninguna fila cumple esa condición." });
+
+  $("#hoja").hidden = false;
+}
+
+function cerrarHoja() { $("#hoja").hidden = true; HOJA = null; }
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-ver]");
+  if (b) { e.preventDefault(); abrirHoja(b.dataset.ver); }
+});
+$("#hojaCerrar").onclick = cerrarHoja;
+$("#hoja").addEventListener("click", e => { if (e.target.id === "hoja") cerrarHoja(); });
+$("#hojaCsv").onclick = () => {
+  if (!HOJA) return;
+  const cab = "fila,fuente,parque,turbina,inspeccion,plataforma,standby_min,causa,equipo,observaciones";
+  const cuerpo = HOJA.filas.map(f => [
+    f.nFila, f.fuente || "", f.parque, f.wtg, fmtFecha(f.fecha),
+    f.zoomable ? fmtFecha(f.zoomable) : "", Math.round(f.standbyMin),
+    f.causa ? f.causa.cod : "", f.equipo || "", f.obs || ""
+  ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+  bajar(`detalle-${HOJA.clave.replace(/[^a-z0-9]+/gi, "-")}.csv`, "﻿" + cab + "\n" + cuerpo, "text/csv");
+};
+
+/** Micrográfico de antigüedad: una marca por turbina pendiente sobre la escala
+    de días, con la línea de límite. Cabe en una celda de tabla. */
+function chispa(edades, sla, ancho) {
+  ancho = ancho || 96;
+  if (!edades.length) return `<span style="color:var(--faint);font-size:11px">—</span>`;
+  const tope = Math.max(sla + 3, edades[edades.length - 1] + 1);
+  const alto = 18;
+  const marcas = edades.map(d => {
+    const x = (d / tope) * ancho;
+    const cls = d >= sla ? "var(--alarm)" : d >= sla - 4 ? "var(--caution)" : "var(--nominal)";
+    return `<rect x="${x.toFixed(1)}" y="${(alto - 4 - (d / tope) * 10).toFixed(1)}"
+                  width="1.6" height="${(4 + (d / tope) * 10).toFixed(1)}" fill="${cls}" rx="0.8"/>`;
+  }).join("");
+  const xl = (sla / tope) * ancho;
+  return `<svg width="${ancho}" height="${alto}" viewBox="0 0 ${ancho} ${alto}"
+     role="img" aria-label="${edades.length} pendientes, la más antigua de ${edades[edades.length - 1]} días">
+    <line x1="0" y1="${alto - 3.5}" x2="${ancho}" y2="${alto - 3.5}" stroke="var(--rule)" stroke-width="1"/>
+    <line x1="${xl.toFixed(1)}" y1="0" x2="${xl.toFixed(1)}" y2="${alto - 3}"
+          stroke="var(--alarm)" stroke-width="1" stroke-dasharray="2 2" opacity=".65"/>
+    ${marcas}</svg>`;
+}
+
+/** Estimación de duración de campaña a partir del ritmo observado.
+    Aplica el arranque más lento de los primeros días y descuenta la tasa
+    histórica de jornadas perdidas. Devuelve un rango, no un número solo. */
+function estimarCampana(n, ritmo) {
+  if (!ritmo || !n || n <= 0) return null;
+  const ramp = 3;                                   // jornadas de arranque
+  let hechas = 0, dias = 0;
+  while (hechas < n && dias < 400) {
+    const r = dias < ramp ? ritmo.inicial : ritmo.regimen;
+    hechas += Math.max(0.25, r);
+    dias++;
+  }
+  const productivas = dias;
+  const conClima = ritmo.tasaPerdida < 0.9
+    ? Math.ceil(productivas / (1 - ritmo.tasaPerdida)) : productivas * 4;
+  // El rango sale del mejor día observado contra el ritmo de arranque.
+  const optimista = Math.ceil(n / Math.max(0.25, ritmo.mejorDia));
+  const pesimista = Math.ceil(n / Math.max(0.25, ritmo.inicial) / Math.max(0.1, 1 - ritmo.tasaPerdida));
+  return { productivas, calendario: conClima, optimista, pesimista };
 }
 
 function bajar(nombre, contenido, mime) {
@@ -3031,6 +3504,44 @@ function cargar(texto, agregar, nombre) {
   recalcular();
 }
 
+/* Carga desde archivo. El .xlsx se lee entero, sin librerías: cada hoja con
+   datos entra como una fuente aparte, que es justo lo que hace falta para un
+   libro con una pestaña por parque. */
+async function cargarArchivo(f, agregar) {
+  const base = f.name.replace(/\.[^.]+$/, "");
+  if (!/\.xlsx$/i.test(f.name)) {
+    const texto = await f.text();
+    $("#raw").value = texto;
+    cargar(texto, agregar, base);
+    return;
+  }
+
+  $("#parseInfo").textContent = `Leyendo ${f.name}…`;
+  try {
+    const hojas = await leerXlsx(await f.arrayBuffer());
+    const utiles = hojas.filter(h => h.filas.length >= 2);
+    if (!utiles.length) throw new Error("Ninguna hoja tiene encabezado y datos.");
+
+    // Se cargan todas y el usuario descarta las que no sirvan desde la tira
+    // de fuentes. Es menos fricción que hacerle elegir antes de ver nada.
+    utiles.forEach((h, i) => {
+      const tsv = h.filas.map(fila => {
+        const r = fila.slice();
+        while (r.length < h.ancho) r.push("");
+        return r.map(v => String(v == null ? "" : v).replace(/[\t\r\n]+/g, " ")).join("\t");
+      }).join("\n");
+      const nom = utiles.length > 1 ? `${base} · ${h.nombre}` : base;
+      cargar(tsv, agregar || i > 0, nom);
+    });
+    $("#raw").value = "";
+    $("#parseInfo").textContent = utiles.length > 1
+      ? `${f.name}: ${utiles.length} hojas cargadas. Quita las que no necesites.`
+      : `${f.name}: hoja "${utiles[0].nombre}" cargada.`;
+  } catch (e) {
+    $("#parseInfo").textContent = `No se pudo leer ${f.name}: ${e.message}`;
+  }
+}
+
 $("#btnParse").onclick = () => cargar($("#raw").value);
 $("#btnAdd").onclick = () => {
   if (!FUENTES.length) return cargar($("#raw").value);
@@ -3045,13 +3556,12 @@ $("#btnClear").onclick = () => {
   pintarRegla(); armarParque(); pintarParque(false);
   $("#raw").focus();
 };
-$("#file").onchange = e => {
-  const f = e.target.files[0]; if (!f) return;
-  const r = new FileReader();
-  const nom = f.name.replace(/\.[^.]+$/, "");
-  r.onload = () => { $("#raw").value = r.result; cargar(r.result, FUENTES.length > 0, nom); };
-  r.readAsText(f, "utf-8");
+$("#file").onchange = async e => {
+  const fs = [...e.target.files];
   e.target.value = "";                             // permite reabrir el mismo archivo
+  for (let i = 0; i < fs.length; i++) {
+    await cargarArchivo(fs[i], FUENTES.length > 0 || i > 0);
+  }
 };
 ["optDayFirst", "optSla", "optWarn", "optExcludeSummary", "optStandbyDia"].forEach(id => {
   $("#" + id).addEventListener("change", recalcular);
@@ -3065,17 +3575,12 @@ const ta = $("#raw");
 ta.addEventListener("paste", () => setTimeout(() => cargar(ta.value), 0));
 ["dragenter", "dragover"].forEach(ev => ta.addEventListener(ev, e => { e.preventDefault(); ta.classList.add("drag"); }));
 ["dragleave", "drop"].forEach(ev => ta.addEventListener(ev, e => { e.preventDefault(); ta.classList.remove("drag"); }));
-ta.addEventListener("drop", e => {
+ta.addEventListener("drop", async e => {
   const fs = [...e.dataTransfer.files];
   if (!fs.length) return;
-  fs.forEach((f, i) => {                           // varios archivos de una vez
-    const r = new FileReader();
-    r.onload = () => {
-      ta.value = r.result;
-      cargar(r.result, FUENTES.length > 0 || i > 0, f.name.replace(/\.[^.]+$/, ""));
-    };
-    r.readAsText(f, "utf-8");
-  });
+  for (let i = 0; i < fs.length; i++) {            // varios archivos de una vez
+    await cargarArchivo(fs[i], FUENTES.length > 0 || i > 0);
+  }
 });
 
 /* Tema: el botón del riel alterna claro y oscuro; el panel permite además
@@ -3258,6 +3763,7 @@ document.addEventListener("keydown", e => {
     else if (e.key === "Enter" && cmdkVis[cmdkSel]) { e.preventDefault(); cerrarCmdk(); cmdkVis[cmdkSel].f(); }
     return;
   }
+  if (e.key === "Escape" && !$("#hoja").hidden) { e.preventDefault(); cerrarHoja(); return; }
   if (enCampo) return;
   if (e.key === "Escape" && !$("#cfgPop").hidden) { $("#cfgPop").hidden = true; return; }
   if (/^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -3265,6 +3771,67 @@ document.addEventListener("keydown", e => {
     if (t && !$("#stepOut").hidden) { e.preventDefault(); activarTab($("#tab-" + t.id), true); }
   }
 });
+
+/* ═══════════════════════════════════════════════════════════════════
+   TRASPASO AL MAPA 3D
+
+   Solo lo que el mapa necesita: parque, turbina, coordenadas y estado.
+   No viajan observaciones, ni equipos, ni nombres de personas. Si la
+   planilla no trae coordenadas por turbina, se avisa en vez de inventar
+   posiciones: un mapa con turbinas donde no están es peor que no tenerlo.
+   ═══════════════════════════════════════════════════════════════════ */
+
+function traspasarAlMapa() {
+  if (!ESTADO) {
+    alert("Primero carga los datos de inspección.");
+    return false;
+  }
+  const { filas, met, opt } = ESTADO;
+  const H = hoy();
+  const porParque = new Map();
+
+  for (const f of filas) {
+    if (!f.parque || !f.wtg || f.lat == null || f.lon == null) continue;
+    if (!porParque.has(f.clave)) porParque.set(f.clave, { nombre: f.parque, mapa: new Map() });
+    const p = porParque.get(f.clave);
+    const prev = p.mapa.get(f.wtg);
+    // Se conserva el evento más reciente por turbina: define el estado actual.
+    if (prev && prev.fecha && f.fecha && prev.fecha > f.fecha) continue;
+    const dias = (!f.zoomable && f.fecha) ? diffDias(f.fecha, H) : 0;
+    p.mapa.set(f.wtg, {
+      wtg: f.wtg, lat: f.lat, lon: f.lon,
+      estado: f.zoomable ? "ok" : (dias >= opt.sla ? "venc" : "pend"),
+      dias,
+      fecha: f.fecha ? f.fecha.toISOString().slice(0, 10) : null,
+      zoomable: f.zoomable ? f.zoomable.toISOString().slice(0, 10) : null
+    });
+  }
+
+  const parques = [...porParque.values()]
+    .map(p => ({ nombre: p.nombre, turbinas: [...p.mapa.values()] }))
+    .filter(p => p.turbinas.length);
+
+  if (!parques.length) {
+    alert("La planilla no trae latitud y longitud por turbina.\n\n" +
+          "Mapea esas dos columnas arriba y vuelve a intentar. Sin coordenadas reales " +
+          "el mapa mostraría turbinas donde no están, que es peor que no tenerlo.\n\n" +
+          "Se abrirá un parque de muestra.");
+    return false;
+  }
+
+  try {
+    localStorage.setItem("tablero-mapa3d", JSON.stringify({ sla: opt.sla, parques }));
+    return true;
+  } catch (e) {
+    alert("No se pudo guardar el traspaso: " + e.message);
+    return false;
+  }
+}
+
+$("#btnMapa3d").onclick = () => {
+  traspasarAlMapa();
+  location.href = "./mapa-3d.html";
+};
 
 /* ── Arranque ────────────────────────────────────────────────── */
 cargarClima();
@@ -3278,9 +3845,18 @@ if (CLIMA.sitios.length) traerPronostico();
 
 // ?demo carga el ejemplo solo: sirve para compartir un enlace que se explica solo.
 // ?tab=<id> abre una pestaña concreta, para enlazar directo a un hallazgo.
-if (/(^|[?&])demo(=|&|$)/.test(location.search)) $("#btnDemo").click();
+if (/(^|[?&])demo(=|&|$)/.test(location.search)) {
+  $("#btnDemo").click();
+  const ban = $("#demoBanner");
+  if (ban) {
+    ban.hidden = false;
+    ban.style.display = "flex";
+    const x = $("#demoBannerX");
+    if (x) x.onclick = () => { ban.hidden = true; ban.style.display = "none"; };
+  }
+}
 const pedida = (location.search.match(/[?&]tab=([a-z]+)/) || [])[1];
-if (pedida && $("#tab-" + pedida)) activarTab($("#tab-" + pedida), false);
+if (pedida && $("#tab-" + pedida)) activarTab($("#tab-" + pedida), true);
 </script>
 </body>
 </html>

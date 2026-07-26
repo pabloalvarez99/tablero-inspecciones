@@ -1,0 +1,960 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Mapa 3D · Tablero de Inspecciones</title>
+<style>
+:root {
+  --ink:#0A0E13; --panel:rgba(17,24,32,.93); --panel-2:#18212B; --rule:#2A3644;
+  --text:#DDE6F0; --muted:#8093A6; --faint:#5A6B7D;
+  --nominal:#32D296; --caution:#F2B134; --alarm:#FF5C50; --beam:#6FA8FF;
+  --display:"Bahnschrift","DIN Alternate","Archivo Narrow","Segoe UI",system-ui,sans-serif;
+  --body:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;
+  --data:"Cascadia Mono","Cascadia Code",ui-monospace,Consolas,monospace;
+  --r:3px;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);color:var(--text);
+  font-family:var(--body);font-size:14px;-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid var(--beam);outline-offset:2px}
+#mapa{position:absolute;inset:0}
+#lienzo{position:absolute;inset:0;display:block}
+
+.rail{position:absolute;top:0;left:0;right:0;z-index:25;height:52px;display:flex;
+  align-items:center;gap:13px;padding:0 16px;
+  background:linear-gradient(180deg,rgba(10,14,19,.95),rgba(10,14,19,0))}
+.mark{display:flex;align-items:baseline;gap:10px}
+.mark b{font-family:var(--display);font-size:15px;font-weight:700;letter-spacing:.055em;
+  text-transform:uppercase;font-variation-settings:"wdth" 80}
+.mark span{font-size:10.5px;color:var(--faint);letter-spacing:.1em;text-transform:uppercase;
+  font-family:var(--data);padding-left:11px;border-left:1px solid var(--rule)}
+.rail .sp{margin-left:auto}
+a.volver,button.b{background:var(--panel-2);color:var(--text);border:1px solid var(--rule);
+  border-radius:var(--r);padding:6px 11px;font-size:12.5px;font-family:inherit;cursor:pointer;
+  text-decoration:none;display:inline-flex;align-items:center;gap:6px;line-height:1.4}
+a.volver:hover,button.b:hover{border-color:var(--faint)}
+button.b.go{background:var(--beam);border-color:var(--beam);color:#04070B;font-weight:640}
+button.b[aria-pressed="true"]{background:var(--beam);border-color:var(--beam);color:#04070B}
+button.b:disabled{opacity:.42;cursor:not-allowed}
+
+.panel{position:absolute;z-index:15;background:var(--panel);border:1px solid var(--rule);
+  border-radius:var(--r);backdrop-filter:blur(10px)}
+.panel h4{margin:0 0 9px;font-family:var(--data);font-size:9.5px;color:var(--muted);
+  letter-spacing:.13em;text-transform:uppercase;font-weight:600}
+
+#ctrl{right:16px;top:60px;padding:13px 14px;width:246px;max-height:calc(100vh - 76px);overflow:auto}
+#ctrl label.f{display:block;font-size:11.5px;color:var(--muted);margin:12px 0 4px}
+#ctrl select,#ctrl input[type=text]{width:100%;background:var(--ink);color:var(--text);
+  border:1px solid var(--rule);border-radius:var(--r);padding:6px 8px;font-size:12.5px;font-family:inherit}
+#ctrl .chk{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);
+  margin-top:8px;cursor:pointer}
+#ctrl .row{display:flex;gap:6px;margin-top:11px;flex-wrap:wrap}
+#ctrl .row button{flex:1;min-width:70px}
+#ctrl .sep{height:1px;background:var(--rule);margin:14px 0 2px}
+
+#leyenda{left:16px;bottom:16px;padding:12px 14px;min-width:216px}
+#leyenda .l{display:flex;align-items:center;gap:9px;font-size:12.5px;margin-bottom:6px}
+#leyenda .l:last-child{margin-bottom:0}
+#leyenda .l i{width:9px;height:9px;border-radius:50%;flex:none}
+#leyenda .l b{font-family:var(--data);font-weight:600;min-width:24px;text-align:right}
+#leyenda .l span{color:var(--muted);font-size:12px}
+#leyenda .pie{margin-top:10px;padding-top:9px;border-top:1px solid var(--rule);
+  font-family:var(--data);font-size:10px;color:var(--faint);line-height:1.6}
+
+#ficha{right:16px;bottom:16px;padding:0;width:270px;display:none;max-height:64vh;overflow:auto}
+#ficha.on{display:block}
+#ficha .cab{padding:11px 14px;border-bottom:1px solid var(--rule);display:flex;align-items:center;gap:9px;
+  position:sticky;top:0;background:var(--panel)}
+#ficha .cab h3{margin:0;font-family:var(--display);font-size:14px;font-weight:700;
+  letter-spacing:.03em;text-transform:uppercase;font-variation-settings:"wdth" 84}
+#ficha .cab button{margin-left:auto;background:none;border:none;color:var(--faint);
+  cursor:pointer;font-size:17px;line-height:1;padding:0 2px}
+#ficha dl{margin:0;padding:11px 14px;display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:12.5px}
+#ficha dt{color:var(--muted)}
+#ficha dd{margin:0;text-align:right;font-family:var(--data);font-size:11.5px}
+#ficha img{width:100%;display:block;border-top:1px solid var(--rule)}
+#ficha .acc{padding:10px 14px;border-top:1px solid var(--rule);display:flex;gap:6px;flex-wrap:wrap}
+
+#info{left:16px;top:60px;padding:12px 14px;width:250px;display:none}
+#info.on{display:block}
+#info .d{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;margin-bottom:6px}
+#info .d b{font-family:var(--data);font-size:12px}
+#info .d span{color:var(--muted)}
+#info .nota{margin-top:9px;padding-top:9px;border-top:1px solid var(--rule);
+  font-size:11.5px;color:var(--faint);line-height:1.55}
+
+#windy{position:absolute;left:16px;bottom:16px;z-index:16;width:392px;height:274px;
+  background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);
+  overflow:hidden;display:none;flex-direction:column}
+#windy.on{display:flex}
+#windy .cab{display:flex;align-items:center;gap:9px;padding:9px 12px;border-bottom:1px solid var(--rule)}
+#windy .cab h4{margin:0}
+#windy .cab button{margin-left:auto;background:none;border:none;color:var(--faint);cursor:pointer;font-size:16px;padding:0 2px}
+#windy iframe{flex:1;border:0;width:100%}
+
+.chip{display:inline-block;font-family:var(--data);font-size:10px;padding:1.5px 6px;
+  border-radius:2px;font-weight:600;letter-spacing:.05em;text-transform:uppercase}
+.chip.a{background:rgba(255,92,80,.18);color:var(--alarm)}
+.chip.c{background:rgba(242,177,52,.18);color:var(--caution)}
+.chip.o{background:rgba(50,210,150,.18);color:var(--nominal)}
+.chip.i{background:var(--panel-2);color:var(--muted)}
+
+#cargando{position:absolute;inset:0;z-index:30;display:none;place-items:center;
+  background:rgba(10,14,19,.68);font-family:var(--data);font-size:12px;color:var(--muted);
+  letter-spacing:.1em;text-transform:uppercase}
+#cargando.on{display:grid}
+#aviso{position:absolute;left:50%;top:62px;transform:translateX(-50%);z-index:35;
+  background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);
+  padding:9px 15px;font-size:12.5px;display:none;max-width:min(560px,92vw)}
+#aviso.on{display:block}
+[hidden]{display:none!important}
+@media (max-width:860px){
+  #ctrl{width:auto;left:16px;right:16px;top:56px;max-height:44vh}
+  #info,#windy{display:none!important}
+  #leyenda{left:16px;right:16px;bottom:16px;min-width:0}
+  #ficha{left:16px;right:16px;width:auto}
+}
+</style>
+</head>
+<body>
+
+<div id="mapa" hidden></div>
+<canvas id="lienzo"></canvas>
+
+<div class="rail">
+  <span class="mark"><b>Mapa 3D</b><span id="modo">terreno propio</span></span>
+  <span class="sp"></span>
+  <button class="b" id="btnWindy" title="Viento animado de Windy">Viento</button>
+  <a class="volver" href="./index.html">← Tablero</a>
+</div>
+
+<div class="panel" id="ctrl">
+  <h4>Vista</h4>
+  <label class="f" for="selParque">Parque</label>
+  <select id="selParque"></select>
+
+  <label class="f" for="selMotor">Motor</label>
+  <select id="selMotor">
+    <option value="propio">Terreno propio · WebGL</option>
+    <option value="google3d">Google · fotorrealista 3D</option>
+    <option value="satelite">Google · satélite</option>
+  </select>
+
+  <label class="chk"><input type="checkbox" id="chkGirar" checked> Girar los rotores</label>
+  <label class="chk"><input type="checkbox" id="chkSolo"> Solo pendientes</label>
+
+  <div class="sep"></div>
+  <h4 style="margin-top:12px">Consultar</h4>
+  <div class="row">
+    <button class="b" id="btnEntorno" title="Elevación, aire y accesos">Entorno</button>
+    <button class="b" id="btnRuta" title="Tiempo de viaje al pueblo más cercano">Acceso</button>
+  </div>
+  <div class="row">
+    <button class="b" id="btnCentrar">Centrar</button>
+    <button class="b" id="btnClave">Claves</button>
+  </div>
+</div>
+
+<div class="panel" id="leyenda">
+  <h4>Estado de subida</h4>
+  <div class="l"><i style="background:var(--nominal)"></i><b id="nOk">0</b><span>en plataforma</span></div>
+  <div class="l"><i style="background:var(--caution)"></i><b id="nPend">0</b><span>esperando</span></div>
+  <div class="l"><i style="background:var(--alarm)"></i><b id="nVenc">0</b><span>vencidas</span></div>
+  <div class="pie" id="pie">—</div>
+</div>
+
+<div class="panel" id="info">
+  <h4>Entorno del parque</h4>
+  <div id="infoCuerpo"></div>
+</div>
+
+<div class="panel" id="ficha">
+  <div class="cab"><h3 id="fTitulo">—</h3><button id="fCerrar" aria-label="Cerrar">×</button></div>
+  <dl>
+    <dt>Parque</dt><dd id="fParque">—</dd>
+    <dt>Estado</dt><dd id="fEstado">—</dd>
+    <dt>Inspección</dt><dd id="fFecha">—</dd>
+    <dt>En plataforma</dt><dd id="fZoom">—</dd>
+    <dt>Espera</dt><dd id="fDias">—</dd>
+    <dt>Elevación</dt><dd id="fElev">—</dd>
+    <dt>Coordenadas</dt><dd id="fCoord">—</dd>
+  </dl>
+  <div class="acc"><button class="b" id="fCalle">Ver a pie de torre</button></div>
+  <img id="fImg" hidden alt="Vista de calle en las coordenadas de la turbina">
+</div>
+
+<div id="windy">
+  <div class="cab"><h4>Viento en vivo · Windy</h4><button id="wCerrar" aria-label="Cerrar">×</button></div>
+  <iframe id="wFrame" title="Mapa de viento de Windy" loading="lazy"></iframe>
+</div>
+
+<div id="cargando">cargando…</div>
+<div id="aviso"></div>
+
+<script>
+"use strict";
+
+/* ═══════════════════════════════════════════════════════════════════
+   Mapa 3D de parques eólicos
+
+   Tres motores intercambiables:
+   · propio    WebGL escrito a mano. Terreno real desde Open-Meteo.
+               Sin clave, sin librerías, funciona siempre.
+   · google3d  Tiles fotorrealistas de Google, con las turbinas encima.
+   · satelite  Imagen satelital, más liviana.
+
+   Las APIs de servicio (elevación, rutas, aire, calles) se consultan a
+   través de /api/gmaps, que guarda la clave en el servidor. La clave de
+   navegador está restringida por dominio y se pide a /api/config.
+   ═══════════════════════════════════════════════════════════════════ */
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const DIA_MS = 86400000;
+const fmtFecha = d => d ? `${String(d.getDate()).padStart(2,"0")}/${String(d.getMonth()+1).padStart(2,"0")}/${d.getFullYear()}` : "—";
+
+let CFG = { mapsKey: null, mapId: null, servicios: {} };
+let DATOS = null, PARQUE = null, ELEV = null, SEL = null;
+
+function avisar(t, ms) {
+  const a = $("#aviso");
+  a.innerHTML = t; a.classList.add("on");
+  clearTimeout(avisar.t);
+  avisar.t = setTimeout(() => a.classList.remove("on"), ms || 5200);
+}
+const cargando = on => $("#cargando").classList.toggle("on", !!on);
+
+/* ── Datos ─────────────────────────────────────────────────── */
+function cargarDatos() {
+  try {
+    const g = JSON.parse(localStorage.getItem("tablero-mapa3d") || "null");
+    if (g && Array.isArray(g.parques) && g.parques.length) return g;
+  } catch (e) { /* ignorar */ }
+  return muestra();
+}
+
+function muestra() {
+  // Parque ficticio en la meseta patagónica, con una disposición realista:
+  // dos filas separadas ~500 m, perpendiculares al viento dominante.
+  const lat0 = -45.86, lon0 = -67.48, ts = [];
+  for (let i = 0; i < 14; i++) {
+    const fila = i % 2, col = Math.floor(i / 2);
+    const dias = [1, 3, 5, 8, 11, 14, 17, 21][i % 8];
+    const subida = i % 3 === 0;
+    ts.push({
+      wtg: "WTG-" + String(i + 1).padStart(2, "0"),
+      lat: lat0 + (fila * 0.0055 - 0.0027) + Math.sin(i * 2.3) * 0.0008,
+      lon: lon0 + (col * 0.0075 - 0.024) + Math.cos(i * 1.7) * 0.0008,
+      estado: subida ? "ok" : (dias >= 14 ? "venc" : "pend"),
+      dias: subida ? 0 : dias,
+      fecha: new Date(Date.now() - dias * DIA_MS).toISOString().slice(0, 10),
+      zoomable: subida ? new Date(Date.now() - 2 * DIA_MS).toISOString().slice(0, 10) : null
+    });
+  }
+  return { muestra: true, sla: 14, parques: [{ nombre: "Parque de muestra", turbinas: ts }] };
+}
+
+const centroDe = ts => ({
+  lat: ts.reduce((a, t) => a + t.lat, 0) / ts.length,
+  lon: ts.reduce((a, t) => a + t.lon, 0) / ts.length
+});
+
+/* ── Puente hacia las APIs de servicio ─────────────────────── */
+async function gmaps(op, params, cuerpo) {
+  const qs = new URLSearchParams(Object.assign({ op }, params || {}));
+  const opciones = cuerpo
+    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }
+    : {};
+  const r = await fetch("/api/gmaps?" + qs.toString(), opciones);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+
+/* ── Elevación ─────────────────────────────────────────────
+   Google si está disponible (más resolución), Open-Meteo si no.
+   Nunca queda sin terreno. */
+const MALLA = 12;
+
+function bboxDe(ts) {
+  const lats = ts.map(t => t.lat), lons = ts.map(t => t.lon);
+  let s = Math.min(...lats), n = Math.max(...lats);
+  let w = Math.min(...lons), e = Math.max(...lons);
+  const mLat = Math.max(0.004, (n - s) * 0.35), mLon = Math.max(0.005, (e - w) * 0.35);
+  return { s: s - mLat, n: n + mLat, w: w - mLon, e: e + mLon };
+}
+
+function puntosMalla(bbox) {
+  const p = [];
+  for (let i = 0; i < MALLA; i++) {
+    for (let j = 0; j < MALLA; j++) {
+      p.push([
+        bbox.s + (bbox.n - bbox.s) * (i / (MALLA - 1)),
+        bbox.w + (bbox.e - bbox.w) * (j / (MALLA - 1))
+      ]);
+    }
+  }
+  return p;
+}
+
+async function traerElevacion(bbox) {
+  const pts = puntosMalla(bbox);
+
+  if (CFG.servicios.elevacion) {
+    try {
+      const locs = pts.map(p => p[0].toFixed(5) + "," + p[1].toFixed(5)).join("|");
+      const j = await gmaps("elevacion", { locations: locs });
+      if (j.status === "OK" && j.results.length === pts.length) {
+        return { bbox, n: MALLA, h: j.results.map(r => r.elevation), fuente: "Google Elevation" };
+      }
+    } catch (e) { /* se cae a Open-Meteo */ }
+  }
+
+  const url = "https://api.open-meteo.com/v1/elevation"
+            + "?latitude=" + pts.map(p => p[0].toFixed(5)).join(",")
+            + "&longitude=" + pts.map(p => p[1].toFixed(5)).join(",");
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("elevación HTTP " + r.status);
+  const j = await r.json();
+  if (!Array.isArray(j.elevation) || j.elevation.length !== pts.length) {
+    throw new Error("respuesta inesperada de la API de elevación");
+  }
+  return { bbox, n: MALLA, h: j.elevation, fuente: "Open-Meteo" };
+}
+
+/** Interpolación bilineal sobre la malla de elevación. */
+function alturaEn(lat, lon) {
+  if (!ELEV) return 0;
+  const { bbox, n, h } = ELEV;
+  const fy = (lat - bbox.s) / (bbox.n - bbox.s) * (n - 1);
+  const fx = (lon - bbox.w) / (bbox.e - bbox.w) * (n - 1);
+  const y0 = Math.max(0, Math.min(n - 2, Math.floor(fy)));
+  const x0 = Math.max(0, Math.min(n - 2, Math.floor(fx)));
+  const ty = fy - y0, tx = fx - x0;
+  const a = h[y0 * n + x0], b = h[y0 * n + x0 + 1];
+  const c = h[(y0 + 1) * n + x0], d = h[(y0 + 1) * n + x0 + 1];
+  return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   Álgebra mínima. Matrices en orden columna, como espera WebGL.
+   ═══════════════════════════════════════════════════════════════════ */
+function mIdent() { return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]); }
+function mMul(a, b) {
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    o[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3];
+  }
+  return o;
+}
+function mPersp(fovY, asp, near, far) {
+  const f = 1 / Math.tan(fovY / 2), nf = 1 / (near - far);
+  return new Float32Array([f/asp,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+}
+const vSub = (a,b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const vCruz = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const vPunto = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function vNorm(v) { const l = Math.hypot(v[0],v[1],v[2]) || 1; return [v[0]/l, v[1]/l, v[2]/l]; }
+function mMirar(ojo, centro, arriba) {
+  const z = vNorm(vSub(ojo, centro)), x = vNorm(vCruz(arriba, z)), y = vCruz(z, x);
+  return new Float32Array([
+    x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
+    -vPunto(x,ojo), -vPunto(y,ojo), -vPunto(z,ojo), 1
+  ]);
+}
+function mTRS(tx, ty, tz, s) {
+  return new Float32Array([s,0,0,0, 0,s,0,0, 0,0,s,0, tx,ty,tz,1]);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   Motor propio en WebGL
+   ═══════════════════════════════════════════════════════════════════ */
+const VS = `
+attribute vec3 pos; attribute vec3 nor; attribute vec3 col;
+uniform mat4 uVP; uniform mat4 uM;
+varying vec3 vNor; varying vec3 vCol; varying float vDist;
+void main(){
+  vec4 p = uM * vec4(pos,1.0);
+  vNor = mat3(uM) * nor; vCol = col;
+  gl_Position = uVP * p;
+  vDist = gl_Position.z;
+}`;
+const FS = `
+precision mediump float;
+varying vec3 vNor; varying vec3 vCol; varying float vDist;
+uniform vec3 uLuz;
+void main(){
+  vec3 n = normalize(vNor);
+  float d = max(dot(n, normalize(uLuz)), 0.0);
+  vec3 c = vCol * (0.34 + d * 0.78);
+  float niebla = clamp((vDist - 1.6) / 5.0, 0.0, 0.55);
+  c = mix(c, vec3(0.039,0.055,0.075), niebla);
+  gl_FragColor = vec4(c, 1.0);
+}`;
+
+const G = { gl:null, prog:null, buf:{}, listo:false, turbinas:[], giro:0, raf:0,
+            cam:{ az:0.7, el:0.42, dist:2.6 } };
+
+function compilar(gl, tipo, src) {
+  const s = gl.createShader(tipo);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error("shader: " + gl.getShaderInfoLog(s));
+  return s;
+}
+
+function iniciarGL() {
+  const gl = $("#lienzo").getContext("webgl", { antialias: true, alpha: false });
+  if (!gl) throw new Error("Este navegador no tiene WebGL.");
+  G.gl = gl;
+  const p = gl.createProgram();
+  gl.attachShader(p, compilar(gl, gl.VERTEX_SHADER, VS));
+  gl.attachShader(p, compilar(gl, gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  G.prog = p; gl.useProgram(p);
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0.039, 0.055, 0.075, 1);
+  G.loc = {
+    pos: gl.getAttribLocation(p, "pos"), nor: gl.getAttribLocation(p, "nor"),
+    col: gl.getAttribLocation(p, "col"), uVP: gl.getUniformLocation(p, "uVP"),
+    uM: gl.getUniformLocation(p, "uM"), uLuz: gl.getUniformLocation(p, "uLuz")
+  };
+  G.listo = true;
+}
+
+function subir(nombre, pos, nor, col, idx) {
+  const gl = G.gl;
+  const grande = pos.length / 3 > 65535;
+  const b = { pos:gl.createBuffer(), nor:gl.createBuffer(), col:gl.createBuffer(),
+              idx:gl.createBuffer(), n:idx.length, u32:grande };
+  gl.bindBuffer(gl.ARRAY_BUFFER, b.pos); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, b.nor); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(nor), gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, b.col); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(col), gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.idx);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, grande ? new Uint32Array(idx) : new Uint16Array(idx), gl.STATIC_DRAW);
+  G.buf[nombre] = b;
+  return b;
+}
+
+function dibujar(b, M) {
+  const gl = G.gl, L = G.loc;
+  gl.uniformMatrix4fv(L.uM, false, M);
+  gl.bindBuffer(gl.ARRAY_BUFFER, b.pos); gl.enableVertexAttribArray(L.pos); gl.vertexAttribPointer(L.pos,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, b.nor); gl.enableVertexAttribArray(L.nor); gl.vertexAttribPointer(L.nor,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, b.col); gl.enableVertexAttribArray(L.col); gl.vertexAttribPointer(L.col,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.idx);
+  gl.drawElements(gl.TRIANGLES, b.n, b.u32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+}
+
+const SUB = 5;
+function construirTerreno() {
+  if (!ELEV) return;
+  const n = (MALLA - 1) * SUB + 1, hs = [], { bbox } = ELEV;
+  let hMin = Infinity, hMax = -Infinity;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const h = alturaEn(bbox.s + (bbox.n-bbox.s)*(i/(n-1)), bbox.w + (bbox.e-bbox.w)*(j/(n-1)));
+    hs.push(h); if (h < hMin) hMin = h; if (h > hMax) hMax = h;
+  }
+  G.hMin = hMin; G.hMax = hMax;
+  const rango = Math.max(1, hMax - hMin);
+
+  /* Exageración vertical adaptativa. Una meseta con 20 m de desnivel se vería
+     completamente plana sin exagerar; una zona con 350 m se convierte en un
+     acantilado si se exagera igual. Se fija el alto que debe ocupar en pantalla
+     y se deriva el factor. */
+  const objetivo = 0.22 + 0.38 * Math.min(1, rango / 300);
+  const exa = objetivo / rango;
+  G.exa = exa;
+
+  const pos = [], nor = [], col = [], idx = [], paso = 2 / (n - 1);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    pos.push((j/(n-1)-0.5)*2, (hs[i*n+j]-hMin)*exa, (i/(n-1)-0.5)*2);
+
+    const hL = hs[i*n+Math.max(0,j-1)], hR = hs[i*n+Math.min(n-1,j+1)];
+    const hD = hs[Math.max(0,i-1)*n+j], hU = hs[Math.min(n-1,i+1)*n+j];
+    const dx = (hR-hL)*exa, dz = (hU-hD)*exa;
+    nor.push(...vNorm([-dx, 2*paso, -dz]));
+
+    /* Paleta de terreno: verde seco abajo, ocre arriba, roca gris en la
+       pendiente fuerte. Se interpola entre tres colores en vez de sumar
+       términos sueltos, que era lo que teñía las laderas de magenta. */
+    const t = (hs[i*n+j]-hMin)/rango;
+    const pend = Math.min(1, Math.hypot(dx, dz) / paso * 1.6);
+    const bajo = [0.17, 0.27, 0.18], alto = [0.34, 0.31, 0.22], roca = [0.30, 0.30, 0.31];
+    const base = [
+      bajo[0] + (alto[0]-bajo[0]) * t,
+      bajo[1] + (alto[1]-bajo[1]) * t,
+      bajo[2] + (alto[2]-bajo[2]) * t
+    ];
+    col.push(
+      base[0] + (roca[0]-base[0]) * pend,
+      base[1] + (roca[1]-base[1]) * pend,
+      base[2] + (roca[2]-base[2]) * pend
+    );
+  }
+  for (let i = 0; i < n-1; i++) for (let j = 0; j < n-1; j++) {
+    const a = i*n+j;
+    idx.push(a, a+n, a+1, a+1, a+n, a+n+1);
+  }
+  G.terreno = subir("terreno", pos, nor, col, idx);
+}
+
+function cil(pos, nor, col, idx, y0, r0, r1, alto, c, lados) {
+  const base = pos.length / 3;
+  for (let i = 0; i <= lados; i++) {
+    const a = (i/lados)*Math.PI*2, ca = Math.cos(a), sa = Math.sin(a);
+    pos.push(ca*r0, y0, sa*r0); nor.push(ca, 0.18, sa); col.push(c[0],c[1],c[2]);
+    pos.push(ca*r1, y0+alto, sa*r1); nor.push(ca, 0.18, sa); col.push(c[0],c[1],c[2]);
+  }
+  for (let i = 0; i < lados; i++) {
+    const a = base + i*2;
+    idx.push(a, a+1, a+2, a+1, a+3, a+2);
+  }
+}
+
+function construirTurbina() {
+  const pos = [], nor = [], col = [], idx = [], gris = [0.86,0.89,0.92];
+  cil(pos, nor, col, idx, 0, 0.035, 0.018, 1.0, gris, 12);
+  cil(pos, nor, col, idx, 1.0, 0.030, 0.030, 0.055, gris, 8);
+  G.torre = subir("torre", pos, nor, col, idx);
+
+  const p = [], nr = [], c = [], ix = [];
+  for (let k = 0; k < 3; k++) {
+    const a = (k/3)*Math.PI*2, ca = Math.cos(a), sa = Math.sin(a);
+    const b = p.length/3, L = 0.44, W = 0.030;
+    p.push(-sa*W, ca*W, 0);   nr.push(0,0,1); c.push(1,1,1);
+    p.push(sa*W, -ca*W, 0);   nr.push(0,0,1); c.push(1,1,1);
+    p.push(ca*L-sa*W*0.26, sa*L+ca*W*0.26, 0); nr.push(0,0,1); c.push(1,1,1);
+    p.push(ca*L+sa*W*0.26, sa*L-ca*W*0.26, 0); nr.push(0,0,1); c.push(1,1,1);
+    ix.push(b, b+1, b+2, b+1, b+3, b+2);
+  }
+  const b = p.length/3;
+  for (let i = 0; i <= 8; i++) {
+    const a = (i/8)*Math.PI*2;
+    p.push(Math.cos(a)*0.022, Math.sin(a)*0.022, 0.012); nr.push(0,0,1); c.push(1,1,1);
+  }
+  for (let i = 1; i < 8; i++) ix.push(b, b+i, b+i+1);
+  G.rotor = subir("rotor", p, nr, c, ix);
+  G.rotorVerts = p.length / 3;
+}
+
+const COLOR = { ok:[0.20,0.82,0.59], pend:[0.95,0.69,0.21], venc:[1.0,0.36,0.31] };
+const ESC = 0.085;
+
+function colocar() {
+  if (!ELEV || !PARQUE) return;
+  const { bbox } = ELEV;
+  G.turbinas = PARQUE.turbinas.map((t, i) => {
+    const h = alturaEn(t.lat, t.lon);
+    return Object.assign({}, t, {
+      x: ((t.lon - bbox.w) / (bbox.e - bbox.w) - 0.5) * 2,
+      z: ((t.lat - bbox.s) / (bbox.n - bbox.s) - 0.5) * 2,
+      y: (h - G.hMin) * G.exa,
+      elev: h, fase: (i * 1.37) % (Math.PI * 2)
+    });
+  });
+}
+
+function vpActual(w, h) {
+  const C = G.cam;
+  const ojo = [Math.cos(C.az)*Math.cos(C.el)*C.dist, Math.sin(C.el)*C.dist, Math.sin(C.az)*Math.cos(C.el)*C.dist];
+  return mMul(mPersp(50*Math.PI/180, w/h, 0.02, 40), mMirar(ojo, [0,0.12,0], [0,1,0]));
+}
+
+function pintar() {
+  const gl = G.gl; if (!gl || !G.terreno) return;
+  const cv = $("#lienzo"), dpr = Math.min(2, devicePixelRatio || 1);
+  const w = Math.round(innerWidth*dpr), h = Math.round(innerHeight*dpr);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  gl.viewport(0, 0, w, h);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(G.loc.uVP, false, vpActual(w, h));
+  gl.uniform3f(G.loc.uLuz, 0.45, 0.82, 0.36);
+
+  dibujar(G.terreno, mIdent());
+
+  const solo = $("#chkSolo").checked, girar = $("#chkGirar").checked;
+  const sla = DATOS.sla || 14;
+  for (const t of G.turbinas) {
+    if (solo && t.estado === "ok") continue;
+    dibujar(G.torre, mTRS(t.x, t.y, t.z, ESC));
+
+    const c = COLOR[t.estado] || COLOR.pend;
+    const esSel = SEL && SEL.wtg === t.wtg;
+    const arr = new Float32Array(G.rotorVerts * 3);
+    for (let i = 0; i < G.rotorVerts; i++) {
+      arr[i*3] = esSel ? 1 : c[0];
+      arr[i*3+1] = esSel ? 1 : c[1];
+      arr[i*3+2] = esSel ? 1 : c[2];
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, G.rotor.col);
+    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.DYNAMIC_DRAW);
+
+    // La velocidad de giro es el dato: a pleno si llegó, frenando mientras
+    // espera, detenida al vencer.
+    const vel = t.estado === "ok" ? 1 : t.estado === "venc" ? 0
+              : Math.max(0.12, 1 - (t.dias || 0) / sla);
+    const ang = girar ? G.giro * vel + t.fase : t.fase;
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const M = mTRS(t.x, t.y + 1.0 * ESC, t.z, ESC);
+    const R = new Float32Array([ca,sa,0,0, -sa,ca,0,0, 0,0,1,0, 0,0,0.06,1]);
+    dibujar(G.rotor, mMul(M, R));
+  }
+}
+
+function bucle() { G.giro += 0.026; pintar(); G.raf = requestAnimationFrame(bucle); }
+
+function armarCamara() {
+  const cv = $("#lienzo");
+  let arrastra = false, px = 0, py = 0, movio = 0;
+  cv.addEventListener("pointerdown", e => {
+    arrastra = true; movio = 0; px = e.clientX; py = e.clientY;
+    cv.setPointerCapture(e.pointerId);
+  });
+  cv.addEventListener("pointerup", e => {
+    arrastra = false;
+    try { cv.releasePointerCapture(e.pointerId); } catch (err) { /* ya soltado */ }
+    if (movio < 5) clicEnTurbina(e);
+  });
+  cv.addEventListener("pointermove", e => {
+    if (!arrastra) return;
+    movio += Math.abs(e.clientX - px) + Math.abs(e.clientY - py);
+    G.cam.az -= (e.clientX - px) * 0.006;
+    G.cam.el = Math.max(0.10, Math.min(1.45, G.cam.el + (e.clientY - py) * 0.005));
+    px = e.clientX; py = e.clientY;
+  });
+  cv.addEventListener("wheel", e => {
+    e.preventDefault();
+    G.cam.dist = Math.max(0.7, Math.min(9, G.cam.dist * (1 + Math.sign(e.deltaY) * 0.11)));
+  }, { passive: false });
+  addEventListener("resize", pintar);
+}
+
+function clicEnTurbina(e) {
+  if (!G.turbinas.length) return;
+  const r = $("#lienzo").getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  const VP = vpActual(r.width, r.height);
+  let mejor = null, dMin = 36;
+  for (const t of G.turbinas) {
+    const p = [t.x, t.y + ESC, t.z];
+    const cw = VP[3]*p[0] + VP[7]*p[1] + VP[11]*p[2] + VP[15];
+    if (cw <= 0) continue;
+    const sx = ((VP[0]*p[0] + VP[4]*p[1] + VP[8]*p[2] + VP[12]) / cw * 0.5 + 0.5) * r.width;
+    const sy = (-(VP[1]*p[0] + VP[5]*p[1] + VP[9]*p[2] + VP[13]) / cw * 0.5 + 0.5) * r.height;
+    const d = Math.hypot(sx - mx, sy - my);
+    if (d < dMin) { dMin = d; mejor = t; }
+  }
+  if (mejor) mostrarFicha(mejor);
+  else { SEL = null; $("#ficha").classList.remove("on"); }
+}
+
+/* ── Ficha de turbina ──────────────────────────────────────── */
+function mostrarFicha(t) {
+  SEL = t;
+  $("#fTitulo").textContent = t.wtg;
+  $("#fParque").textContent = PARQUE.nombre;
+  const et = { ok:["o","en plataforma"], pend:["c","esperando"], venc:["a","vencida"] }[t.estado] || ["i","—"];
+  $("#fEstado").innerHTML = `<span class="chip ${et[0]}">${et[1]}</span>`;
+  $("#fFecha").textContent = t.fecha ? fmtFecha(new Date(t.fecha + "T12:00:00")) : "—";
+  $("#fZoom").textContent = t.zoomable ? fmtFecha(new Date(t.zoomable + "T12:00:00")) : "—";
+  $("#fDias").textContent = t.estado === "ok" ? "—" : (t.dias || 0) + " días";
+  $("#fElev").textContent = t.elev != null ? Math.round(t.elev) + " m" : "—";
+  $("#fCoord").textContent = t.lat.toFixed(4) + ", " + t.lon.toFixed(4);
+  $("#fImg").hidden = true;
+  $("#fCalle").disabled = !CFG.servicios.calles;
+  $("#ficha").classList.add("on");
+}
+$("#fCerrar").onclick = () => { SEL = null; $("#ficha").classList.remove("on"); };
+$("#fCalle").onclick = () => {
+  if (!SEL) return;
+  const img = $("#fImg");
+  img.src = `/api/streetview?lat=${SEL.lat}&lon=${SEL.lon}`;
+  img.hidden = false;
+};
+
+/* ── Entorno: elevación, aire, lugares ─────────────────────── */
+async function verEntorno() {
+  if (!PARQUE) return;
+  const c = centroDe(PARQUE.turbinas);
+  $("#info").classList.add("on");
+  $("#infoCuerpo").innerHTML = `<div class="d"><span>Consultando…</span></div>`;
+  const partes = [];
+
+  partes.push(`<div class="d"><span>Elevación del parque</span><b>${Math.round(G.hMin || 0)}–${Math.round(G.hMax || 0)} m</b></div>`);
+  partes.push(`<div class="d"><span>Desnivel</span><b>${Math.round((G.hMax||0)-(G.hMin||0))} m</b></div>`);
+  partes.push(`<div class="d"><span>Turbinas</span><b>${PARQUE.turbinas.length}</b></div>`);
+
+  if (CFG.servicios.calidadAire) {
+    try {
+      const j = await gmaps("calidadAire", {}, {
+        location: { latitude: c.lat, longitude: c.lon },
+        extraComputations: ["LOCAL_AQI"]
+      });
+      const idx = (j.indexes || [])[0];
+      if (idx) {
+        partes.push(`<div class="d"><span>Calidad del aire</span><b>${idx.aqi} · ${esc(idx.category || "")}</b></div>`);
+      }
+    } catch (e) { /* opcional */ }
+  }
+
+  if (CFG.servicios.elevacion) {
+    try {
+      const j = await gmaps("cercanos", {
+        location: c.lat + "," + c.lon, radius: "30000", type: "lodging", language: "es"
+      });
+      const n = (j.results || []).length;
+      if (n) {
+        const mas = j.results[0];
+        partes.push(`<div class="d"><span>Alojamiento a 30 km</span><b>${n}</b></div>`);
+        partes.push(`<div class="d"><span>Más cercano</span><b>${esc((mas.name||"").slice(0,22))}</b></div>`);
+      }
+    } catch (e) { /* opcional */ }
+  }
+
+  partes.push(`<div class="nota">La elevación y el desnivel importan para el acceso y para
+    la propagación del viento entre filas. El alojamiento cercano define si la cuadrilla
+    duerme en el parque o viaja cada día.</div>`);
+  $("#infoCuerpo").innerHTML = partes.join("");
+}
+
+/* ── Acceso: ruta desde la localidad más cercana ───────────── */
+async function verAcceso() {
+  if (!PARQUE || !CFG.servicios.rutas) {
+    avisar("La API de rutas no está disponible en este despliegue.");
+    return;
+  }
+  const c = centroDe(PARQUE.turbinas);
+  cargando(true);
+  try {
+    const lug = await gmaps("cercanos", {
+      location: c.lat + "," + c.lon, radius: "50000", type: "locality", language: "es"
+    });
+    const pueblo = (lug.results || [])[0];
+    if (!pueblo) { avisar("No se encontró una localidad cercana."); return; }
+
+    const r = await gmaps("ruta", {}, {
+      origin: { location: { latLng: {
+        latitude: pueblo.geometry.location.lat, longitude: pueblo.geometry.location.lng } } },
+      destination: { location: { latLng: { latitude: c.lat, longitude: c.lon } } },
+      travelMode: "DRIVE", routingPreference: "TRAFFIC_UNAWARE"
+    });
+    const ruta = (r.routes || [])[0];
+    if (!ruta) { avisar("No se pudo calcular la ruta."); return; }
+
+    const min = Math.round(parseInt(ruta.duration) / 60);
+    const km = (ruta.distanceMeters / 1000).toFixed(1);
+    $("#info").classList.add("on");
+    $("#infoCuerpo").innerHTML =
+      `<div class="d"><span>Desde</span><b>${esc((pueblo.name||"").slice(0,20))}</b></div>
+       <div class="d"><span>Distancia</span><b>${km} km</b></div>
+       <div class="d"><span>Tiempo en auto</span><b>${min} min</b></div>
+       <div class="d"><span>Ida y vuelta diaria</span><b>${(min*2/60).toFixed(1)} h</b></div>
+       <div class="nota">Ese tiempo sale de la jornada productiva todos los días. Sobre una
+       campaña de veinte días son <b>${((min*2/60)*20).toFixed(0)} horas</b>, que es lo que hay
+       que comparar contra el costo de alojarse cerca del parque.</div>`;
+  } catch (e) {
+    avisar("No se pudo consultar el acceso: " + esc(e.message));
+  } finally {
+    cargando(false);
+  }
+}
+
+/* ── Windy: viento animado, sin clave ──────────────────────── */
+function alternarWindy() {
+  const w = $("#windy");
+  if (w.classList.contains("on")) { w.classList.remove("on"); return; }
+  if (!PARQUE) return;
+  const c = centroDe(PARQUE.turbinas);
+  $("#wFrame").src = "https://embed.windy.com/embed2.html"
+    + `?lat=${c.lat.toFixed(3)}&lon=${c.lon.toFixed(3)}`
+    + `&detailLat=${c.lat.toFixed(3)}&detailLon=${c.lon.toFixed(3)}`
+    + "&width=392&height=234&zoom=8&level=surface&overlay=wind&menu=&message=true"
+    + "&marker=true&calendar=now&pressure=&type=map&location=coordinates&detail=true"
+    + "&metricWind=m%2Fs&metricTemp=%C2%B0C&radarRange=-1";
+  w.classList.add("on");
+}
+$("#btnWindy").onclick = alternarWindy;
+$("#wCerrar").onclick = () => $("#windy").classList.remove("on");
+
+/* ═══════════════════════════════════════════════════════════════════
+   Motores de Google
+   ═══════════════════════════════════════════════════════════════════ */
+let googleCargado = null;
+
+function cargarGoogle(clave) {
+  if (googleCargado) return googleCargado;
+  googleCargado = new Promise((res, rej) => {
+    if (window.google && google.maps) return res();
+    const s = document.createElement("script");
+    s.src = "https://maps.googleapis.com/maps/api/js?v=weekly&key=" + encodeURIComponent(clave);
+    s.async = true;
+    s.onload = () => res();
+    s.onerror = () => rej(new Error("no se pudo cargar el SDK de Google Maps"));
+    setTimeout(() => { if (!(window.google && google.maps)) rej(new Error("la clave no respondió")); }, 10000);
+    document.head.appendChild(s);
+  });
+  return googleCargado;
+}
+
+let MAPA = null;
+
+async function arrancarGoogle(tipo) {
+  if (!CFG.mapsKey) { avisar("No hay clave de Google configurada en este despliegue."); return false; }
+  cargando(true);
+  try {
+    await cargarGoogle(CFG.mapsKey);
+    const c = centroDe(PARQUE.turbinas);
+    cancelAnimationFrame(G.raf);
+    $("#lienzo").hidden = true;
+    $("#mapa").hidden = false;
+
+    const tiles3d = tipo === "google3d";
+    const op = {
+      center: { lat: c.lat, lng: c.lon },
+      zoom: 15.2, tilt: tiles3d ? 67.5 : 45, heading: 20,
+      streetViewControl: true, fullscreenControl: false, mapTypeControl: !tiles3d
+    };
+    if (tiles3d && CFG.mapId) op.mapId = CFG.mapId;
+    else op.mapTypeId = "satellite";
+
+    $("#mapa").innerHTML = "";
+    MAPA = new google.maps.Map($("#mapa"), op);
+    $("#modo").textContent = tiles3d
+      ? (CFG.mapId ? "Google · fotorrealista 3D" : "Google · satélite con inclinación")
+      : "Google · satélite";
+    if (tiles3d && !CFG.mapId) {
+      avisar("Falta el <b>Map ID</b> para los tiles fotorrealistas. Se muestra satélite con inclinación.", 7000);
+    }
+
+    const info = new google.maps.InfoWindow();
+    const sla = DATOS.sla || 14;
+    for (const t of PARQUE.turbinas) {
+      const col = t.estado === "ok" ? "#32D296" : t.estado === "venc" ? "#FF5C50" : "#F2B134";
+      const m = new google.maps.Marker({
+        position: { lat: t.lat, lng: t.lon }, map: MAPA, title: t.wtg,
+        icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8.5, fillColor: col,
+                fillOpacity: 0.95, strokeColor: "#0A0E13", strokeWeight: 2 }
+      });
+      m.addListener("click", () => {
+        const et = t.estado === "ok" ? "en plataforma" : t.estado === "venc" ? "vencida" : "esperando";
+        info.setContent(
+          `<div style="font-family:system-ui;font-size:13px;color:#111;line-height:1.6">
+             <b style="font-size:14px">${esc(t.wtg)}</b><br>${esc(PARQUE.nombre)}<br>
+             Estado: <b>${et}</b>${t.estado === "ok" ? "" : `<br>${t.dias || 0} días de espera`}<br>
+             <span style="color:#666;font-size:11.5px">${t.lat.toFixed(4)}, ${t.lon.toFixed(4)}</span>
+           </div>`);
+        info.open(MAPA, m);
+        mostrarFicha(Object.assign({}, t, { elev: alturaEn(t.lat, t.lon) }));
+      });
+    }
+    return true;
+  } catch (e) {
+    avisar("Google Maps falló: " + esc(e.message) + ". Se usa el terreno propio.");
+    $("#selMotor").value = "propio";
+    await arrancarPropio();
+    return false;
+  } finally {
+    cargando(false);
+  }
+}
+
+/* ── Arranque del motor propio ─────────────────────────────── */
+async function arrancarPropio() {
+  $("#mapa").hidden = true;
+  $("#lienzo").hidden = false;
+  $("#modo").textContent = "terreno propio";
+  cargando(true);
+  try {
+    if (!G.listo) { iniciarGL(); construirTurbina(); armarCamara(); }
+    ELEV = await traerElevacion(bboxDe(PARQUE.turbinas));
+    construirTerreno();
+    colocar();
+    const c = centroDe(PARQUE.turbinas);
+    $("#pie").innerHTML =
+      `${c.lat.toFixed(3)}, ${c.lon.toFixed(3)}<br>` +
+      `${Math.round(G.hMin)}–${Math.round(G.hMax)} m · ${esc(ELEV.fuente)}`;
+    cancelAnimationFrame(G.raf);
+    bucle();
+  } catch (e) {
+    avisar("No se pudo levantar el terreno: " + esc(e.message), 9000);
+  } finally {
+    cargando(false);
+  }
+}
+
+/* ── Interfaz ──────────────────────────────────────────────── */
+function contar() {
+  const t = PARQUE ? PARQUE.turbinas : [];
+  $("#nOk").textContent = t.filter(x => x.estado === "ok").length;
+  $("#nPend").textContent = t.filter(x => x.estado === "pend").length;
+  $("#nVenc").textContent = t.filter(x => x.estado === "venc").length;
+}
+
+async function aplicarMotor() {
+  const m = $("#selMotor").value;
+  SEL = null; $("#ficha").classList.remove("on");
+  if (m === "propio") await arrancarPropio();
+  else await arrancarGoogle(m);
+}
+
+$("#selParque").onchange = async e => {
+  PARQUE = DATOS.parques[+e.target.value];
+  contar();
+  await aplicarMotor();
+};
+$("#selMotor").onchange = aplicarMotor;
+$("#btnCentrar").onclick = () => {
+  if (MAPA && $("#mapa").hidden === false) {
+    const c = centroDe(PARQUE.turbinas);
+    MAPA.setCenter({ lat: c.lat, lng: c.lon }); MAPA.setZoom(15.2);
+  } else { G.cam.az = 0.7; G.cam.el = 0.42; G.cam.dist = 2.6; }
+};
+$("#btnEntorno").onclick = verEntorno;
+$("#btnRuta").onclick = verAcceso;
+$("#btnClave").onclick = () => {
+  avisar(`Las claves viven en el servidor, no aquí. ` +
+    `Google JS: <b>${CFG.mapsKey ? "configurada" : "ausente"}</b> · ` +
+    `Map ID: <b>${CFG.mapId ? "configurado" : "ausente"}</b> · ` +
+    `Servicios: <b>${CFG.servicios.elevacion ? "activos" : "ausentes"}</b>`, 8000);
+};
+
+addEventListener("keydown", e => {
+  if (e.key === "Escape") { SEL = null; $("#ficha").classList.remove("on"); $("#windy").classList.remove("on"); }
+});
+
+/* ── Inicio ────────────────────────────────────────────────── */
+(async () => {
+  DATOS = cargarDatos();
+  PARQUE = DATOS.parques[0];
+  $("#selParque").innerHTML = DATOS.parques
+    .map((p, i) => `<option value="${i}">${esc(p.nombre)} · ${p.turbinas.length}</option>`).join("");
+  contar();
+
+  try {
+    const r = await fetch("/api/config");
+    if (r.ok) CFG = await r.json();
+  } catch (e) { /* sin servidor: solo motor propio */ }
+
+  const hayGoogle = !!CFG.mapsKey;
+  $("#selMotor").querySelectorAll("option").forEach(o => {
+    if (o.value !== "propio") o.disabled = !hayGoogle;
+  });
+  $("#btnEntorno").disabled = false;
+  $("#btnRuta").disabled = !CFG.servicios.rutas;
+
+  if (DATOS.muestra) {
+    avisar("Mostrando un <b>parque de muestra</b>. Desde el tablero, pulsa " +
+           "<b>Ver en mapa 3D</b> para traer los datos reales.", 8000);
+  }
+
+  // Google fotorrealista si está disponible; si no, el motor propio.
+  $("#selMotor").value = hayGoogle ? "google3d" : "propio";
+  await aplicarMotor();
+})();
+</script>
+</body>
+</html>

@@ -33,14 +33,39 @@ No preguntar antes de ejecutar. Decidir y avanzar.
 gestores de paquetes: romperían justo lo que hace útil la herramienta.
 
 **Cero dependencias externas.** La CSP es `default-src 'none'`. Ninguna librería de
-CDN carga. Todo lo visual se hace con CSS y Canvas 2D a mano. Tipografías del sistema
-únicamente (Bahnschrift, Cascadia Mono, Segoe): funciona sin conexión.
+CDN carga. Todo lo visual se hace con CSS, Canvas 2D y WebGL a mano — incluido el
+terreno 3D. Tipografías del sistema únicamente: funciona sin conexión.
 
 **Los datos no salen del navegador.** Es la promesa central y es verificable desde las
-cabeceras HTTP. La única excepción es el módulo de clima, que envía **solo coordenadas**
-a Open-Meteo, está declarado en la CSP host por host, y queda inerte si el usuario no
-agrega ningún sitio. Cualquier función nueva que quiera salir a la red necesita la misma
-justificación explícita y el mismo aviso visible en la interfaz.
+cabeceras HTTP. Las excepciones están acotadas y son explícitas:
+
+- el módulo de clima envía **solo coordenadas** a Open-Meteo, y queda inerte si el
+  usuario no agrega ningún sitio;
+- `mapa-3d.html` es una **página aparte con su propia CSP**, más abierta porque usa
+  Google Maps. El traspaso desde el tablero lleva solo parque, turbina, coordenadas y
+  estado: nunca observaciones, equipos ni nombres de personas.
+
+Cualquier función nueva que quiera salir a la red necesita la misma justificación
+explícita y el mismo aviso visible en la interfaz.
+
+**Las claves nunca van en el repositorio.** La de navegador está restringida por
+referente y se sirve desde `/api/config`. Las de servicio web viven en variables de
+entorno de Vercel y solo las tocan las funciones de `/api`. Google rechaza claves
+restringidas por referente en las APIs de servicio web: por eso hacen falta dos claves
+y por eso existe el proxy.
+
+### Infraestructura de Google Cloud
+
+Proyecto dedicado `tablero-iner-maps`, separado de los de producción, con facturación
+propia. Diez APIs habilitadas: Maps JavaScript, Map Tiles, Elevation, Geocoding, Routes,
+Street View Static, Places, Air Quality, Solar, Static Maps.
+
+| Clave | Restricción | Uso |
+|---|---|---|
+| **Tablero INER web** | referente HTTP + Maps JS y Tiles | el navegador, vía `/api/config` |
+| **Tablero INER server** | solo por API, sin referente | las funciones de `/api`, desde el servidor |
+
+Variables en Vercel: `GOOGLE_MAPS_WEB_KEY`, `GOOGLE_MAPS_SERVER_KEY`, `GOOGLE_MAPS_MAP_ID`.
 
 **Nada se guarda solo.** En `localStorage` van únicamente preferencias: tema, densidad,
 acento, mapeo de columnas por juego de encabezados, coordenadas y umbrales de clima.
@@ -106,6 +131,37 @@ puras y no tocan el DOM: por eso se pueden probar.
 **Los dos programas deben converger.** Si el tablero calcula algo que importa, el
 validador de Sheets debería calcularlo también — el correo diario es lo que la gente
 realmente lee.
+
+## El software que ellos usan
+
+INER **no fabrica** la tecnología: presta el servicio de inspección usando la de
+**Nearthlab** (니어스랩), empresa surcoreana de Seúl fundada en 2015, ~90-100 personas,
+en proceso de salida a bolsa en Kosdaq (2026).
+
+| Producto de Nearthlab | Qué es |
+|---|---|
+| **NearthWIND / NearthWIND Pro** | inspección autónoma de palas · ~15 min por turbina · detecta defectos de hasta 0,3 mm |
+| **Zoomable** | plataforma en la nube: analiza las imágenes con IA, genera reportes, permite hacer zoom en los defectos |
+| **NearthWIND Mobile** | app que convierte drones comerciales en herramientas de inspección |
+| **AiDEN** | drone autónomo para seguridad pública |
+| **Counter-UAS** | drones interceptores · su área de crecimiento desde 2024 |
+
+Lo que importa para este proyecto:
+
+- **`Worker` y `Zoomable` son dos productos distintos**, no dos columnas cualesquiera.
+  `Worker` es la captura en terreno; `Zoomable` es la plataforma en la nube. El hueco
+  entre ambas columnas es el atasco real, y por eso el tablero lo calcula.
+- **El vuelo es autónomo**: el operador aprieta un botón. Por eso la duración de
+  inspección es tan estable (~50 min externa) y la variación viene del clima y del
+  acceso, no de la pericia del piloto.
+- **La reinspección probablemente la decide el criterio de la plataforma**, no el
+  equipo. Registrar su motivo permitiría distinguir "el sistema pidió repetir" de
+  "hubo un problema en terreno".
+- **Zoomable es propietario y no hay API pública documentada.** Nunca prometer
+  integración directa; el camino es importar la exportación que ya generan.
+
+El SLA de 14 días es de Nearthlab, y su protocolo lo cuenta desde que el **sitio
+completo** terminó de subir. Ver §2.1 de `docs/modelo-planillas.md`.
 
 ## Hallazgos que sostienen el producto
 

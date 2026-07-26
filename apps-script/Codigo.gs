@@ -470,9 +470,48 @@ function calcular_(d) {
     if (PLANIFICABLES.indexOf(f.causa) >= 0) planificable += f.standbyMin;
   });
 
+  /* Latencia por LOTE. Las turbinas suben juntas: varias comparten la misma
+     fecha de plataforma. Restar por turbina suma los días de campaña, porque
+     ninguna puede subir antes que el lote completo. */
+  const lotesMap = {};
+  d.filas.forEach(function (f) {
+    if (!f.zoomable || !f.parque) return;
+    const k = f.claveParque + '|' + f.zoomable.getTime();
+    if (!lotesMap[k]) lotesMap[k] = { parque: f.parque, fecha: f.zoomable, wtg: {}, ultima: null, primera: null };
+    const L = lotesMap[k];
+    if (f.wtg) L.wtg[f.wtg] = true;
+    if (f.fecha) {
+      if (!L.ultima || f.fecha > L.ultima) L.ultima = f.fecha;
+      if (!L.primera || f.fecha < L.primera) L.primera = f.fecha;
+    }
+  });
+  const lotes = Object.keys(lotesMap).map(function (k) {
+    const L = lotesMap[k];
+    return {
+      parque: L.parque, fecha: L.fecha, n: Object.keys(L.wtg).length,
+      campana: (L.primera && L.ultima) ? dias_(L.primera, L.ultima) : null,
+      latencia: L.ultima ? dias_(L.ultima, L.fecha) : null
+    };
+  }).sort(function (a, b) { return b.fecha - a.fecha; });
+
+  /* Reinspección: la misma turbina con más de una fecha. Es trabajo real que el
+     conteo de turbinas no refleja. */
+  const fechasPorTurbina = {};
+  d.filas.forEach(function (f) {
+    if (!f.parque || !f.wtg || !f.fecha) return;
+    const k = f.claveParque + '|' + f.wtg;
+    (fechasPorTurbina[k] = fechasPorTurbina[k] || {})[f.fecha.getTime()] = true;
+  });
+  let reinspecciones = 0;
+  Object.keys(fechasPorTurbina).forEach(function (k) {
+    reinspecciones += Object.keys(fechasPorTurbina[k]).length - 1;
+  });
+
   resumen.sort(function (a, b) { return b.pend - a.pend; });
-  return { resumen: resumen, buckets: buckets, totWtg: totWtg, totZoom: totZoom,
-           totPend: totPend, totStandby: totStandby, planificable: planificable };
+  return { resumen: resumen, buckets: buckets, lotes: lotes,
+           totWtg: totWtg, totZoom: totZoom, totPend: totPend,
+           totStandby: totStandby, planificable: planificable,
+           reinspecciones: reinspecciones, vuelos: totWtg + reinspecciones };
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -608,11 +647,11 @@ function enviarResumen() {
 
   html += '<table style="border-collapse:collapse;width:100%;margin-bottom:20px">';
   html += '<tr>' +
-    ['Pendientes', 'Vencidas', 'Por vencer', 'Errores de datos']
+    ['Pendientes', 'Vencidas', 'Por vencer', 'Reinspecciones', 'Errores de datos']
       .map(function (t) { return '<th ' + th + '>' + t + '</th>'; }).join('') + '</tr>';
   html += '<tr>' +
-    [m.totPend, venc, porVencer, nErr].map(function (v, i) {
-      const rojo = (i === 1 && venc) || (i === 3 && nErr);
+    [m.totPend, venc, porVencer, m.reinspecciones, nErr].map(function (v, i) {
+      const rojo = (i === 1 && venc) || (i === 4 && nErr);
       return '<td ' + td + ' style="padding:10px;font-size:24px;font-weight:600;' +
              (rojo ? 'color:#c0392b' : '') + '">' + v + '</td>';
     }).join('') + '</tr></table>';
@@ -633,6 +672,38 @@ function enviarResumen() {
         '<td ' + td + '>' + fFecha_(x.limite) + '</td></tr>';
     });
     html += '</table>';
+  }
+
+  if (m.lotes.length) {
+    html += '<h3 style="font-size:14px;margin:0 0 4px">Latencia de subida, por lote</h3>';
+    html += '<p style="margin:0 0 8px;color:#616e7c;font-size:12px">' +
+            'Desde la última inspección incluida en el lote, no desde cada turbina: ' +
+            'restar por turbina suma los días de campaña, que no son tiempo de subida.</p>';
+    html += '<table style="border-collapse:collapse;width:100%;margin-bottom:20px"><tr>' +
+      ['Parque', 'Subido el', 'Turbinas', 'Campaña', 'Latencia real', 'Lectura por turbina']
+        .map(function (t) { return '<th ' + th + '>' + t + '</th>'; }).join('') + '</tr>';
+    m.lotes.slice(0, 10).forEach(function (l) {
+      const malo = l.latencia != null && l.latencia > CFG.slaDias;
+      html += '<tr>' +
+        '<td ' + td + '>' + l.parque + '</td>' +
+        '<td ' + td + '>' + fFecha_(l.fecha) + '</td>' +
+        '<td ' + td + '>' + l.n + '</td>' +
+        '<td ' + td + '>' + (l.campana == null ? '—' : l.campana + ' d') + '</td>' +
+        '<td ' + td + ' style="padding:6px 10px;font-weight:600;' + (malo ? 'color:#c0392b' : '') + '">' +
+          (l.latencia == null ? '—' : l.latencia + ' d') + '</td>' +
+        '<td ' + td + ' style="color:#9aa5b1">' +
+          ((l.campana != null && l.latencia != null) ? (l.campana + l.latencia) + ' d' : '—') + '</td></tr>';
+    });
+    html += '</table>';
+  }
+
+  if (m.reinspecciones > 0) {
+    html += '<p style="margin:0 0 18px;padding:10px 14px;background:#f5f7fa;' +
+            'border-left:3px solid #946200;font-size:13px">' +
+            '<b>' + m.reinspecciones + ' reinspección(es)</b>, es decir ' +
+            Math.round(m.reinspecciones / Math.max(1, m.totWtg) * 100) + '% de las turbinas volado dos veces. ' +
+            'Los vuelos reales son <b>' + m.vuelos + '</b>, no ' + m.totWtg + '. ' +
+            'Cualquier promedio que divida por turbinas y no por vuelos subestima el trabajo hecho.</p>';
   }
 
   if (m.planificable > 0) {

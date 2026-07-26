@@ -33,8 +33,20 @@ Abre `index.html`. Doble clic basta — no requiere instalar nada.
 3. Revisa el mapeo de columnas. Lo que detectó solo queda con borde verde.
 4. Ve a la pestaña **Informe** y copia el texto.
 
-También acepta arrastrar uno o varios `.csv` / `.tsv` (Archivo › Descargar › Valores
-separados por comas).
+### Abrir el `.xlsx` directamente
+
+También acepta arrastrar el libro tal cual lo descargan, sin exportar a CSV primero.
+
+**Lee `.xlsx` sin ninguna librería.** Un xlsx es un ZIP con XML adentro, y el navegador
+ya trae todo lo necesario: `DecompressionStream` para inflar y `DOMParser` para leer.
+Resuelve cadenas compartidas, convierte los seriales de fecha a fechas de verdad
+(45810 → 08/06/2026), rellena las celdas ausentes y respeta el orden de columnas por
+referencia (`AB12` → columna 27).
+
+**Cada hoja con datos entra como una fuente aparte.** Un libro con una pestaña por
+parque se carga entero; las que no sirvan se quitan de la tira de fuentes.
+
+También acepta `.csv` y `.tsv`, uno o varios a la vez.
 
 ### Los dos libros a la vez
 
@@ -186,6 +198,39 @@ sobreajusta; esta comparación no.
 Importa porque un promedio de campaña la borra: mezcla la fase de aprendizaje con la
 de régimen, y cualquier plazo estimado con ese promedio sale equivocado para un parque
 nuevo.
+
+**Estimador de campaña.** Escribes cuántas turbinas tiene un parque y dice cuántos días
+tomaría, usando el ritmo que este equipo ya demostró — no un supuesto.
+
+Aplica el arranque más lento de las primeras jornadas y descuenta la tasa histórica de
+jornadas perdidas. Devuelve un rango, no un número solo: la diferencia entre el mejor
+día y el ritmo de arranque es real, y el clima la amplía.
+
+Sirve para cotizar y para prometer plazos que se puedan cumplir.
+
+---
+
+## Ver las filas detrás de cada número
+
+Todo número que se reporta hacia arriba tiene que poder rastrearse hasta las filas de
+la planilla que lo produjeron.
+
+Las cifras subrayadas con puntos se abren: pendientes, vencidas, reinspecciones, cada
+causa de standby, el total de un parque. Se despliega un panel con las filas, **con su
+número de fila real**, listo para abrir la planilla y verificar o corregir. Se descarga
+en CSV.
+
+Sin eso, el tablero pide un acto de fe. Con eso, es auditable.
+
+---
+
+## Micrográficos de antigüedad
+
+En la tabla por parque, una columna dibuja una marca por cada turbina pendiente sobre
+la escala de días, con la línea de límite cruzada.
+
+De un vistazo se distingue el parque con cinco pendientes recientes del que tiene cinco
+a punto de vencer. El número solo no lo dice.
 
 ---
 
