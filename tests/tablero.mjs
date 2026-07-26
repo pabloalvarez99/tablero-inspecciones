@@ -76,7 +76,7 @@ globalThis.__T = {
   parseWorker, enAppCaptura, estacionCadena, resumenHuecoT2, csvHuecoT2,
   scoreDesatascarT2, rankingDesatascarT2, textoRankingT2, tsvRankingT2, informeHuecoT2Html,
   parseTsvRankingT2, filasDesdeRankingT2, diffRankingT2, diffTsvRankingT2Textos,
-  textoDiffRankingT2, htmlDiffRankingT2,
+  textoDiffRankingT2, htmlDiffRankingT2, bloqueDiffRankingInforme,
   packRankingT2Local, parseRankingT2Local, guardarRankingT2Local, cargarRankingT2Local,
   autoGuardarRankingAlSalir,
   diffInstantaneas, scoreTotalT2,
@@ -903,6 +903,26 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("auto cargado", T.cargarRankingT2Local().filas[0].parque, "AutoP");
   eq("auto sin datos", T.autoGuardarRankingAlSalir(null).motivo, "sin-datos");
   localStorage.removeItem("tablero-auto-rank-snap");
+
+  // Bloque de diff en informe (vs ranking local)
+  T.guardarRankingT2Local([
+    { parque: "PE Echo", atrapadas: 19, medDias: 20, score: 46, rank: 1 },
+    { parque: "PE Costa", atrapadas: 3, medDias: 5, score: 4, rank: 2 }
+  ], "2026-07-01");
+  const blkInf = T.bloqueDiffRankingInforme({
+    resumen: [
+      { parque: "PE Echo", atrapadaT2: 8, medDiasT2: 12, scoreT2: 15 },
+      { parque: "PE Costa", atrapadaT2: 5, medDiasT2: 6, scoreT2: 7 }
+    ]
+  }, { sla: 14 });
+  eq("bloque informe ok", blkInf.ok, true);
+  eq("bloque md título", /Cambio del ranking t2/.test(blkInf.md), true);
+  eq("bloque html table", /<table>/.test(blkInf.html), true);
+  eq("bloque Echo bajó en md", /PE Echo/.test(blkInf.md), true);
+  localStorage.removeItem("tablero-rank-t2-prev");
+  eq("bloque sin prev", T.bloqueDiffRankingInforme({
+    resumen: [{ parque: "X", atrapadaT2: 1, medDiasT2: 1, scoreT2: 1 }]
+  }, { sla: 14 }).ok, false);
 
   const htmlT2 = T.informeHuecoT2Html(bT2.filas, mT2, opt);
   eq("html t2 doctype", /<!doctype html>/i.test(htmlT2), true);

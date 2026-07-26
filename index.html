@@ -4872,6 +4872,65 @@ function bajar(nombre, contenido, mime) {
    9. INFORME
    ═══════════════════════════════════════════════════════════════════ */
 
+/**
+ * Diff del ranking t2 actual vs el último guardado en este navegador
+ * (exportar TSV / guardar ranking / auto al salir). Solo conteos.
+ * Usado por informe markdown y HTML.
+ */
+function bloqueDiffRankingInforme(met, opt) {
+  const prev = typeof cargarRankingT2Local === "function" ? cargarRankingT2Local() : { ok: false };
+  if (!prev.ok || !prev.filas || !prev.filas.length) {
+    return { ok: false, md: "", html: "" };
+  }
+  const actual = filasDesdeRankingT2(rankingDesatascarT2((met && met.resumen) || [], (opt && opt.sla) || 14));
+  const dif = diffRankingT2(prev.filas, actual);
+  if (!dif.ok) return { ok: false, md: "", html: "" };
+  const sig = v => (v > 0 ? "+" : "") + v;
+  const fechaPrev = prev.fecha || "anterior";
+  const md = [
+    ``,
+    `## Cambio del ranking t2 (vs ${fechaPrev})`,
+    ``,
+    dif.titulo,
+    ``,
+    `- Atrapadas: ${dif.totAtrAntes} → ${dif.totAtrAhora} (${sig(dif.dAtr)})`,
+    `- Score total: ${dif.totScAntes} → ${dif.totScAhora} (${sig(dif.dSc)})`,
+    dif.peor ? `- Empeoró más: ${dif.peor.parque} (${sig(dif.peor.dAtr)} atr)` : null,
+    dif.mejor ? `- Mejoró más: ${dif.mejor.parque} (${sig(dif.mejor.dAtr)} atr)` : null,
+    ``,
+    `| Parque | Δ atr | Δ sc | Rank |`,
+    `|---|---:|---:|---|`
+  ].filter(x => x != null);
+  dif.porParque.slice(0, 12).forEach(p => {
+    const rk = p.rankAntes != null && p.rankAhora != null
+      ? `${p.rankAntes}→${p.rankAhora}`
+      : (p.nuevo ? "nuevo" : (p.salio ? "salió" : "—"));
+    md.push(`| ${p.parque} | ${sig(p.dAtr)} | ${sig(p.dSc)} | ${rk} |`);
+  });
+  md.push(``);
+
+  const filasHtml = dif.porParque.slice(0, 12).map(p => {
+    const rk = p.rankAntes != null && p.rankAhora != null
+      ? `${p.rankAntes}→${p.rankAhora}`
+      : (p.nuevo ? "nuevo" : (p.salio ? "salió" : "—"));
+    const clsA = p.dAtr > 0 ? "a" : (p.dAtr < 0 ? "o" : "");
+    return `<tr><td>${esc(p.parque)}</td>` +
+      `<td class="n ${clsA}">${sig(p.dAtr)}</td>` +
+      `<td class="n ${p.dSc > 0 ? "a" : p.dSc < 0 ? "o" : ""}">${sig(p.dSc)}</td>` +
+      `<td class="n">${esc(rk)}</td></tr>`;
+  }).join("");
+  const html =
+    `<h2>Cambio del ranking t2 (vs ${esc(fechaPrev)})</h2>` +
+    `<p class="note"><strong>${esc(dif.titulo)}</strong> Atrapadas ${dif.totAtrAntes} → ${dif.totAtrAhora} (${sig(dif.dAtr)}); ` +
+    `score ${dif.totScAntes} → ${dif.totScAhora} (${sig(dif.dSc)}).` +
+    (dif.peor ? ` Empeoró más: <b>${esc(dif.peor.parque)}</b>.` : "") +
+    (dif.mejor ? ` Mejoró más: <b>${esc(dif.mejor.parque)}</b>.` : "") +
+    ` Solo conteos del ranking guardado en este navegador.</p>` +
+    `<table><thead><tr><th>Parque</th><th class="n">Δ atr</th><th class="n">Δ sc</th><th class="n">Rank</th></tr></thead>` +
+    `<tbody>${filasHtml}</tbody></table>`;
+  return { ok: true, dif, md: md.join("\n"), html, fechaPrev };
+}
+
 function informe() {
   const { errs, met, opt } = ESTADO;
   const L = [];
@@ -4904,6 +4963,8 @@ function informe() {
       });
       L.push(``);
     }
+    const blkDiff = bloqueDiffRankingInforme(met, opt);
+    if (blkDiff.ok && blkDiff.md) L.push(blkDiff.md);
   }
   L.push(`| Vencidas (${opt.sla}+ días) | ${met.buckets[3].wtg.length} |`);
   L.push(`| Por vencer (8–${opt.sla - 1} días) | ${met.buckets[2].wtg.length} |`);
@@ -5105,6 +5166,10 @@ pre.md{white-space:pre-wrap;background:#111820;border:1px solid #253140;border-r
 </div>
 ${met.lotes && met.lotes.length ? `<p class="note">Latencia de subida medida <strong>por lote</strong>, no por turbina: restar por máquina suma los días de campaña.</p>` : ""}
 ${bloqueT2}
+${(function () {
+  const b = bloqueDiffRankingInforme(met, opt);
+  return b.ok ? b.html : "";
+})()}
 <h2>Avance por parque</h2>
 <table><thead><tr><th>Parque</th><th class="n">Turbinas</th><th class="n">Plataforma</th><th class="n">t2</th><th class="n">Pend.</th><th class="n">%</th><th class="n">Standby</th></tr></thead>
 <tbody>${filasParque}</tbody></table>

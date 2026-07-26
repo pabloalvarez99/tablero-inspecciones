@@ -205,6 +205,7 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   </div>
   <div class="row">
     <button class="b" id="btnClave">Claves</button>
+    <button class="b" id="btnExportViento" title="Descarga las medias de viento histórico guardadas en este navegador (solo lat/lon y m/s; sin planilla).">Exportar vientos</button>
   </div>
 
   <div class="sep"></div>
@@ -756,6 +757,210 @@ function vientoDeParque(p, lat, lon) {
   );
   if (porPunto) return porPunto;
   return vientoMedioRegion(p && p.region);
+}
+
+/* ── Caché de viento histórico (solo lat/lon + medias; TTL en este navegador) ── */
+const KEY_VIENTO_HIST = "tablero-viento-hist";
+const TTL_VIENTO_HIST_MS = 7 * 24 * 3600 * 1000; // 7 días
+
+function claveVientoCache(lat, lon, anio) {
+  return (+lat).toFixed(3) + "," + (+lon).toFixed(3) + "|" + String(anio == null ? "" : anio);
+}
+
+function cargarCacheVientoHist() {
+  try {
+    const raw = localStorage.getItem(KEY_VIENTO_HIST);
+    if (!raw) return { v: 1, tipo: "tablero-viento-hist", items: {} };
+    const o = JSON.parse(raw);
+    if (!o || o.tipo !== "tablero-viento-hist" || !o.items || typeof o.items !== "object") {
+      return { v: 1, tipo: "tablero-viento-hist", items: {} };
+    }
+    return o;
+  } catch (e) {
+    return { v: 1, tipo: "tablero-viento-hist", items: {} };
+  }
+}
+
+function guardarCacheVientoHist(pack) {
+  try {
+    localStorage.setItem(KEY_VIENTO_HIST, JSON.stringify(pack || { v: 1, tipo: "tablero-viento-hist", items: {} }));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Lee una media histórica cacheada. ok=false si no hay o está vencida (TTL).
+ * now y ttlMs inyectables para pruebas.
+ */
+function leerVientoCache(lat, lon, anio, now, ttlMs) {
+  if (!Number.isFinite(+lat) || !Number.isFinite(+lon)) {
+    return { ok: false, motivo: "coords" };
+  }
+  const pack = cargarCacheVientoHist();
+  const k = claveVientoCache(lat, lon, anio);
+  const it = pack.items[k];
+  if (!it) return { ok: false, motivo: "miss", clave: k };
+  const ttl = ttlMs != null ? +ttlMs : TTL_VIENTO_HIST_MS;
+  const nowMs = now instanceof Date ? now.getTime() : (Number.isFinite(+now) ? +now : Date.now());
+  if (it.ts != null && nowMs - it.ts > ttl) {
+    return { ok: false, motivo: "expirado", item: it, clave: k };
+  }
+  return { ok: true, item: it, clave: k };
+}
+
+/**
+ * Guarda el parse de Open-Meteo. Solo medias y clase; sin nombres de parque.
+ * Poda a ~50 entradas más recientes si crece.
+ */
+function escribirVientoCache(lat, lon, anio, parsed, now) {
+  if (!parsed || !parsed.ok) return { ok: false, motivo: "parse" };
+  if (!Number.isFinite(+lat) || !Number.isFinite(+lon)) return { ok: false, motivo: "coords" };
+  const pack = cargarCacheVientoHist();
+  const k = claveVientoCache(lat, lon, anio);
+  const ts = now instanceof Date ? now.getTime() : (Number.isFinite(+now) ? +now : Date.now());
+  pack.items[k] = {
+    ts,
+    anio: anio != null ? anio : null,
+    mean10: parsed.mean10,
+    mean100: parsed.mean100,
+    clase: parsed.clase,
+    etq: parsed.etq,
+    n: parsed.n || 0,
+    lat: +(+lat).toFixed(4),
+    lon: +(+lon).toFixed(4)
+  };
+  const keys = Object.keys(pack.items);
+  if (keys.length > 60) {
+    keys.sort((a, b) => (pack.items[a].ts || 0) - (pack.items[b].ts || 0));
+    for (let i = 0; i < keys.length - 50; i++) delete pack.items[keys[i]];
+  }
+  const saved = guardarCacheVientoHist(pack);
+  return { ok: saved, clave: k };
+}
+
+/**
+ * Si hay caché válida para el centroide del parque, pisa vientoMs/clase.
+ * No llama a la red. Devuelve true si aplicó.
+ */
+function aplicarCacheVientoAParque(p, now) {
+  if (!p || !p.turbinas || !p.turbinas.length) return false;
+  const c = centroDe(p.turbinas);
+  if (!coordOk(c.lat, c.lon)) return false;
+  const rango = rangoAnioHistorico(now instanceof Date ? now : new Date());
+  const r = leerVientoCache(c.lat, c.lon, rango.anio, now);
+  if (!r.ok || !r.item) return false;
+  p.vientoMs = r.item.mean100;
+  p.vientoEtq = r.item.etq || (r.item.mean100 + " m/s");
+  p.vientoClase = r.item.clase || claseVientoMs(r.item.mean100);
+  p.vientoFuente = "cache histórico Open-Meteo";
+  return true;
+}
+
+function aplicarCacheVientoACatalogo(parques, now) {
+  let n = 0;
+  for (const p of parques || []) {
+    if (aplicarCacheVientoAParque(p, now)) n++;
+  }
+  return n;
+}
+
+/**
+ * Aviso si el proxy regional/coords y el histórico discrepan mucho.
+ * Umbral por defecto 1,5 m/s en ~100 m.
+ */
+function discrepanciaVientoProxyHist(proxyMs, histMs, umbral) {
+  const a = +proxyMs, b = +histMs;
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return { ok: false };
+  const d = Math.round((b - a) * 100) / 100;
+  const u = umbral != null ? +umbral : 1.5;
+  return {
+    ok: true,
+    delta: d,
+    abs: Math.abs(d),
+    alerta: Math.abs(d) > u,
+    umbral: u,
+    mensaje: Math.abs(d) > u
+      ? ("Histórico y proxy difieren " + (d > 0 ? "+" : "") + d + " m/s (umbral " + u + ").")
+      : ("Diferencia " + (d > 0 ? "+" : "") + d + " m/s, dentro del umbral.")
+  };
+}
+
+/** HTML de leyenda del halo m/s (vista país). */
+function htmlLeyendaVientoMs() {
+  const stops = [6.5, 7.5, 8.5, 9.5, 10.5];
+  let h = '<span style="font-size:10.5px;color:var(--muted);margin-right:6px">Halo viento ~100 m:</span>';
+  for (let i = 0; i < stops.length; i++) {
+    const ms = stops[i];
+    const c = colorVientoMs(ms);
+    const col = c ? c.css : "transparent";
+    h += '<span style="display:inline-flex;align-items:center;gap:3px;margin-right:7px;font-size:10.5px;font-family:var(--data)">' +
+      '<i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#32D296;' +
+      "box-shadow:0 0 0 3px " + col + '"></i>' + ms.toFixed(1) + "</span>";
+  }
+  h += '<span style="font-size:10px;color:var(--faint)">m/s</span>';
+  return h;
+}
+
+/**
+ * Empaqueta la caché de vientos para exportar/compartir entre navegadores del equipo.
+ * Solo coordenadas redondeadas y medias: nada de planilla ni personas.
+ */
+function packExportVientosCache(pack) {
+  const p = pack || cargarCacheVientoHist();
+  const items = p && p.items ? p.items : {};
+  const list = Object.keys(items).map(k => {
+    const it = items[k] || {};
+    return {
+      lat: it.lat, lon: it.lon, anio: it.anio,
+      mean10: it.mean10, mean100: it.mean100, clase: it.clase,
+      n: it.n, ts: it.ts
+    };
+  }).filter(x => Number.isFinite(+x.lat) && Number.isFinite(+x.lon));
+  list.sort((a, b) => (b.mean100 || 0) - (a.mean100 || 0));
+  return {
+    v: 1,
+    tipo: "tablero-viento-hist-export",
+    exportado: new Date().toISOString().slice(0, 10),
+    n: list.length,
+    puntos: list,
+    nota: "Medias Open-Meteo archive en puntos (~100 m proxy). Sin nombres de parque ni datos de inspección."
+  };
+}
+
+/** Importa un pack exportado a la caché local (fusiona por clave lat/lon/año). */
+function importarVientosCache(raw, now) {
+  let obj = raw;
+  if (typeof raw === "string") {
+    try { obj = JSON.parse(raw); } catch (e) {
+      return { ok: false, mensaje: "JSON de vientos no válido." };
+    }
+  }
+  if (!obj || (obj.tipo !== "tablero-viento-hist-export" && obj.tipo !== "tablero-viento-hist")) {
+    return { ok: false, mensaje: "No es un export de vientos de este tablero." };
+  }
+  const list = obj.puntos || Object.keys(obj.items || {}).map(k => obj.items[k]);
+  if (!Array.isArray(list) || !list.length) {
+    return { ok: false, mensaje: "Export sin puntos de viento." };
+  }
+  let n = 0;
+  const ts = now instanceof Date ? now.getTime() : Date.now();
+  for (const it of list) {
+    if (!it || !Number.isFinite(+it.lat) || !Number.isFinite(+it.lon)) continue;
+    if (!Number.isFinite(+it.mean100)) continue;
+    const parsed = {
+      ok: true,
+      mean10: it.mean10 != null ? +it.mean10 : +it.mean100 / Math.pow(10, 0.14),
+      mean100: +it.mean100,
+      clase: it.clase || claseVientoMs(+it.mean100),
+      etq: it.etq || ((+it.mean100).toFixed(1) + " m/s · " + (it.clase || claseVientoMs(+it.mean100)).replace("_", " ")),
+      n: it.n || 0
+    };
+    const w = escribirVientoCache(it.lat, it.lon, it.anio, parsed, it.ts || ts);
+    if (w.ok) n++;
+  }
+  return { ok: n > 0, n, mensaje: n ? ("Importados " + n + " punto(s).") : "Ningún punto importado." };
 }
 
 /**
@@ -1757,6 +1962,28 @@ $("#fCalle").onclick = async () => {
  * Media anual de viento en el punto (Open-Meteo archive).
  * Solo salen lat/lon + fechas: misma promesa de privacidad que el módulo clima.
  */
+function aplicarVientoHistUI(t, p, desdeCache) {
+  const fv = $("#fViento");
+  if (fv) {
+    fv.textContent = p.etq + (desdeCache ? " · cache" : "");
+    fv.title = (p.fuente || "") + " · " + (p.n || "") + " días · 10 m = " + p.mean10 + " m/s" +
+      (desdeCache ? " · desde caché local" : "");
+  }
+  if (PARQUE) {
+    // Proxy previo (coords/región) para avisar discrepancia.
+    const proxyAntes = vientoMedioPunto(t.lat, t.lon) || vientoMedioRegion(PARQUE.region);
+    const disc = discrepanciaVientoProxyHist(proxyAntes && proxyAntes.ms, p.mean100);
+    PARQUE.vientoMs = p.mean100;
+    PARQUE.vientoEtq = p.etq;
+    PARQUE.vientoClase = p.clase;
+    PARQUE.vientoFuente = desdeCache ? "cache histórico Open-Meteo" : (p.fuente || "");
+    if (disc.ok && disc.alerta) {
+      avisar(esc(disc.mensaje) + " Halo del mapa usa el histórico.", 7000);
+    }
+  }
+  if (VISTA_PAIS) colocarPinsPais();
+}
+
 $("#fVientoHist").onclick = async () => {
   if (!SEL || !coordOk(SEL.lat, SEL.lon)) {
     avisar("Sin coordenadas usables para consultar el archivo de viento.");
@@ -1764,8 +1991,23 @@ $("#fVientoHist").onclick = async () => {
   }
   const t = SEL;
   const btn = $("#fVientoHist");
-  const fv = $("#fViento");
   const rango = rangoAnioHistorico(new Date());
+  // Caché: no gastar rate limit ni latencia si ya se consultó este punto.
+  const cached = leerVientoCache(t.lat, t.lon, rango.anio);
+  if (cached.ok && cached.item) {
+    const p = {
+      ok: true,
+      mean10: cached.item.mean10,
+      mean100: cached.item.mean100,
+      clase: cached.item.clase,
+      etq: cached.item.etq,
+      n: cached.item.n,
+      fuente: "Open-Meteo archive (caché local)"
+    };
+    aplicarVientoHistUI(t, p, true);
+    avisar(`Viento histórico ${rango.anio} desde <b>caché</b>: ${p.mean100} m/s ~100 m. Sin red.`, 6000);
+    return;
+  }
   const url = urlVientoHistoricoPunto(t.lat, t.lon, rango.start, rango.end);
   if (!url) {
     avisar("No se pudo armar la consulta de viento histórico.");
@@ -1783,18 +2025,9 @@ $("#fVientoHist").onclick = async () => {
       avisar(p.mensaje || "Sin datos de viento histórico.");
       return;
     }
-    if (fv) {
-      fv.textContent = p.etq;
-      fv.title = p.fuente + " · " + p.n + " días · 10 m = " + p.mean10 + " m/s";
-    }
-    // Actualiza el parque en memoria para que el halo de vista país use la clase real.
-    if (PARQUE) {
-      PARQUE.vientoMs = p.mean100;
-      PARQUE.vientoEtq = p.etq;
-      PARQUE.vientoClase = p.clase;
-    }
-    avisar(`Viento histórico ${rango.anio}: <b>${p.mean100} m/s</b> ~100 m (${p.clase.replace("_", " ")}) · media 10 m ${p.mean10} m/s · ${p.n} días. Solo se enviaron coordenadas.`, 9000);
-    if (VISTA_PAIS) colocarPinsPais();
+    escribirVientoCache(t.lat, t.lon, rango.anio, p);
+    aplicarVientoHistUI(t, p, false);
+    avisar(`Viento histórico ${rango.anio}: <b>${p.mean100} m/s</b> ~100 m (${p.clase.replace("_", " ")}) · media 10 m ${p.mean10} m/s · ${p.n} días. Solo se enviaron coordenadas. Guardado en caché 7 d.`, 9000);
   } catch (e) {
     avisar("Open-Meteo archive falló: " + esc(e.message || e) + ". Revisá red o reintentá.", 7000);
   } finally {
@@ -2224,8 +2457,9 @@ function colocarPinsPais() {
     (soloViento ? " · viento alto" : "") +
     ` · color = peor estado · <b>tamaño ∝ % atrasadas</b>` +
     (nAnclados ? ` · <span style="color:#9ec5ff">${nAnclados} anclado(s) OSM</span>` : "") +
-    `<br>Clic en un pin · etiqueta = atrasadas · halo = viento regional alto` +
-    (nAnclados ? " · anillo = re-anclado OSM" : "");
+    `<br>Clic en un pin · etiqueta = atrasadas · halo = m/s ~100 m` +
+    (nAnclados ? " · anillo = re-anclado OSM" : "") +
+    `<br>${htmlLeyendaVientoMs()}`;
 }
 
 function syncBotonPais() {
@@ -2732,6 +2966,22 @@ function pintarAjustes() {
 }
 
 $("#btnClave").onclick = pintarAjustes;
+if ($("#btnExportViento")) {
+  $("#btnExportViento").onclick = () => {
+    const pack = packExportVientosCache();
+    if (!pack.n) {
+      avisar("No hay vientos en caché. Consultá «Viento histórico» en alguna turbina primero.", 6000);
+      return;
+    }
+    const blob = new Blob([JSON.stringify(pack, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "vientos-historicos-" + (pack.exportado || "hoy") + ".json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    avisar("Exportados <b>" + pack.n + "</b> punto(s) de viento (solo lat/lon y m/s).", 5000);
+  };
+}
 $("#btnCerrarAj").onclick = () => { $("#ajustes").hidden = true; };
 $("#btnGuardarMapId").onclick = async () => {
   const v = $("#inMapId").value.trim();
@@ -2768,16 +3018,20 @@ $("#inMapId").addEventListener("keydown", e => {
   DATOS = cargarDatos();
   // Re-anclajes OSM guardados en este navegador (solo layout, no inspección).
   const nOff = aplicarOffsetsGuardados(DATOS.parques);
+  // Viento histórico cacheado (Open-Meteo) pisa el proxy regional en halo/país.
+  const nViento = aplicarCacheVientoACatalogo(DATOS.parques);
   PARQUE = DATOS.parques[0];
   pintarSelectParques("");
   contar();
   syncBotonesOffset();
-  if (nOff) {
-    // Aviso breve: el usuario ve parques ya desplazados sin sorpresa.
-    setTimeout(() => avisar(
-      `<b>${nOff}</b> parque(s) con ancla OSM guardada en este navegador. «Quitar ancla» restaura el catálogo.`,
-      7000
-    ), 800);
+  if (nOff || nViento) {
+    // Aviso breve: el usuario ve parques ya desplazados / con viento histórico sin sorpresa.
+    setTimeout(() => {
+      const partes = [];
+      if (nOff) partes.push(`<b>${nOff}</b> con ancla OSM`);
+      if (nViento) partes.push(`<b>${nViento}</b> con viento histórico en caché`);
+      avisar(partes.join(" · ") + " (este navegador).", 7000);
+    }, 800);
   }
 
   try {

@@ -34,6 +34,10 @@ globalThis.__M = {
   vientoMedioRegion, vientoMedioPunto, vientoDeParque, colorVientoClase, colorVientoMs, colorHaloViento,
   debeMostrarPinPais,
   rangoAnioHistorico, urlVientoHistoricoPunto, parseVientoHistoricoPunto, claseVientoMs,
+  claveVientoCache, leerVientoCache, escribirVientoCache, aplicarCacheVientoAParque,
+  aplicarCacheVientoACatalogo, discrepanciaVientoProxyHist, htmlLeyendaVientoMs,
+  packExportVientosCache, importarVientosCache,
+  KEY_VIENTO_HIST, TTL_VIENTO_HIST_MS,
   consultaOverpassViento, parsearOverpass, OVERPASS_URLS,
   haversineM, desfaseOsmDemo, compararDensidadOsm, centroidePts, reanclarLayout,
   aplicarOffsetTurbinas, aplicarOffsetsGuardados,
@@ -175,6 +179,44 @@ console.log("— viento por coordenadas (proxy punto) —");
   eq("parse fuente Open-Meteo", /Open-Meteo/.test(pv.fuente), true);
   eq("parse vacío", M.parseVientoHistoricoPunto({ daily: {} }).ok, false);
   eq("parse null", M.parseVientoHistoricoPunto(null).ok, false);
+
+  // Caché de viento histórico
+  Object.keys(M._store || {}).forEach(k => delete M._store[k]);
+  const kV = M.claveVientoCache(-33.4504, -70.6604, 2025);
+  // toFixed(3) redondea: el mismo punto de caché a ~100 m
+  eq("clave cache redondea", kV, M.claveVientoCache(-33.4501, -70.6602, 2025));
+  eq("clave incluye año", /\|2025$/.test(kV), true);
+  const miss = M.leerVientoCache(-33.45, -70.66, 2025, Date.now());
+  eq("cache miss", miss.ok, false);
+  const written = M.escribirVientoCache(-33.45, -70.66, 2025, pv, Date.now());
+  eq("cache write", written.ok, true);
+  const hit = M.leerVientoCache(-33.45, -70.66, 2025, Date.now());
+  eq("cache hit", hit.ok, true);
+  eq("cache mean100", hit.item.mean100, pv.mean100);
+  const exp = M.leerVientoCache(-33.45, -70.66, 2025, Date.now() + M.TTL_VIENTO_HIST_MS + 1000);
+  eq("cache expirado", exp.ok, false);
+  eq("cache motivo exp", exp.motivo, "expirado");
+  const pCache = {
+    nombre: "PE Cache", region: "",
+    turbinas: [{ estado: "ok", dias: 0, lat: -33.45, lon: -70.66 }]
+  };
+  eq("aplicar cache parque", M.aplicarCacheVientoAParque(pCache), true);
+  eq("parque vientoMs cache", pCache.vientoMs, pv.mean100);
+  eq("catalogo cache n", M.aplicarCacheVientoACatalogo([pCache]), 1);
+  const disc = M.discrepanciaVientoProxyHist(6.0, 8.5, 1.5);
+  eq("disc alerta", disc.alerta, true);
+  eq("disc ok suave", M.discrepanciaVientoProxyHist(8.0, 8.2, 1.5).alerta, false);
+  eq("leyenda hsla", /hsla|Halo viento/.test(M.htmlLeyendaVientoMs()), true);
+
+  const expV = M.packExportVientosCache();
+  eq("export tipo", expV.tipo, "tablero-viento-hist-export");
+  eq("export n≥1", expV.n >= 1, true);
+  eq("export sin parque", !JSON.stringify(expV).includes("PE Cache"), true);
+  Object.keys(M._store || {}).forEach(k => delete M._store[k]);
+  const imp = M.importarVientosCache(expV);
+  eq("import ok", imp.ok, true);
+  eq("import n", imp.n >= 1, true);
+  eq("import basura", M.importarVientosCache({ tipo: "otra" }).ok, false);
 }
 
   const pV = {
