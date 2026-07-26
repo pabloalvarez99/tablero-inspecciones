@@ -78,6 +78,7 @@ globalThis.__T = {
   parseTsvRankingT2, filasDesdeRankingT2, diffRankingT2, diffTsvRankingT2Textos,
   textoDiffRankingT2, htmlDiffRankingT2,
   packRankingT2Local, parseRankingT2Local, guardarRankingT2Local, cargarRankingT2Local,
+  autoGuardarRankingAlSalir,
   diffInstantaneas, scoreTotalT2,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
@@ -885,6 +886,23 @@ console.log("— hueco Worker → Zoomable (t2) —");
   );
   eq("guardar rank botón ok", g2.ok, true);
   eq("cargar tras guardar rank", T.cargarRankingT2Local().filas[0].parque, "Z");
+
+  // Auto-guardar al salir (opt-in)
+  localStorage.removeItem("tablero-auto-rank-snap");
+  eq("auto off", T.autoGuardarRankingAlSalir({
+    met: { resumen: [{ parque: "A", atrapadaT2: 3, medDiasT2: 4, scoreT2: 4 }] },
+    opt: { sla: 14 }
+  }).motivo, "off");
+  localStorage.setItem("tablero-auto-rank-snap", "1");
+  const autoOk = T.autoGuardarRankingAlSalir({
+    met: { resumen: [{ parque: "AutoP", atrapadaT2: 7, medDiasT2: 10, scoreT2: 12 }] },
+    opt: { sla: 14 }
+  });
+  eq("auto on ok", autoOk.ok, true);
+  eq("auto n", autoOk.n, 1);
+  eq("auto cargado", T.cargarRankingT2Local().filas[0].parque, "AutoP");
+  eq("auto sin datos", T.autoGuardarRankingAlSalir(null).motivo, "sin-datos");
+  localStorage.removeItem("tablero-auto-rank-snap");
 
   const htmlT2 = T.informeHuecoT2Html(bT2.filas, mT2, opt);
   eq("html t2 doctype", /<!doctype html>/i.test(htmlT2), true);

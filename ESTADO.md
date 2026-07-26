@@ -5,52 +5,53 @@
 | URL | Qué |
 |-----|-----|
 | https://tablero-iner.vercel.app | Tablero (prod #55; deploys posteriores en `main` sin cupo free hoy) |
-| `?demo&tab=avance` | Ranking t2 · TSV · **diff TSV** · **vs última** · instantánea |
-| mapa-3d · Vista país | Atrasadas · Viento alto · **preset combinado** · viento por **coords** |
-| Correo GS | KPI t2 · asunto ≤100 · **bloque TSV ranking** pegable |
+| Entrada | **Diff doble TSV** ranking sin planilla |
+| `?demo&tab=avance` | Ranking · TSV · vs última · **Guardar ranking** · **auto al salir** |
+| mapa-3d | Preset atrasadas+viento · densidad OSM · **Viento histórico Open-Meteo** |
+| Correo GS | KPI t2 · asunto ≤100 · bloque TSV ranking |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 633 ok (318 tablero + 136 sheets + 108 mapa + 17 checklist + 33 xlsx + 21 clima)
+→ 666 ok (325 tablero + 136 sheets + 134 mapa + 17 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- `main` al día (`39c2b7a` + commits de TSV correo / diff textos).  
-- **Vercel:** `api-deployments-free-per-day` — `vercel deploy --prod --yes` cuando haya cupo.  
-- **Re-copiar `Codigo.gs`** (asunto truncado, TSV en HTML del correo, KPI t2).
+- `main` al día (commits de esta ronda).  
+- **Vercel free tier** sigue sin cupo (`api-deployments-free-per-day`).  
+- **Re-copiar `Codigo.gs`** si aún no (asunto + TSV en correo).  
+- CSP mapa: añade `archive-api.open-meteo.com` (en `vercel.json`).
 
-## Entregado esta sesión (#57–60)
+## Entregado (#61–63)
 
 | # | Mejora | ¿Cambia decisión? |
 |---|--------|-------------------|
-| 57 | Diff ranking t2 por archivo `.tsv` en Avance | Sí: qué parque empeoró desde la última exportación |
-| 57 | Preset mapa **Atrasadas + viento** | Sí: foco en cola + clima hostil |
-| 58 | Asunto GS ≤ 100 c (conserva `1º parque`) | Sí: triage en bandeja Gmail |
-| 58 | **vs última** (localStorage solo conteos) | Sí: un clic sin buscar el archivo |
-| 59 | Viento proxy por **lat/lon** | Sí: filtros de viento más fieles al sitio |
-| 60 | TSV ranking en **correo GS** + `diffTsvRankingT2Textos` | Sí: ciclo correo → Sheets → diff sin planilla |
+| 61 | Panel **dos TSV** en Entrada (sin planilla) | Sí: diff semanal solo con exports |
+| 61 | **Guardar ranking** local sin descargar | Sí: un clic para «vs última» |
+| 61 | **Densidad OSM vs demo** (n + lectura) | Sí: catálogo incompleto / ancla |
+| 62 | **Viento histórico** Open-Meteo en ficha (punto) | Sí: clase real vs proxy regional |
+| 63 | **Auto-guardar ranking al salir** (opt-in) | Sí: no se pierde la referencia |
 
 ## Siguiente cola
 
-1. Open-Meteo Climate wind multi-año por punto (aviso + CSP)  
-2. UI doble archivo TSV sin planilla cargada  
-3. Instantánea auto al `beforeunload` (opt-in)  
-4. Overpass: densidad OSM vs layout demo  
+1. Halo pin país con escala continua m/s (histórico o proxy)  
+2. Cache local de viento histórico por parque (TTL)  
+3. Diff ranking embebido en informe HTML  
+4. Overpass a nivel vista país (conteo OSM por parque, batch)  
 
 ### Ideas nuevas
 
-1. Botón «guardar ranking ahora» sin descargar.  
-2. Halo de pin con escala continua m/s.  
-3. Diff ranking embebido en informe HTML autocontenido.  
+1. Comparar viento histórico vs umbral de standby por viento en planilla.  
+2. Badge en lista de parques: «OSM n vs demo m» sin abrir ficha.  
+3. Exportar pack de rankings de N semanas como JSON de preferencias.  
 
 ### API / fuente
 
-- **Open-Meteo Climate API** (`wind_speed_10m_mean`) por lat/lon.  
-- Global Wind Atlas tiles vía proxy server si se justifica.  
-- Overpass OSM (ya en mapa).
+- **Open-Meteo archive** (ya cableado en ficha; media diaria 10 m → proxy 100 m).  
+- Climate API multi-modelo si se quiere normal 1991–2020.  
+- GWA raster solo con proxy server-side.
 
 ```bash
 cd C:\Users\Administrator\Desktop\tablero-iner

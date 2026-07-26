@@ -1905,6 +1905,7 @@ function parseRankingT2Local(raw) {
 }
 
 const KEY_RANK_T2_PREV = "tablero-rank-t2-prev";
+const KEY_AUTO_RANK_SNAP = "tablero-auto-rank-snap";
 
 function guardarRankingT2Local(filas, fecha) {
   try {
@@ -1924,6 +1925,24 @@ function cargarRankingT2Local() {
   } catch (e) {
     return { ok: false, mensaje: "No se pudo leer el ranking guardado." };
   }
+}
+
+/**
+ * Si el usuario activó «auto-guardar ranking al salir», persiste solo conteos
+ * t2 en localStorage. No toca filas de planilla ni dispara red.
+ * Devuelve el resultado de guardar o { ok:false, motivo }.
+ */
+function autoGuardarRankingAlSalir(estado) {
+  let on = false;
+  try { on = localStorage.getItem(KEY_AUTO_RANK_SNAP) === "1"; } catch (e) { return { ok: false, motivo: "storage" }; }
+  if (!on) return { ok: false, motivo: "off" };
+  if (!estado || !estado.met || !estado.met.resumen) return { ok: false, motivo: "sin-datos" };
+  const sla = (estado.opt && estado.opt.sla) || 14;
+  const filas = filasDesdeRankingT2(rankingDesatascarT2(estado.met.resumen, sla));
+  if (!filas.length) return { ok: false, motivo: "sin-atrapadas" };
+  const dia = typeof isoDia === "function" ? isoDia(new Date()) : new Date().toISOString().slice(0, 10);
+  const g = guardarRankingT2Local(filas, dia);
+  return g.ok ? { ok: true, n: filas.length, fecha: dia } : { ok: false, motivo: "error" };
 }
 
 /** HTML del diff de ranking (solo conteos; sin personas ni observaciones). */
@@ -3016,6 +3035,9 @@ function render() {
     identificadores únicos por parque desde el detalle, no suma un bloque de resumen escrito a mano.
     Por construcción, un parque repetido en el listado no puede duplicar el total.
     <button type="button" id="btnSnapAvance" style="margin-left:10px;font-size:12px" title="Guarda conteos (incl. score t2) para comparar después. Sin filas ni personas.">Guardar instantánea</button>
+    <label style="margin-left:12px;font-size:12px;cursor:pointer" title="Si está activo, al cerrar o recargar se guarda el ranking t2 en este navegador (solo conteos) para «vs última».">
+      <input type="checkbox" id="chkAutoRankSnap"> Auto-guardar ranking al salir
+    </label>
     <span class="stat-line" id="snapAvanceMsg"></span></div>`;
 
   /* Ranking: qué parque desatascar primero (score = atrapadas × (1 + medDías/SLA)). */
@@ -3212,6 +3234,23 @@ function render() {
       const msg = $("#snapAvanceMsg");
       if (msg) msg.textContent = "Instantánea v" + s.v + " guardada (score t2 " + (s.tot.scoreT2 || 0) + ").";
       setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
+    };
+  }
+  if ($("#chkAutoRankSnap")) {
+    try {
+      $("#chkAutoRankSnap").checked = localStorage.getItem(KEY_AUTO_RANK_SNAP) === "1";
+    } catch (e) { /* privado */ }
+    $("#chkAutoRankSnap").onchange = () => {
+      try {
+        localStorage.setItem(KEY_AUTO_RANK_SNAP, $("#chkAutoRankSnap").checked ? "1" : "0");
+      } catch (e) { /* privado */ }
+      const msg = $("#snapAvanceMsg");
+      if (msg) {
+        msg.textContent = $("#chkAutoRankSnap").checked
+          ? "Auto-guardar activado: al salir se guarda el ranking t2 aquí."
+          : "Auto-guardar desactivado.";
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 3500);
+      }
     };
   }
 
@@ -6034,6 +6073,15 @@ if ($("#fileRankAhora")) {
 if ($("#btnDiffRankLibre")) {
   $("#btnDiffRankLibre").onclick = () => pintarDiffRankLibre();
 }
+
+/* Auto-guardar ranking t2 al salir (opt-in; solo conteos en este navegador). */
+function onPageHideRank() {
+  try {
+    if (typeof ESTADO !== "undefined" && ESTADO) autoGuardarRankingAlSalir(ESTADO);
+  } catch (e) { /* no bloquear cierre */ }
+}
+addEventListener("pagehide", onPageHideRank);
+addEventListener("beforeunload", onPageHideRank);
 
 const ta = $("#raw");
 ta.addEventListener("paste", () => setTimeout(() => cargar(ta.value), 0));

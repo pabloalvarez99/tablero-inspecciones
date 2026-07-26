@@ -225,14 +225,17 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   <dl>
     <dt>Parque</dt><dd id="fParque">—</dd>
     <dt>Estado</dt><dd id="fEstado">—</dd>
-    <dt>Viento</dt><dd id="fViento" title="Proxy ~100 m por coordenadas del parque (o región si no hay coords). No es raster GWA.">—</dd>
+    <dt>Viento</dt><dd id="fViento" title="Proxy local o media histórica Open-Meteo en el punto (solo coordenadas).">—</dd>
     <dt>Inspección</dt><dd id="fFecha">—</dd>
     <dt>En plataforma</dt><dd id="fZoom">—</dd>
     <dt>Espera</dt><dd id="fDias">—</dd>
     <dt>Elevación</dt><dd id="fElev">—</dd>
     <dt>Coordenadas</dt><dd id="fCoord">—</dd>
   </dl>
-  <div class="acc"><button class="b" id="fCalle">Ver a pie de torre</button></div>
+  <div class="acc">
+    <button class="b" id="fCalle">Ver a pie de torre</button>
+    <button class="b" id="fVientoHist" title="Consulta Open-Meteo archive en lat/lon de esta turbina (solo coordenadas). Media diaria ~10 m y proxy ~100 m. No es GWA raster.">Viento histórico</button>
+  </div>
   <div id="fCalleMsg" hidden></div>
   <img id="fImg" hidden alt="Vista de calle cerca de la turbina">
 </div>
@@ -652,6 +655,84 @@ function vientoMedioPunto(lat, lon) {
     ms, clase, zona,
     etq: ms.toFixed(1) + " m/s · " + clase.replace("_", " "),
     fuente: "proxy por coordenadas (~100 m; no raster GWA)"
+  };
+}
+
+/**
+ * Año civil anterior a la fecha de referencia (para serie diaria liviana).
+ * Open-Meteo archive exige fechas cerradas; un año completo basta para media.
+ */
+function rangoAnioHistorico(ref) {
+  const d = ref instanceof Date && !isNaN(ref) ? ref : new Date();
+  const y = d.getUTCFullYear() - 1;
+  return { start: y + "-01-01", end: y + "-12-31", anio: y };
+}
+
+/**
+ * URL Open-Meteo archive: media diaria de viento a 10 m en el punto.
+ * Solo lat/lon y fechas; no envía nombres de parque ni estados de inspección.
+ */
+function urlVientoHistoricoPunto(lat, lon, start, end) {
+  if (!Number.isFinite(+lat) || !Number.isFinite(+lon)) return null;
+  if (!start || !end) return null;
+  return "https://archive-api.open-meteo.com/v1/archive"
+    + "?latitude=" + (+lat).toFixed(4)
+    + "&longitude=" + (+lon).toFixed(4)
+    + "&start_date=" + start
+    + "&end_date=" + end
+    + "&daily=wind_speed_10m_mean"
+    + "&wind_speed_unit=ms&timezone=auto";
+}
+
+/**
+ * Clasifica m/s ~100 m en las mismas clases que el proxy regional.
+ * Umbrales alineados con vientoMedioRegion / vientoMedioPunto.
+ */
+function claseVientoMs(ms) {
+  const v = +ms;
+  if (!Number.isFinite(v)) return "medio";
+  if (v >= 9.5) return "muy_alto";
+  if (v >= 7.2) return "alto";
+  return "medio";
+}
+
+/**
+ * Parsea la serie diaria de archive-api.
+ * mean10 = media de wind_speed_10m_mean; mean100 ≈ power-law (z=100/10, α=0.14).
+ * No es GWA: es reanálisis/modelo Open-Meteo en el punto.
+ */
+function parseVientoHistoricoPunto(json, opts) {
+  const o = opts || {};
+  const daily = json && json.daily;
+  const arr = daily && daily.wind_speed_10m_mean;
+  if (!Array.isArray(arr) || !arr.length) {
+    return { ok: false, mensaje: "Sin serie de viento en la respuesta." };
+  }
+  const vals = [];
+  for (let i = 0; i < arr.length; i++) {
+    const v = +arr[i];
+    if (Number.isFinite(v) && v >= 0) vals.push(v);
+  }
+  if (!vals.length) return { ok: false, mensaje: "Serie de viento vacía o inválida." };
+  const sum = vals.reduce((a, b) => a + b, 0);
+  const mean10 = Math.round((sum / vals.length) * 100) / 100;
+  // Extrapola 10 m → ~100 m (orden de magnitud pala). α≈0.14 típico neutr.
+  const alpha = o.alpha != null ? +o.alpha : 0.14;
+  const mean100 = Math.round(mean10 * Math.pow(10, alpha) * 100) / 100;
+  const clase = claseVientoMs(mean100);
+  const anio = o.anio != null ? o.anio : null;
+  return {
+    ok: true,
+    n: vals.length,
+    mean10,
+    mean100,
+    clase,
+    anio,
+    etq: mean100.toFixed(1) + " m/s · " + clase.replace("_", " ")
+      + " (hist." + (anio != null ? " " + anio : "") + ")",
+    fuente: "Open-Meteo archive · media diaria 10 m → proxy ~100 m (no GWA raster)",
+    lat: json.latitude != null ? +json.latitude : null,
+    lon: json.longitude != null ? +json.longitude : null
   };
 }
 
@@ -1599,6 +1680,10 @@ function mostrarFicha(t) {
   $("#fImg").hidden = true;
   $("#fCalleMsg").hidden = true;
   $("#fCalle").disabled = !CFG.servicios.calles;
+  if ($("#fVientoHist")) {
+    $("#fVientoHist").disabled = !coordOk(t.lat, t.lon);
+    $("#fVientoHist").textContent = "Viento histórico";
+  }
   $("#ficha").classList.add("on");
 
   $("#fElev").textContent = "…";
@@ -1634,6 +1719,58 @@ $("#fCalle").onclick = async () => {
     msg.hidden = true;
   } catch (e) {
     msg.textContent = "No se pudo consultar: " + e.message;
+  }
+};
+
+/**
+ * Media anual de viento en el punto (Open-Meteo archive).
+ * Solo salen lat/lon + fechas: misma promesa de privacidad que el módulo clima.
+ */
+$("#fVientoHist").onclick = async () => {
+  if (!SEL || !coordOk(SEL.lat, SEL.lon)) {
+    avisar("Sin coordenadas usables para consultar el archivo de viento.");
+    return;
+  }
+  const t = SEL;
+  const btn = $("#fVientoHist");
+  const fv = $("#fViento");
+  const rango = rangoAnioHistorico(new Date());
+  const url = urlVientoHistoricoPunto(t.lat, t.lon, rango.start, rango.end);
+  if (!url) {
+    avisar("No se pudo armar la consulta de viento histórico.");
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = "Consultando…"; }
+  try {
+    const r = await fetch(url);
+    if (SEL !== t) return;
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json();
+    if (SEL !== t) return;
+    const p = parseVientoHistoricoPunto(j, { anio: rango.anio });
+    if (!p.ok) {
+      avisar(p.mensaje || "Sin datos de viento histórico.");
+      return;
+    }
+    if (fv) {
+      fv.textContent = p.etq;
+      fv.title = p.fuente + " · " + p.n + " días · 10 m = " + p.mean10 + " m/s";
+    }
+    // Actualiza el parque en memoria para que el halo de vista país use la clase real.
+    if (PARQUE) {
+      PARQUE.vientoMs = p.mean100;
+      PARQUE.vientoEtq = p.etq;
+      PARQUE.vientoClase = p.clase;
+    }
+    avisar(`Viento histórico ${rango.anio}: <b>${p.mean100} m/s</b> ~100 m (${p.clase.replace("_", " ")}) · media 10 m ${p.mean10} m/s · ${p.n} días. Solo se enviaron coordenadas.`, 9000);
+    if (VISTA_PAIS) colocarPinsPais();
+  } catch (e) {
+    avisar("Open-Meteo archive falló: " + esc(e.message || e) + ". Revisá red o reintentá.", 7000);
+  } finally {
+    if (btn && SEL === t) {
+      btn.disabled = false;
+      btn.textContent = "Viento histórico";
+    }
   }
 };
 

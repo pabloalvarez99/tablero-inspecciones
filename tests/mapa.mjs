@@ -32,6 +32,7 @@ src += `
 globalThis.__M = {
   centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS, tamanoPinPais,
   vientoMedioRegion, vientoMedioPunto, vientoDeParque, colorVientoClase, debeMostrarPinPais,
+  rangoAnioHistorico, urlVientoHistoricoPunto, parseVientoHistoricoPunto, claseVientoMs,
   consultaOverpassViento, parsearOverpass, OVERPASS_URLS,
   haversineM, desfaseOsmDemo, compararDensidadOsm, centroidePts, reanclarLayout,
   aplicarOffsetTurbinas, aplicarOffsetsGuardados,
@@ -146,6 +147,33 @@ console.log("— viento por coordenadas (proxy punto) —");
   });
   eq("resumen usa punto Magallanes", rP.vientoClase, "muy_alto");
   eq("resumen declara fuente punto", /coordenadas|punto/i.test(rP.vientoFuente || ""), true);
+
+  // Open-Meteo archive: URL + parse (sin red)
+  const rng = M.rangoAnioHistorico(new Date(Date.UTC(2026, 6, 26)));
+  eq("rango año anterior", rng.anio, 2025);
+  eq("rango start", rng.start, "2025-01-01");
+  eq("rango end", rng.end, "2025-12-31");
+  const urlV = M.urlVientoHistoricoPunto(-33.45, -70.66, rng.start, rng.end);
+  eq("url archive host", /archive-api\.open-meteo\.com/.test(urlV), true);
+  eq("url daily mean", /wind_speed_10m_mean/.test(urlV), true);
+  eq("url sin nombre parque", !/parque|PE /i.test(urlV), true);
+  eq("url null sin coords", M.urlVientoHistoricoPunto(NaN, -70, rng.start, rng.end), null);
+  eq("clase muy_alto", M.claseVientoMs(10.5), "muy_alto");
+  eq("clase alto", M.claseVientoMs(8), "alto");
+  eq("clase medio", M.claseVientoMs(6), "medio");
+  const fake = {
+    latitude: -33.45, longitude: -70.66,
+    daily: { wind_speed_10m_mean: [5, 6, 7, 8, 5.5, 6.5] }
+  };
+  const pv = M.parseVientoHistoricoPunto(fake, { anio: 2025 });
+  eq("parse hist ok", pv.ok, true);
+  eq("parse n días", pv.n, 6);
+  eq("parse mean10 entre 5 y 8", pv.mean10 >= 5 && pv.mean10 <= 8, true);
+  eq("parse mean100 > mean10", pv.mean100 > pv.mean10, true);
+  eq("parse etq m/s", /m\/s/.test(pv.etq), true);
+  eq("parse fuente Open-Meteo", /Open-Meteo/.test(pv.fuente), true);
+  eq("parse vacío", M.parseVientoHistoricoPunto({ daily: {} }).ok, false);
+  eq("parse null", M.parseVientoHistoricoPunto(null).ok, false);
 }
 
   const pV = {
