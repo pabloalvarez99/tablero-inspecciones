@@ -201,6 +201,7 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   </div>
   <div class="row">
     <button class="b" id="btnPais" title="Un pin por parque en todo Chile: color = peor estado, tamaño = % atrasadas" aria-pressed="false">Vista país</button>
+    <button class="b" id="btnOsmPais" title="Consulta Overpass de generadores eólicos en Chile y cuenta OSM vs demo por parque. Solo geometría pública.">OSM país</button>
     <button class="b" id="btnCentrar">Centrar</button>
   </div>
   <div class="row">
@@ -1069,6 +1070,108 @@ function consultaOverpassViento(lat, lon, radioM) {
   way["power"="plant"]["plant:source"="wind"](around:${r},${la},${lo});
 );
 out center tags;`;
+}
+
+/**
+ * QL de Overpass: todos los generadores eólicos en un bbox (Chile por defecto).
+ * Una sola consulta para vista país → conteoOsmPorParque sin N idas a la red.
+ */
+function consultaOverpassChileEolicos(bounds) {
+  const b = bounds || CHILE_BOUNDS;
+  const s = Number(b.south).toFixed(2);
+  const w = Number(b.west).toFixed(2);
+  const n = Number(b.north).toFixed(2);
+  const e = Number(b.east).toFixed(2);
+  // Orden Overpass: (s, w, n, e)
+  return `[out:json][timeout:90];
+(
+  node["power"="generator"]["generator:source"="wind"](${s},${w},${n},${e});
+  way["power"="generator"]["generator:source"="wind"](${s},${w},${n},${e});
+  relation["power"="generator"]["generator:source"="wind"](${s},${w},${n},${e});
+  node["power"="plant"]["plant:source"="wind"](${s},${w},${n},${e});
+  way["power"="plant"]["plant:source"="wind"](${s},${w},${n},${e});
+);
+out center tags;`;
+}
+
+/**
+ * QL multi-around: uniones de radios por centroide de parque (fallback si
+ * el bbox país timeout-ea). Máx 40 centros para no romper el intérprete.
+ */
+function consultaOverpassMultiParque(centros, radioM) {
+  const r = Math.max(500, Math.min(15000, Math.round(radioM || 3000)));
+  const list = (centros || []).filter(c => c && Number.isFinite(+c.lat) && Number.isFinite(+c.lon)).slice(0, 40);
+  if (!list.length) return null;
+  const partes = [];
+  for (let i = 0; i < list.length; i++) {
+    const la = (+list[i].lat).toFixed(5);
+    const lo = (+list[i].lon).toFixed(5);
+    partes.push(
+      `node["power"="generator"]["generator:source"="wind"](around:${r},${la},${lo});`,
+      `way["power"="generator"]["generator:source"="wind"](around:${r},${la},${lo});`,
+      `node["power"="plant"]["plant:source"="wind"](around:${r},${la},${lo});`
+    );
+  }
+  return `[out:json][timeout:60];\n(\n  ${partes.join("\n  ")}\n);\nout center tags;`;
+}
+
+const KEY_CONTEO_OSM = "tablero-conteo-osm";
+
+function guardarConteoOsmLocal(res) {
+  try {
+    const pack = {
+      v: 1,
+      tipo: "tablero-conteo-osm",
+      fecha: new Date().toISOString().slice(0, 10),
+      radioM: res && res.radioM,
+      nOsmTotal: res && res.nOsmTotal,
+      filas: (res && res.filas || []).map(r => ({
+        nombre: r.nombre, nDemo: r.nDemo, nOsm: r.nOsm, delta: r.delta, ratio: r.ratio
+      }))
+    };
+    localStorage.setItem(KEY_CONTEO_OSM, JSON.stringify(pack));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function cargarConteoOsmLocal() {
+  try {
+    const raw = localStorage.getItem(KEY_CONTEO_OSM);
+    if (!raw) return { ok: false };
+    const o = JSON.parse(raw);
+    if (!o || o.tipo !== "tablero-conteo-osm") return { ok: false };
+    return { ok: true, pack: o };
+  } catch (e) {
+    return { ok: false };
+  }
+}
+
+/** HTML compacto de la tabla de conteo OSM (top por |delta|). */
+function htmlTablaConteoOsm(res, maxFilas) {
+  if (!res || !res.filas || !res.filas.length) {
+    return '<p style="font-size:12px;color:var(--muted)">Sin conteo OSM.</p>';
+  }
+  const n = maxFilas != null ? maxFilas : 12;
+  let h = `<p style="font-size:11.5px;color:var(--muted);margin:0 0 6px">` +
+    `${res.conOsm || 0} parque(s) con OSM · ${res.sinOsm || 0} sin nodos · radio ${res.radioM || "—"} m · ` +
+    `${res.nOsmTotal || 0} generadores en la respuesta</p>`;
+  h += '<table style="width:100%;font-size:11px;border-collapse:collapse">';
+  h += '<tr style="color:var(--faint)"><th align="left">Parque</th><th align="right">demo</th>' +
+    '<th align="right">OSM</th><th align="right">Δ</th></tr>';
+  res.filas.slice(0, n).forEach(r => {
+    const d = r.delta != null ? r.delta : 0;
+    const col = d > 0 ? "var(--caution)" : (d < 0 ? "var(--alarm)" : "var(--muted)");
+    const nom = String(r.nombre == null ? "" : r.nombre)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    h += `<tr><td style="padding:2px 0">${nom}</td>` +
+      `<td align="right" style="font-family:var(--data)">${r.nDemo}</td>` +
+      `<td align="right" style="font-family:var(--data)">${r.nOsm}</td>` +
+      `<td align="right" style="font-family:var(--data);color:${col}">${d > 0 ? "+" : ""}${d}</td></tr>`;
+  });
+  h += "</table>";
+  return h;
 }
 
 /** Distancia en metros (haversine). */
@@ -2596,8 +2699,8 @@ function colocarPinsOsm() {
   }
 }
 
-async function fetchOverpass(lat, lon, radioM) {
-  const q = consultaOverpassViento(lat, lon, radioM);
+async function fetchOverpassQL(q) {
+  if (!q) throw new Error("consulta vacía");
   let lastErr = null;
   for (const url of OVERPASS_URLS) {
     try {
@@ -2622,8 +2725,81 @@ async function fetchOverpass(lat, lon, radioM) {
   throw lastErr || new Error("Overpass no respondió");
 }
 
+async function fetchOverpass(lat, lon, radioM) {
+  return fetchOverpassQL(consultaOverpassViento(lat, lon, radioM));
+}
+
+/**
+ * Vista país: descarga generadores eólicos de Chile (o multi-around de
+ * centroides) y rellena conteo por parque. No pinta miles de anillos en el
+ * mapa nacional: solo la tabla de decisión demo↔OSM.
+ */
+async function cargarOsmPais() {
+  if (!DATOS || !DATOS.parques || !DATOS.parques.length) {
+    avisar("No hay catálogo de parques cargado.");
+    return;
+  }
+  if (!VISTA_PAIS) {
+    // Activar vista país para que el resultado tenga contexto.
+    if (typeof toggleVistaPais === "function" && !VISTA_PAIS) {
+      await toggleVistaPais();
+    }
+  }
+  cargando(true);
+  try {
+    let pts = [];
+    try {
+      pts = await fetchOverpassQL(consultaOverpassChileEolicos(CHILE_BOUNDS));
+    } catch (e1) {
+      // Fallback: multi-around de centroides (menos nodos, más selectivo).
+      const centros = DATOS.parques.map(p => {
+        const ts = (p.turbinas || []).filter(t => coordOk(t.lat, t.lon));
+        return ts.length ? centroDe(ts) : null;
+      }).filter(Boolean);
+      const q2 = consultaOverpassMultiParque(centros, 3500);
+      pts = await fetchOverpassQL(q2);
+      avisar("Bbox país falló; se usó multi-around de centroides. " + esc(e1.message || e1), 6000);
+    }
+    OSM_PUNTOS = pts;
+    const res = conteoOsmPorParque(DATOS.parques, pts, 2500);
+    guardarConteoOsmLocal(res);
+    // No dibujar miles de anillos en vista país (ruido). Solo tabla.
+    limpiarMarcadoresOsm();
+    syncBotonOsm();
+    const html = htmlTablaConteoOsm(res, 14);
+    $("#info").classList.add("on");
+    $("#infoCuerpo").innerHTML =
+      `<div class="d"><span>OSM país</span><b>${pts.length} generadores</b></div>` + html +
+      `<p style="font-size:11px;color:var(--faint);margin:8px 0 0">Solo geometría pública. Conteo guardado en este navegador. Exportá TSV desde la consola o copiá la tabla.</p>`;
+    $("#pie").innerHTML =
+      `OSM país: <b>${pts.length}</b> gen. · ${res.conOsm}/${res.nParques} parques con OSM` +
+      (res.sinOsm ? ` · <span style="color:var(--caution)">${res.sinOsm} sin nodos</span>` : "") +
+      `<br>${htmlLeyendaVientoMs()}`;
+    // Ofrecer TSV en un botón temporal
+    const tsv = tsvConteoOsmPorParque(res);
+    const btn = document.createElement("button");
+    btn.className = "b";
+    btn.textContent = "Descargar TSV conteo OSM";
+    btn.style.marginTop = "8px";
+    btn.onclick = () => {
+      const blob = new Blob(["\uFEFF" + tsv], { type: "text/tab-separated-values" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "conteo-osm-parques-" + (new Date().toISOString().slice(0, 10)) + ".tsv";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    };
+    $("#infoCuerpo").appendChild(btn);
+    avisar(`<b>${pts.length}</b> generadores OSM en Chile · <b>${res.conOsm}</b> parques con nodos cerca · <b>${res.sinOsm}</b> sin OSM. Tabla en panel Entorno.`, 10000);
+  } catch (e) {
+    avisar("Overpass país falló: " + esc(e.message || e) + ". Rate limit o timeout; reintentá en un minuto.", 9000);
+  } finally {
+    cargando(false);
+  }
+}
+
 async function toggleOsm() {
-  if (OSM_PUNTOS.length) {
+  if (OSM_PUNTOS.length && !VISTA_PAIS) {
     OSM_PUNTOS = [];
     limpiarMarcadoresOsm();
     syncBotonOsm();
@@ -2635,7 +2811,7 @@ async function toggleOsm() {
     return;
   }
   if (VISTA_PAIS) {
-    avisar("Entrá a un parque (salí de vista país) para consultar OSM alrededor de ese sitio.");
+    await cargarOsmPais();
     return;
   }
   if (!PARQUE || !PARQUE.turbinas || !PARQUE.turbinas.length) {
@@ -2923,6 +3099,14 @@ if ($("#btnPresetAtrasoViento")) {
   $("#btnPresetAtrasoViento").onclick = aplicarPresetAtrasoViento;
 }
 $("#btnOsm").onclick = toggleOsm;
+if ($("#btnOsmPais")) {
+  $("#btnOsmPais").onclick = async () => {
+    if (!VISTA_PAIS) {
+      await toggleVistaPais();
+    }
+    await cargarOsmPais();
+  };
+}
 function syncBotonesOffset() {
   const offs = cargarOffsetsOsm();
   const tiene = PARQUE && offs[PARQUE.nombre];

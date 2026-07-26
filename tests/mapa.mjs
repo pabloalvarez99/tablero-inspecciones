@@ -38,7 +38,8 @@ globalThis.__M = {
   aplicarCacheVientoACatalogo, discrepanciaVientoProxyHist, htmlLeyendaVientoMs,
   packExportVientosCache, importarVientosCache,
   KEY_VIENTO_HIST, TTL_VIENTO_HIST_MS,
-  consultaOverpassViento, parsearOverpass, OVERPASS_URLS,
+  consultaOverpassViento, consultaOverpassChileEolicos, consultaOverpassMultiParque,
+  parsearOverpass, OVERPASS_URLS, htmlTablaConteoOsm, guardarConteoOsmLocal, cargarConteoOsmLocal,
   haversineM, desfaseOsmDemo, compararDensidadOsm, conteoOsmPorParque, tsvConteoOsmPorParque,
   centroidePts, reanclarLayout,
   aplicarOffsetTurbinas, aplicarOffsetsGuardados,
@@ -409,6 +410,22 @@ console.log("— desfase OSM vs demo —");
   const tsvB = M.tsvConteoOsmPorParque(batch);
   eq("tsv batch cab", tsvB.startsWith("parque\tn_demo"), true);
   eq("tsv batch PE A", /PE A/.test(tsvB), true);
+
+  // Consultas Overpass país / multi
+  const qCh = M.consultaOverpassChileEolicos({ south: -56, west: -76, north: -17, east: -66 });
+  eq("ql chile bbox", /generator:source"="wind"/.test(qCh), true);
+  eq("ql chile timeout 90", /timeout:90/.test(qCh), true);
+  eq("ql chile sin personas", !/Equipo|planilla/i.test(qCh), true);
+  const qM = M.consultaOverpassMultiParque([
+    { lat: -22.5, lon: -68.7 }, { lat: -33.0, lon: -71.0 }
+  ], 3000);
+  eq("ql multi around", /around:3000/.test(qM), true);
+  eq("ql multi null vacío", M.consultaOverpassMultiParque([], 3000), null);
+  const htmlC = M.htmlTablaConteoOsm(batch, 5);
+  eq("html tabla OSM parque", /PE A/.test(htmlC), true);
+  Object.keys(M._store || {}).forEach(k => { if (String(k).indexOf("conteo") >= 0) delete M._store[k]; });
+  eq("guardar conteo", M.guardarConteoOsmLocal(batch), true);
+  eq("cargar conteo", M.cargarConteoOsmLocal().ok, true);
 }
 
 console.log("— re-anclar layout a centroide OSM —");

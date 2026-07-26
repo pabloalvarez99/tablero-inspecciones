@@ -473,6 +473,39 @@ function truncarAsuntoCorreo_(s, max) {
 }
 
 /**
+ * Parques con atrapadas t2 y standby clasificado como viento (doble presión).
+ * Paridad reducida con cruzarVientoStandbyHuecoT2 del tablero (sin score doble).
+ */
+function contarDoblePresion_(filas, resumen) {
+  const vientoCod = { VIENTO_ALTO: true, VIENTO_BAJO: true };
+  const sbPor = {};
+  (filas || []).forEach(function (f) {
+    if (!f || !f.parque) return;
+    const cod = f.causa && f.causa.cod;
+    if (!cod || !vientoCod[cod]) return;
+    const min = f.standbyMin || 0;
+    if (min <= 0) return;
+    const k = f.claveParque || claveParque_(f.parque);
+    if (!sbPor[k]) sbPor[k] = { parque: f.parque, min: 0 };
+    sbPor[k].min += min;
+  });
+  const dobles = [];
+  (resumen || []).forEach(function (r) {
+    if (!r || !(r.atrapadaT2 > 0)) return;
+    const k = r.clave || claveParque_(r.parque);
+    const sb = sbPor[k];
+    if (sb && sb.min > 0) {
+      dobles.push({
+        parque: r.parque,
+        atrapadaT2: r.atrapadaT2,
+        standbyVientoMin: sb.min
+      });
+    }
+  });
+  return { n: dobles.length, dobles: dobles };
+}
+
+/**
  * Arma el asunto del resumen diario (prefijos + KPIs + 1º del ranking t2).
  * Separado del envío para poder probarlo y truncarlo con una sola regla.
  */
@@ -487,6 +520,10 @@ function construirAsuntoResumen_(m, venc, prefijo) {
     if (prio.top) {
       asunto += ' · 1º ' + String(prio.top.parque).slice(0, 28);
     }
+  }
+  // KPI compacto: parques con viento + t2 a la vez (si hay).
+  if (m.nDoblePresion > 0) {
+    asunto += ', ' + m.nDoblePresion + ' doble';
   }
   const max = CFG.maxAsunto != null ? CFG.maxAsunto : 100;
   return truncarAsuntoCorreo_(asunto, max);
@@ -1251,6 +1288,10 @@ function enviarResumen() {
   const d = leerDetalle_();
   const errs = validar_(d);
   const m = calcular_(d);
+  // Doble presión: atrapadas t2 + standby por viento en el mismo parque.
+  const dobP = contarDoblePresion_(d.filas, m.resumen);
+  m.nDoblePresion = dobP.n;
+  m.doblesPresion = dobP.dobles;
 
   const destinos = CFG.destinatarios.length
     ? CFG.destinatarios : [Session.getEffectiveUser().getEmail()];
@@ -1305,6 +1346,18 @@ function enviarResumen() {
     if (blkDiff.html) html += blkDiff.html;
     // Se guarda al final del envío (ver guardarSnapshotRankingT2_ más abajo).
     m._snapRankT2 = blkDiff.pack;
+  }
+
+  if (m.nDoblePresion > 0) {
+    html += '<p style="margin:0 0 16px;padding:10px 14px;background:#fff8e6;' +
+            'border-left:3px solid #946200;font-size:13px">' +
+            '<b>' + m.nDoblePresion + ' parque(s) en doble presión</b> (atrapadas t2 y standby por viento). ' +
+            'La cola de subida compite con ventanas de vuelo perdidas: ' +
+            m.doblesPresion.slice(0, 5).map(function (x) {
+              return x.parque + ' (' + x.atrapadaT2 + ' atr · ' +
+                fHoras_(x.standbyVientoMin) + ' h viento)';
+            }).join(' · ') +
+            (m.doblesPresion.length > 5 ? '…' : '') + '.</p>';
   }
 
   if (urgentes.length) {

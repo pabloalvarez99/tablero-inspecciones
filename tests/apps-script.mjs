@@ -81,7 +81,7 @@ globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, aMinut
                    estacionCadena_, scoreDesatascarT2_, rankingPrioridadT2_,
                    truncarAsuntoCorreo_, construirAsuntoResumen_, tsvRankingT2_,
                    packSnapshotRankingT2_, diffRankingT2Listas_, leerSnapshotRankingT2_,
-                   guardarSnapshotRankingT2_, bloqueDiffRankingCorreo_,
+                   guardarSnapshotRankingT2_, bloqueDiffRankingCorreo_, contarDoblePresion_,
                    claveParque_, normalizarWtg_, mapearColumnas_, minutosDelTexto_,
                    validarAhora, construirResumen, enviarResumen, CFG };`;
 
@@ -398,6 +398,22 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   CORREOS.length = 0;
   G.enviarResumen();
   eq("2º correo diff ranking", /Cambio del ranking t2/.test(CORREOS[0].htmlBody), true);
+
+  // Doble presión GS
+  const dob = G.contarDoblePresion_([
+    { parque: "PE Echo", claveParque: G.claveParque_("PE Echo"), standbyMin: 120, causa: { cod: "VIENTO_ALTO" } },
+    { parque: "PE Costa", claveParque: G.claveParque_("PE Costa"), standbyMin: 60, causa: { cod: "VIENTO_BAJO" } }
+  ], [
+    { parque: "PE Echo", atrapadaT2: 4 },
+    { parque: "PE Costa", atrapadaT2: 0 }
+  ]);
+  eq("GS doble n 1", dob.n, 1);
+  eq("GS doble Echo", dob.dobles[0].parque, "PE Echo");
+  const asuDob = G.construirAsuntoResumen_({
+    totPend: 2, totAtrapadaT2: 4, nDoblePresion: 1,
+    resumen: [{ parque: "PE Echo", atrapadaT2: 4, medDiasT2: 10, scoreT2: 7 }]
+  }, 0, "");
+  eq("asunto menciona doble", /doble/.test(asuDob), true);
 }
 
 // Restaurar la hoja original para las pruebas de salida

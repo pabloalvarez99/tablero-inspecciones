@@ -1828,6 +1828,65 @@ function scoreDoblePresion(scoreT2, standbyVientoMin, pesoH) {
   return Math.round((sc + h * p) * 100) / 100;
 }
 
+const KEY_UMBRAL_DOBLE = "tablero-umbral-doble";
+const KEY_UMBRAL_SCORE_DOBLE = "tablero-umbral-score-doble";
+
+/** Umbral de parques en doble presión (alerta UI). Por defecto 1. */
+function leerUmbralDobleN() {
+  try {
+    const v = +localStorage.getItem(KEY_UMBRAL_DOBLE);
+    if (Number.isFinite(v) && v >= 1 && v <= 99) return Math.round(v);
+  } catch (e) { /* privado */ }
+  return 1;
+}
+
+/** Umbral de score doble del top para alertar (por defecto 8). */
+function leerUmbralScoreDoble() {
+  try {
+    const v = +localStorage.getItem(KEY_UMBRAL_SCORE_DOBLE);
+    if (Number.isFinite(v) && v >= 0 && v <= 999) return v;
+  } catch (e) { /* privado */ }
+  return 8;
+}
+
+function guardarUmbralDoble(n, score) {
+  try {
+    if (n != null) localStorage.setItem(KEY_UMBRAL_DOBLE, String(Math.max(1, Math.round(+n || 1))));
+    if (score != null) localStorage.setItem(KEY_UMBRAL_SCORE_DOBLE, String(Math.max(0, +score || 0)));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * ¿Hay que alertar por doble presión?
+ * true si nDobles ≥ umbralN o el top scoreDoble ≥ umbralScore.
+ */
+function alertaDoblePresion(cr, umbralN, umbralScore) {
+  const nU = umbralN != null ? +umbralN : leerUmbralDobleN();
+  const sU = umbralScore != null ? +umbralScore : leerUmbralScoreDoble();
+  if (!cr || !cr.nDobles) {
+    return { ok: false, alerta: false, motivo: "sin-dobles", nU, sU };
+  }
+  const topSc = cr.topDoble ? cr.topDoble.scoreDoble : 0;
+  const porN = cr.nDobles >= nU;
+  const porSc = topSc >= sU;
+  return {
+    ok: true,
+    alerta: porN || porSc,
+    porN, porSc,
+    nDobles: cr.nDobles,
+    topScore: topSc,
+    nU, sU,
+    mensaje: (porN || porSc)
+      ? (cr.nDobles + " parque(s) en doble presión" +
+        (cr.topDoble ? ("; top " + cr.topDoble.parque + " sc " + topSc) : "") +
+        (porSc ? " ≥ umbral " + sU : "") + ".")
+      : ("Debajo del umbral (" + cr.nDobles + " < " + nU + " y sc " + topSc + " < " + sU + ").")
+  };
+}
+
 function cruzarVientoStandbyHuecoT2(filas, resumen, opts) {
   const o = opts || {};
   const cods = o.causasViento || ["VIENTO_ALTO", "VIENTO_BAJO"];
@@ -3224,12 +3283,22 @@ function render() {
     // Cruce viento × t2: no está en la planilla ni en el ranking solo.
     const crV = cruzarVientoStandbyHuecoT2(filas, met.resumen, {});
     if (crV.nDobles > 0) {
-      h += `<div class="callout c" style="margin-top:12px"><strong>Viento y hueco t2 a la vez.</strong>
+      const alD = alertaDoblePresion(crV);
+      h += `<div class="callout ${alD.alerta ? "c" : ""}" id="bloque-doble" data-h-block="doble" style="margin-top:12px">
+        <strong>Viento y hueco t2 a la vez.</strong>
         ${esc(crV.lectura)}
         Standby por viento en esos parques: <strong>${fmtHoras(crV.dobles.reduce((s, r) => s + r.standbyVientoMin, 0))}</strong> h ·
-        atrapadas t2: <strong>${crV.totAtrDobles}</strong>.</div>`;
+        atrapadas t2: <strong>${crV.totAtrDobles}</strong>.
+        ${alD.alerta ? ` <span class="chip a">${esc(alD.mensaje)}</span>` : ` <span class="chip i">${esc(alD.mensaje)}</span>`}
+      </div>`;
       h += `<p class="note" style="margin-top:8px">Score doble = score t2 + 0,75 × horas de standby por viento.
-        Ordena por <em>ventana perdida + cola de subida</em>, no solo por atrapadas.</p>`;
+        Ordena por <em>ventana perdida + cola de subida</em>, no solo por atrapadas.
+        Umbral alerta: ≥
+        <input type="number" id="inUmbralDobleN" min="1" max="99" value="${leerUmbralDobleN()}" style="width:3em;font-size:12px"> parque(s)
+        o score ≥
+        <input type="number" id="inUmbralScoreDoble" min="0" max="999" step="0.5" value="${leerUmbralScoreDoble()}" style="width:4em;font-size:12px">
+        <button type="button" id="btnUmbralDoble" style="font-size:12px;margin-left:4px">Aplicar</button>
+      </p>`;
       h += `<p class="note" style="margin:6px 0">
         <button type="button" id="btnTsvDoble" style="font-size:12px" title="TSV del ranking doble (viento+t2) para Sheets">Exportar ranking doble .tsv</button>
         <span class="stat-line" id="tsvDobleMsg"></span></p>`;
@@ -3382,6 +3451,17 @@ function render() {
       const msg = $("#tsvDobleMsg");
       if (msg) msg.textContent = "TSV doble descargado.";
       setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
+    };
+  }
+  if ($("#btnUmbralDoble")) {
+    $("#btnUmbralDoble").onclick = () => {
+      const n = $("#inUmbralDobleN") ? +$("#inUmbralDobleN").value : 1;
+      const s = $("#inUmbralScoreDoble") ? +$("#inUmbralScoreDoble").value : 8;
+      guardarUmbralDoble(n, s);
+      const msg = $("#tsvDobleMsg");
+      if (msg) msg.textContent = "Umbral guardado (N≥" + leerUmbralDobleN() + " o sc≥" + leerUmbralScoreDoble() + ").";
+      try { if (typeof recalcular === "function") recalcular(); } catch (e) { /* */ }
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 3500);
     };
   }
   if ($("#btnRankVsUltima")) {
@@ -6680,7 +6760,8 @@ if (pedida && $("#tab-" + pedida)) activarTab($("#tab-" + pedida), true);
    Activa la pestaña del hallazgo y resalta el chip 3 s. */
 const HALLAZGO_TAB = {
   lote: "subidas", reinsp: "avance", standby: "standby",
-  total: "audit", entrada: "jornada", cadena: "subidas", sla: "subidas"
+  total: "audit", entrada: "jornada", cadena: "subidas", sla: "subidas",
+  doble: "avance", t2: "avance", viento: "avance"
 };
 const hPed = (location.search.match(/[?&]h=([a-z]+)/) || [])[1];
 if (hPed && HALLAZGO_TAB[hPed]) {
@@ -6692,7 +6773,16 @@ if (hPed && HALLAZGO_TAB[hPed]) {
       el.scrollIntoView({ block: "nearest", behavior: "smooth" });
       setTimeout(() => el.classList.remove("hl"), 3200);
     });
-  }, 80);
+    // Bloque viento×t2 (sin chip de hallazgo clásico)
+    if (hPed === "doble" || hPed === "t2") {
+      const bl = $("#bloque-doble") || document.querySelector("[data-h-block='doble']");
+      if (bl) {
+        bl.scrollIntoView({ block: "center", behavior: "smooth" });
+        bl.classList.add("hl");
+        setTimeout(() => bl.classList.remove("hl"), 3200);
+      }
+    }
+  }, hPed === "doble" ? 400 : 80);
 }
 </script>
 </body>

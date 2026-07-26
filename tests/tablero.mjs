@@ -78,6 +78,7 @@ globalThis.__T = {
   parseTsvRankingT2, filasDesdeRankingT2, diffRankingT2, diffTsvRankingT2Textos,
   textoDiffRankingT2, htmlDiffRankingT2, bloqueDiffRankingInforme, cruzarVientoStandbyHuecoT2,
   scoreDoblePresion, mdCruceVientoT2, htmlCruceVientoT2, tsvRankingDoble,
+  alertaDoblePresion, leerUmbralDobleN, leerUmbralScoreDoble, guardarUmbralDoble,
   packRankingT2Local, parseRankingT2Local, guardarRankingT2Local, cargarRankingT2Local,
   autoGuardarRankingAlSalir,
   diffInstantaneas, scoreTotalT2,
@@ -952,6 +953,14 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("tsv doble cab", tsvD.startsWith("rank\tparque"), true);
   eq("tsv doble Echo", /PE Echo/.test(tsvD), true);
   eq("tsv doble score_doble col", /score_doble/.test(tsvD), true);
+
+  T.guardarUmbralDoble(1, 5);
+  const al = T.alertaDoblePresion(crV, 1, 5);
+  eq("alerta doble ok", al.ok, true);
+  eq("alerta doble true", al.alerta, true);
+  eq("alerta bajo umbral n", T.alertaDoblePresion(crV, 99, 999).alerta, false);
+  eq("alerta sin dobles", T.alertaDoblePresion({ nDobles: 0 }).alerta, false);
+  eq("leer umbral n", T.leerUmbralDobleN() >= 1, true);
 
   const htmlT2 = T.informeHuecoT2Html(bT2.filas, mT2, opt);
   eq("html t2 doctype", /<!doctype html>/i.test(htmlT2), true);

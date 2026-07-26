@@ -5,49 +5,48 @@
 | URL | Qué |
 |-----|-----|
 | https://tablero-iner.vercel.app | Tablero (prod #55; `main` adelante; free tier sin cupo) |
-| `?demo&tab=avance` | Ranking t2 · **score doble** · export TSV doble · auto-rank |
-| Informe | Diff ranking + cruce viento×t2 |
-| mapa-3d | Badge m/s · **conteoOsmPorParque** (batch listo) · export vientos |
-| Correo GS | TSV + **diff vs correo anterior** (PropertiesService) |
+| `?demo&tab=avance&h=doble` | Ranking · score doble · **umbral alerta** · deep-link |
+| mapa-3d | **OSM país** (Overpass Chile + tabla conteo) · badge m/s |
+| Correo GS | TSV · diff ranking · **N doble** en asunto y cuerpo |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 725 ok (345 tablero + 143 sheets + 166 mapa + 17 checklist + 33 xlsx + 21 clima)
+→ 741 ok (350 tablero + 146 sheets + 174 mapa + 17 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- `main` #68–70. Redeploy cuando Vercel free permita.  
-- **Re-copiar `Codigo.gs`** (diff ranking + snapshot).
+- `main` #71–72. Redeploy cuando Vercel free permita.  
+- **Re-copiar `Codigo.gs`** (doble presión + asunto + diff ranking).
 
-## Entregado (#68–70)
+## Entregado (#71–72)
 
 | # | Mejora |
 |---|--------|
-| 68 | Score doble + cruce en informe + badge m/s lista |
-| 69 | Diff ranking en correo GS (PropertiesService) |
-| 70 | `conteoOsmPorParque` + TSV · export **ranking doble .tsv** |
+| 71 | **OSM país**: QL Chile + multi-around fallback · tabla conteo · TSV · cache local |
+| 71 | Umbral configurable doble presión + deep-link `h=doble` |
+| 72 | GS **contarDoblePresion_** · KPI en asunto (`N doble`) y bloque HTML |
 
 ## Siguiente cola
 
-1. UI vista país: cargar Overpass multi-parque + tabla conteo OSM  
-2. Umbral configurable doble presión  
-3. KPI «parques en doble presión» en asunto GS  
-4. Colorear pins por score doble  
+1. Colorear pins país por score doble / % OSM  
+2. Rate-limited refresh vientos catálogo  
+3. Prefijo `[Doble]` en asunto si N ≥ umbral  
+4. Pintar anillos OSM solo del parque seleccionado tras batch país  
 
 ### Ideas nuevas
 
-1. Delay queue Overpass (1 req/s) para catálogo Chile.  
-2. Persistencia de conteo OSM en localStorage por parque.  
-3. Deep-link `?tab=avance&h=doble` al bloque viento×t2.  
+1. Comparar conteo OSM guardado entre dos fechas (drift del mapa público).  
+2. Filtro vista país «solo sin OSM» (catálogo huérfano).  
+3. Incluir `nDoblePresion` en instantánea del tablero.  
 
 ### API / fuente
 
-- Overpass API (batch).  
-- PropertiesService serie ranking.  
-- Open-Meteo archive + caché.
+- Overpass API (bbox Chile + multi-around).  
+- PropertiesService ranking.  
+- Open-Meteo archive.
 
 ```bash
 cd C:\Users\Administrator\Desktop\tablero-iner
