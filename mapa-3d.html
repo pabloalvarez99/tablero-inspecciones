@@ -46,8 +46,10 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
 
 #ctrl{right:16px;top:60px;padding:13px 14px;width:246px;max-height:calc(100vh - 76px);overflow:auto}
 #ctrl label.f{display:block;font-size:11.5px;color:var(--muted);margin:12px 0 4px}
-#ctrl select,#ctrl input[type=text]{width:100%;background:var(--ink);color:var(--text);
+#ctrl select,#ctrl input[type=text],#ctrl input[type=search]{width:100%;background:var(--ink);color:var(--text);
   border:1px solid var(--rule);border-radius:var(--r);padding:6px 8px;font-size:12.5px;font-family:inherit}
+#ctrl #filtroParque{margin-bottom:6px}
+#ctrl #nParques{font-family:var(--data);font-size:10px;color:var(--faint);margin:4px 0 0;letter-spacing:.04em}
 #ctrl .chk{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);
   margin-top:8px;cursor:pointer}
 #ctrl .row{display:flex;gap:6px;margin-top:11px;flex-wrap:wrap}
@@ -58,13 +60,14 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
 #contexto b{color:var(--text);font-weight:600}
 #contexto .d{display:block;margin-top:5px;color:var(--faint);font-size:11px}
 
-#leyenda{left:16px;bottom:16px;padding:12px 14px;min-width:216px}
-#leyenda .l{display:flex;align-items:center;gap:9px;font-size:12.5px;margin-bottom:6px}
-#leyenda .l:last-child{margin-bottom:0}
-#leyenda .l i{width:9px;height:9px;border-radius:50%;flex:none}
-#leyenda .l b{font-family:var(--data);font-weight:600;min-width:24px;text-align:right}
-#leyenda .l span{color:var(--muted);font-size:12px}
-#leyenda .pie{margin-top:10px;padding-top:9px;border-top:1px solid var(--rule);
+/* La leyenda vive dentro del panel de control. Antes estaba en la esquina
+   inferior izquierda, la misma que Windy, y se tapaban. */
+#ctrl .l{display:flex;align-items:center;gap:9px;font-size:12.5px;margin-bottom:6px}
+#ctrl .l:last-of-type{margin-bottom:0}
+#ctrl .l i{width:9px;height:9px;border-radius:50%;flex:none}
+#ctrl .l b{font-family:var(--data);font-weight:600;min-width:24px;text-align:right}
+#ctrl .l span{color:var(--muted);font-size:12px}
+#ctrl .pie{margin-top:10px;padding-top:9px;border-top:1px solid var(--rule);
   font-family:var(--data);font-size:10px;color:var(--faint);line-height:1.6}
 
 #ficha{right:16px;bottom:16px;padding:0;width:270px;display:none;max-height:64vh;overflow:auto}
@@ -80,6 +83,7 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
 #ficha dd{margin:0;text-align:right;font-family:var(--data);font-size:11.5px}
 #ficha img{width:100%;display:block;border-top:1px solid var(--rule)}
 #ficha .acc{padding:10px 14px;border-top:1px solid var(--rule);display:flex;gap:6px;flex-wrap:wrap}
+#fCalleMsg{padding:0 14px 12px;font-size:11.5px;color:var(--faint);line-height:1.5}
 
 #info{left:16px;top:60px;padding:12px 14px;width:250px;display:none}
 #info.on{display:block}
@@ -144,8 +148,9 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
 [hidden]{display:none!important}
 @media (max-width:860px){
   #ctrl{width:auto;left:16px;right:16px;top:56px;max-height:44vh}
-  #info,#windy{display:none!important}
-  #leyenda{left:16px;right:16px;bottom:16px;min-width:0}
+  #info{display:none!important}
+  #windy{left:16px;right:16px;width:auto;height:240px}
+  #windy.med,#windy.max{left:16px;right:16px;top:64px;bottom:16px;width:auto;height:auto}
   #ficha{left:16px;right:16px;width:auto}
 }
 </style>
@@ -164,8 +169,10 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
 
 <div class="panel" id="ctrl">
   <h4>Vista</h4>
-  <label class="f" for="selParque">Parque</label>
-  <select id="selParque"></select>
+  <label class="f" for="filtroParque">Parques eólicos de Chile</label>
+  <input type="search" id="filtroParque" placeholder="Filtrar por nombre o región…" autocomplete="off" spellcheck="false">
+  <select id="selParque" size="1"></select>
+  <div id="nParques"></div>
   <div id="contexto" hidden></div>
 
   <label class="f" for="selMotor">Motor</label>
@@ -188,10 +195,9 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
     <button class="b" id="btnCentrar">Centrar</button>
     <button class="b" id="btnClave">Claves</button>
   </div>
-</div>
 
-<div class="panel" id="leyenda">
-  <h4>Estado de subida</h4>
+  <div class="sep"></div>
+  <h4 style="margin-top:12px">Estado de subida</h4>
   <div class="l"><i style="background:var(--nominal)"></i><b id="nOk">0</b><span>en plataforma</span></div>
   <div class="l"><i style="background:var(--caution)"></i><b id="nPend">0</b><span>esperando</span></div>
   <div class="l"><i style="background:var(--alarm)"></i><b id="nVenc">0</b><span>vencidas</span></div>
@@ -215,7 +221,8 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
     <dt>Coordenadas</dt><dd id="fCoord">—</dd>
   </dl>
   <div class="acc"><button class="b" id="fCalle">Ver a pie de torre</button></div>
-  <img id="fImg" hidden alt="Vista de calle en las coordenadas de la turbina">
+  <div id="fCalleMsg" hidden></div>
+  <img id="fImg" hidden alt="Vista de calle cerca de la turbina">
 </div>
 
 <div id="windy">
@@ -327,40 +334,129 @@ function cargarDatos() {
 }
 
 /**
- * Parques de demostración.
+ * Catálogo demo de parques eólicos de Chile.
  *
- * Coordenadas ficticias pero situadas en zonas de viento reales de Chile, y
- * elegidas para que el relieve se note: altiplano, precordillera, valle
- * costero, meseta y estrecho. Cada parque tiene además una historia distinta,
- * que es lo que hace útil una demo: sirve para mostrar qué detecta la
- * herramienta, no solo que dibuja turbinas.
+ * Nombres y regiones: parques reales (lista pública The Wind Power / prensa
+ * sectorial; ~70 sitios únicos, sin duplicar fases idénticas del mismo nombre).
+ * Coordenadas: punto de anclaje aproximado de la zona, no el layout topográfico
+ * de cada máquina. Turbinas y estados de inspección: inventados para la demo.
+ * n = turbinas dibujadas (tope 20 por rendimiento); potencia = dato público
+ * aproximado del parque real.
+ *
+ * Historias rotan para cubrir los casos del tablero: al día, atascado, en curso,
+ * mixto (lote parcial), recién.
  */
-const DEMOS = [
-  { nombre: "PE Valle de los Vientos", region: "Calama · Antofagasta",
-    lat: -22.5470, lon: -68.7180, n: 12, filas: 2, sep: 0.0072, rumbo: 18,
-    historia: "al día", potencia: "90 MW · 45 aerogeneradores",
-    desc: "Campaña cerrada y todo subido dentro de plazo. El caso sano, para comparar." },
+const H_CYCLE = ["al día", "atascado", "en curso", "mixto", "recién"];
+const DESC_H = {
+  "al día": "Campaña cerrada y todo subido dentro de plazo.",
+  "atascado": "Inspeccionado y todavía sin subir. El atasco no está en el terreno.",
+  "en curso": "Campaña en marcha; la cola envejece de forma despareja.",
+  "mixto": "Un lote subido y otro pendiente: el caso que confunde a la planilla.",
+  "recién": "Recién inspeccionado; nada vencido todavía."
+};
 
-  { nombre: "PE Canela", region: "Canela Baja · Coquimbo",
-    lat: -31.4030, lon: -71.4530, n: 11, filas: 3, sep: 0.0058, rumbo: 62,
-    historia: "atascado", potencia: "78 MW · 40 aerogeneradores",
-    desc: "Inspeccionado hace semanas y todavía sin subir. El atasco no está en el terreno." },
-
-  { nombre: "PE Punta Palmeras", region: "Canela · Coquimbo",
-    lat: -31.7480, lon: -71.5090, n: 16, filas: 2, sep: 0.0066, rumbo: 8,
-    historia: "en curso", potencia: "45 MW · 15 aerogeneradores",
-    desc: "Campaña en marcha, con la cola envejeciendo de forma despareja." },
-
-  { nombre: "PE Negrete Cuel", region: "Negrete · Biobío",
-    lat: -37.5580, lon: -72.5240, n: 14, filas: 2, sep: 0.0078, rumbo: 45,
-    historia: "mixto", potencia: "36 MW · 12 aerogeneradores",
-    desc: "Un lote subido y otro pendiente: justo el caso que confunde a la planilla." },
-
-  { nombre: "PE Cabo Negro", region: "Punta Arenas · Magallanes",
-    lat: -52.9500, lon: -70.8200, n: 8, filas: 1, sep: 0.0092, rumbo: 80,
-    historia: "recién", potencia: "2,5 MW · 3 aerogeneradores",
-    desc: "Recién inspeccionado, nada vencido todavía. Viento de estrecho." }
+/** [nombre, región, lat, lon, MW, turbinas_reales_aprox] */
+const CATALOGO_CL = [
+  // Antofagasta
+  ["Valle de los Vientos", "Calama · Antofagasta", -22.547, -68.718, 90, 45],
+  ["Calama", "Calama · Antofagasta", -22.456, -68.929, 151, 50],
+  ["Horizonte", "Taltal · Antofagasta", -25.120, -70.280, 816, 140],
+  ["Antofagasta Phase 1", "Antofagasta", -23.650, -70.250, 364, 80],
+  ["Cerro Tigre", "Antofagasta", -23.180, -69.450, 185, 56],
+  ["Ckani", "Calama · Antofagasta", -22.380, -68.820, 110, 35],
+  ["Ckhuri", "Calama · Antofagasta", -22.410, -68.760, 109, 34],
+  ["Kallpa", "Antofagasta", -22.720, -69.120, 342, 76],
+  ["Llanos del Viento", "Antofagasta", -22.610, -69.050, 156, 48],
+  ["Los Morros", "Antofagasta", -22.780, -69.180, 90, 30],
+  ["Pampa Fidelia", "Antofagasta", -22.840, -69.220, 95, 32],
+  ["Sierra Gorda", "Sierra Gorda · Antofagasta", -22.890, -69.320, 112, 56],
+  ["Taltal", "Taltal · Antofagasta", -25.400, -70.480, 99, 33],
+  ["Tchamma", "Antofagasta", -24.520, -69.180, 158, 50],
+  ["Vientos del Loa", "Calama · Antofagasta", -22.520, -68.850, 80, 28],
+  // Atacama
+  ["San Juan", "Freirina · Atacama", -28.520, -71.050, 193, 56],
+  ["Cabo Leones", "Freirina · Atacama", -28.920, -71.420, 116, 35],
+  ["Cabo Leones II", "Freirina · Atacama", -28.950, -71.400, 245, 75],
+  ["Cabo Leones III", "Freirina · Atacama", -28.980, -71.380, 180, 55],
+  ["Sarco", "Atacama", -28.280, -71.180, 170, 51],
+  ["Atacama", "Atacama", -27.480, -70.520, 165, 55],
+  // Coquimbo
+  ["Canela", "Canela Baja · Coquimbo", -31.403, -71.453, 78, 40],
+  ["Canela II", "Canela · Coquimbo", -31.420, -71.440, 60, 40],
+  ["Punta Palmeras", "Canela · Coquimbo", -31.748, -71.509, 45, 15],
+  ["El Arrayán", "Ovalle · Coquimbo", -30.520, -71.480, 115, 50],
+  ["Los Cururos", "Ovalle · Coquimbo", -30.700, -71.580, 110, 57],
+  ["Monte Redondo", "Ovalle · Coquimbo", -30.820, -71.520, 48, 24],
+  ["Punta Colorada", "La Higuera · Coquimbo", -29.380, -71.280, 18, 9],
+  ["Punta de Talca", "Coquimbo", -30.920, -71.600, 60, 20],
+  ["Punta Sierra", "Coquimbo", -31.050, -71.550, 82, 32],
+  ["Talinay Oriente", "Ovalle · Coquimbo", -30.850, -71.580, 90, 45],
+  ["Talinay Poniente", "Ovalle · Coquimbo", -30.870, -71.620, 90, 45],
+  ["Totoral", "Canela · Coquimbo", -30.420, -71.520, 46, 23],
+  // Valparaíso / O'Higgins / Maule
+  ["Ucuquer", "Litueche · O'Higgins", -33.980, -71.720, 75, 25],
+  ["La Estrella", "La Estrella · O'Higgins", -34.200, -71.650, 50, 18],
+  ["Los Cerrillos", "O'Higgins", -34.050, -71.520, 40, 15],
+  ["Manantiales", "O'Higgins", -34.280, -71.420, 35, 14],
+  ["Cardonal", "O'Higgins", -34.120, -71.480, 30, 12],
+  // Ñuble / Biobío / Araucanía
+  ["Negrete", "Negrete · Biobío", -37.558, -72.524, 36, 12],
+  ["Cuel", "Negrete · Biobío", -37.580, -72.500, 33, 11],
+  ["San Gabriel", "Renaico · Araucanía", -37.700, -72.600, 183, 61],
+  ["Tolpán Sur", "Renaico · Araucanía", -37.750, -72.650, 84, 28],
+  ["Renaico", "Renaico · Araucanía", -37.720, -72.580, 88, 44],
+  ["Renaico II", "Renaico · Araucanía", -37.740, -72.560, 100, 40],
+  ["Vientos de Renaico", "Renaico · Araucanía", -37.710, -72.620, 75, 30],
+  ["Los Olmos", "Biobío", -37.480, -72.420, 110, 40],
+  ["Mesamávida", "Biobío", -37.620, -72.300, 60, 24],
+  ["Lebu", "Lebu · Biobío", -37.610, -73.650, 9, 5],
+  ["Malleco", "Collipulli · Araucanía", -38.000, -72.480, 273, 91],
+  ["Campo Lindo", "Biobío", -37.400, -72.500, 70, 28],
+  ["La Cabaña", "Biobío", -37.500, -72.480, 50, 20],
+  ["La Flor", "Biobío", -37.800, -72.400, 32, 12],
+  ["Los Buenos Aires", "Biobío", -37.300, -72.500, 24, 12],
+  ["Lomas de Duqueco", "Biobío", -37.520, -72.280, 60, 24],
+  ["San Matías", "Biobío", -37.420, -72.580, 82, 30],
+  ["Raki-Huajache", "Biobío", -37.220, -72.480, 45, 18],
+  ["Alena", "Biobío", -37.350, -72.350, 28, 12],
+  ["Chequenes", "Biobío", -37.280, -72.400, 20, 10],
+  ["El Arrebol", "Biobío", -37.450, -72.380, 18, 9],
+  ["El Maitén", "Biobío", -37.380, -72.450, 15, 8],
+  ["El Nogal", "Biobío", -37.400, -72.360, 11, 6],
+  ["La Esperanza", "Biobío", -37.550, -72.400, 22, 10],
+  ["Las Peñas", "Biobío", -37.480, -72.550, 25, 12],
+  // Los Lagos / Aysén
+  ["Aurora", "Los Lagos", -41.520, -72.920, 129, 43],
+  ["Caman", "Los Lagos", -41.800, -73.000, 60, 24],
+  ["Puelche Sur", "Los Lagos", -41.700, -72.500, 240, 80],
+  ["San Pedro de Dalcahue", "Chiloé · Los Lagos", -42.380, -73.650, 65, 26],
+  ["San Pedro de Dalcahue II", "Chiloé · Los Lagos", -42.400, -73.630, 65, 26],
+  ["Alto Baguales", "Aysén", -45.420, -72.050, 18, 9],
+  ["Alto Baguales II", "Aysén", -45.440, -72.030, 20, 10],
+  ["Cerro Coihué", "Aysén", -45.500, -72.100, 15, 8],
+  ["El Toqui", "Aysén", -45.000, -71.900, 12, 6],
+  // Magallanes
+  ["Cabo Negro", "Punta Arenas · Magallanes", -52.950, -70.820, 2.5, 3],
+  ["Vientos Patagónicos", "Magallanes", -52.480, -70.520, 10, 5],
+  ["Haru Oni", "Magallanes", -52.800, -70.900, 3.5, 3]
 ];
+
+const DEMOS = CATALOGO_CL.map((row, i) => {
+  const [nombre, region, lat, lon, mw, nReal] = row;
+  const historia = H_CYCLE[i % H_CYCLE.length];
+  // Tope 20 en el mapa: el layout real no se reproduce; basta para el relieve y el estado.
+  const n = Math.max(4, Math.min(20, Math.round(nReal * 0.35) || 8));
+  const filas = n <= 8 ? 1 : n <= 14 ? 2 : 3;
+  return {
+    nombre: "PE " + nombre,
+    region, lat, lon, n, filas,
+    sep: 0.0055 + (n % 5) * 0.0004,
+    rumbo: (i * 17 + 12) % 90,
+    historia,
+    potencia: `${mw} MW · ${nReal} aerogeneradores (aprox.)`,
+    desc: DESC_H[historia]
+  };
+});
 
 /** Reparto determinístico: filas perpendiculares al rumbo del viento dominante,
     que es como se disponen los parques de verdad. */
@@ -809,6 +905,34 @@ function clicEnTurbina(e) {
 }
 
 /* ── Ficha de turbina ──────────────────────────────────────── */
+const cacheElev = new Map();
+
+/** La elevación solo existe en el motor propio, que carga la malla. En modo
+    Google hay que pedirla por turbina, o el panel muestra 0 m en un parque
+    que está a 2.500 m de altura. */
+async function elevacionDe(t) {
+  const k = t.lat.toFixed(4) + "," + t.lon.toFixed(4);
+  if (cacheElev.has(k)) return cacheElev.get(k);
+  if (ELEV) {
+    const h = alturaEn(t.lat, t.lon);
+    if (Number.isFinite(h) && h !== 0) { cacheElev.set(k, h); return h; }
+  }
+  try {
+    if (CFG.servicios.elevacion) {
+      const j = await gmaps("elevacion", { locations: k });
+      if (j.status === "OK" && j.results.length) {
+        const h = j.results[0].elevation;
+        cacheElev.set(k, h); return h;
+      }
+    }
+    const r = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${t.lat.toFixed(5)}&longitude=${t.lon.toFixed(5)}`);
+    const j = await r.json();
+    const h = (j.elevation || [])[0];
+    if (Number.isFinite(h)) { cacheElev.set(k, h); return h; }
+  } catch (e) { /* se queda sin dato */ }
+  return null;
+}
+
 function mostrarFicha(t) {
   SEL = t;
   $("#fTitulo").textContent = t.wtg;
@@ -818,18 +942,46 @@ function mostrarFicha(t) {
   $("#fFecha").textContent = t.fecha ? fmtFecha(new Date(t.fecha + "T12:00:00")) : "—";
   $("#fZoom").textContent = t.zoomable ? fmtFecha(new Date(t.zoomable + "T12:00:00")) : "—";
   $("#fDias").textContent = t.estado === "ok" ? "—" : (t.dias || 0) + " días";
-  $("#fElev").textContent = t.elev != null ? Math.round(t.elev) + " m" : "—";
   $("#fCoord").textContent = t.lat.toFixed(4) + ", " + t.lon.toFixed(4);
   $("#fImg").hidden = true;
+  $("#fCalleMsg").hidden = true;
   $("#fCalle").disabled = !CFG.servicios.calles;
   $("#ficha").classList.add("on");
+
+  $("#fElev").textContent = "…";
+  elevacionDe(t).then(h => {
+    if (SEL !== t) return;                       // el usuario ya cambió de turbina
+    $("#fElev").textContent = h == null ? "—" : Math.round(h) + " m";
+  });
 }
 $("#fCerrar").onclick = () => { SEL = null; $("#ficha").classList.remove("on"); };
-$("#fCalle").onclick = () => {
+
+/* Un parque eólico rural casi nunca tiene Street View. Se comprueba la
+   respuesta antes de mostrar la imagen: un icono de imagen rota no explica
+   nada, y "no hay cobertura" sí. */
+$("#fCalle").onclick = async () => {
   if (!SEL) return;
-  const img = $("#fImg");
-  img.src = `/api/streetview?lat=${SEL.lat}&lon=${SEL.lon}`;
-  img.hidden = false;
+  const t = SEL, img = $("#fImg"), msg = $("#fCalleMsg");
+  img.hidden = true;
+  msg.hidden = false;
+  msg.textContent = "Buscando cobertura…";
+  try {
+    const r = await fetch(`/api/streetview?lat=${t.lat}&lon=${t.lon}&radio=3000`);
+    if (SEL !== t) return;
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      msg.textContent = j.error || "Sin cobertura de Street View aquí.";
+      return;
+    }
+    const blob = await r.blob();
+    if (SEL !== t) return;
+    if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+    const u = URL.createObjectURL(blob);
+    img.dataset.url = u; img.src = u; img.hidden = false;
+    msg.hidden = true;
+  } catch (e) {
+    msg.textContent = "No se pudo consultar: " + e.message;
+  }
 };
 
 /* ── Entorno: elevación, aire, lugares ─────────────────────── */
@@ -944,11 +1096,19 @@ function urlWindy(c, detalle) {
   return "https://embed.windy.com/embed2.html?" + p.toString();
 }
 
+/** En pantalla completa Windy tapa el panel de control, así que se oculta:
+    con el mapa cubierto no hay nada que controlar. */
+function acomodarLeyenda() {
+  const w = $("#windy");
+  $("#ctrl").hidden = w.classList.contains("on") && w.classList.contains("max");
+}
+
 function pintarWindy() {
   const w = $("#windy");
   w.classList.toggle("med", windyGrande === 1);
   w.classList.toggle("max", windyGrande === 2);
   $("#wTam").textContent = ["Agrandar", "Pantalla completa", "Reducir"][windyGrande];
+  requestAnimationFrame(acomodarLeyenda);
   if (!PARQUE) return;
   const c = centroDe(PARQUE.turbinas);
   const u = urlWindy(c, windyGrande > 0);   // la tabla solo cabe si hay sitio
@@ -968,12 +1128,13 @@ function alternarWindy() {
   const w = $("#windy");
   const abierto = w.classList.toggle("on");
   $("#btnWindy").setAttribute("aria-pressed", String(abierto));
-  if (abierto) pintarWindy();
+  if (abierto) pintarWindy(); else acomodarLeyenda();
 }
 $("#btnWindy").onclick = alternarWindy;
 $("#wCerrar").onclick = () => {
   $("#windy").classList.remove("on");
   $("#btnWindy").setAttribute("aria-pressed", "false");
+  acomodarLeyenda();
 };
 $("#wTam").onclick = () => {
   windyGrande = (windyGrande + 1) % 3;
@@ -1035,10 +1196,12 @@ async function arrancarGoogle(tipo) {
     const op = {
       center: { lat: c.lat, lng: c.lon },
       zoom: 15.2, tilt: tiles3d ? 67.5 : 45, heading: 20,
-      streetViewControl: true, fullscreenControl: false, mapTypeControl: !tiles3d
+      streetViewControl: true, fullscreenControl: false, mapTypeControl: true,
+      // Sin esto el Map ID aplica su estilo por defecto, que en un desierto
+      // como Calama es un lienzo casi en blanco: parece que el mapa no cargó.
+      mapTypeId: "satellite"
     };
     if (tiles3d && CFG.mapId) op.mapId = CFG.mapId;
-    else op.mapTypeId = "satellite";
 
     $("#mapa").innerHTML = "";
     MAPA = new google.maps.Map($("#mapa"), op);
@@ -1147,12 +1310,67 @@ async function aplicarMotor() {
   else await arrancarGoogle(m);
 }
 
+/** Select con optgroups por región y filtro por nombre/región. */
+function pintarSelectParques(filtro) {
+  const q = normFiltro(filtro || "");
+  const grupos = new Map();
+  DATOS.parques.forEach((p, i) => {
+    const reg = p.region || "Sin región";
+    const blob = normFiltro(p.nombre + " " + reg);
+    if (q && !blob.includes(q)) return;
+    if (!grupos.has(reg)) grupos.set(reg, []);
+    grupos.get(reg).push({ p, i });
+  });
+  const sel = $("#selParque");
+  const prev = sel.value;
+  if (!grupos.size) {
+    sel.innerHTML = `<option value="">Sin coincidencias</option>`;
+    $("#nParques").textContent = "0 de " + DATOS.parques.length;
+    return;
+  }
+  let html = "";
+  for (const [reg, items] of grupos) {
+    html += `<optgroup label="${esc(reg)}">`;
+    for (const { p, i } of items) {
+      html += `<option value="${i}">${esc(p.nombre)} · ${p.turbinas.length}</option>`;
+    }
+    html += `</optgroup>`;
+  }
+  sel.innerHTML = html;
+  const nVis = [...grupos.values()].reduce((a, b) => a + b.length, 0);
+  $("#nParques").textContent = nVis === DATOS.parques.length
+    ? `${DATOS.parques.length} parques · Chile`
+    : `${nVis} de ${DATOS.parques.length} parques`;
+  // Conservar selección si sigue visible.
+  if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  else if (sel.options.length) {
+    sel.selectedIndex = 0;
+    const idx = +sel.value;
+    if (Number.isFinite(idx) && DATOS.parques[idx]) PARQUE = DATOS.parques[idx];
+  }
+}
+function normFiltro(s) {
+  return String(s || "").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+}
+
 $("#selParque").onchange = async e => {
-  PARQUE = DATOS.parques[+e.target.value];
+  const idx = +e.target.value;
+  if (!Number.isFinite(idx) || !DATOS.parques[idx]) return;
+  PARQUE = DATOS.parques[idx];
   contar();
-  if ($("#windy").classList.contains("on")) pintarWindy();   // seguir al parque
+  if ($("#windy").classList.contains("on")) pintarWindy();
   await aplicarMotor();
 };
+$("#filtroParque").addEventListener("input", e => {
+  const antes = PARQUE;
+  pintarSelectParques(e.target.value);
+  // Si el filtro dejó al parque actual fuera, recargar el primero visible.
+  if (PARQUE !== antes) {
+    contar();
+    if ($("#windy").classList.contains("on")) pintarWindy();
+    aplicarMotor();
+  }
+});
 $("#selMotor").onchange = aplicarMotor;
 $("#btnCentrar").onclick = () => {
   if (MAPA && $("#mapa").hidden === false) {
@@ -1215,8 +1433,7 @@ $("#inMapId").addEventListener("keydown", e => {
 (async () => {
   DATOS = cargarDatos();
   PARQUE = DATOS.parques[0];
-  $("#selParque").innerHTML = DATOS.parques
-    .map((p, i) => `<option value="${i}">${esc(p.nombre)} · ${p.turbinas.length}</option>`).join("");
+  pintarSelectParques("");
   contar();
 
   try {

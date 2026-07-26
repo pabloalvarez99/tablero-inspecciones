@@ -180,6 +180,14 @@ De `docs/modelo-planillas.md`. Sirven para juzgar si una función nueva aporta:
 8. El total publicado está **30 % inflado** por una fila repetida dentro del rango de la
    suma.
 
+## Loop continuo
+
+Instrucciones del loop en `LOOP.md` y checkpoint en `ESTADO.md`.
+
+El mapa 3D debe listar **todos los parques eólicos de Chile** del catálogo
+público (nombres y regiones reales; turbinas e inspección ficticias). Filtro por
+nombre/región cuando la lista es larga.
+
 ## Ideas pendientes
 
 Sin orden de prioridad; se elige por valor en cada ronda.
