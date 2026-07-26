@@ -1622,6 +1622,12 @@ function enviarResumen() {
         : '[Subida] ';
     }
   }
+  // Prefijo [Doble] si hay parques con t2 + standby por viento (umbral ≥ 1).
+  if ((m.nDoblePresion || 0) >= 1 && prefijoAsunto.indexOf('[Doble]') < 0) {
+    prefijoAsunto = prefijoAsunto
+      ? prefijoAsunto.replace(/\s+$/, '') + ' [Doble] '
+      : '[Doble] ';
+  }
 
   const asunto = construirAsuntoResumen_(m, venc, prefijoAsunto);
   MailApp.sendEmail({

@@ -414,6 +414,15 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
     resumen: [{ parque: "PE Echo", atrapadaT2: 4, medDiasT2: 10, scoreT2: 7 }]
   }, 0, "");
   eq("asunto menciona doble", /doble/.test(asuDob), true);
+
+  // Prefijo [Doble] en correo cuando hay doble presión
+  // (requiere filas con viento + atrapadas; el harness de Echo puede no tener obs de viento)
+  // Probar vía construirAsunto con nDoble ya set + simular prefijo en lógica unitaria
+  const asuPref = G.construirAsuntoResumen_({
+    totPend: 5, totAtrapadaT2: 10, nDoblePresion: 2,
+    resumen: [{ parque: "X", atrapadaT2: 10, scoreT2: 12 }]
+  }, 1, "[Doble] ");
+  eq("prefijo Doble en asunto", asuPref.indexOf("[Doble]") === 0, true);
 }
 
 // Restaurar la hoja original para las pruebas de salida

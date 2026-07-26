@@ -32,7 +32,7 @@ src += `
 globalThis.__M = {
   centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS, tamanoPinPais,
   vientoMedioRegion, vientoMedioPunto, vientoDeParque, colorVientoClase, colorVientoMs, colorHaloViento,
-  debeMostrarPinPais,
+  debeMostrarPinPais, mapaNosmDesdeConteo,
   rangoAnioHistorico, urlVientoHistoricoPunto, parseVientoHistoricoPunto, claseVientoMs,
   claveVientoCache, leerVientoCache, escribirVientoCache, aplicarCacheVientoAParque,
   aplicarCacheVientoACatalogo, discrepanciaVientoProxyHist, htmlLeyendaVientoMs,
@@ -259,6 +259,13 @@ console.log("— viento por coordenadas (proxy punto) —");
     { atrasadas: 3, vientoClase: "medio" }, { soloAtrasadas: true, soloVientoAlto: true }), false);
   eq("preset deja atrasado + muy_alto", M.debeMostrarPinPais(
     { atrasadas: 2, vientoClase: "muy_alto" }, { soloAtrasadas: true, soloVientoAlto: true }), true);
+  eq("solo sin OSM oculta con nodos", M.debeMostrarPinPais(
+    { atrasadas: 1, nOsm: 3 }, { soloSinOsm: true }), false);
+  eq("solo sin OSM deja 0", M.debeMostrarPinPais(
+    { atrasadas: 1, nOsm: 0 }, { soloSinOsm: true }), true);
+  eq("solo sin OSM sin dato oculta", M.debeMostrarPinPais(
+    { atrasadas: 1 }, { soloSinOsm: true }), false);
+  eq("mapa nOsm", M.mapaNosmDesdeConteo({ filas: [{ nombre: "A", nOsm: 2 }] }).A, 2);
   eq("null no muestra", M.debeMostrarPinPais(null, {}), false);
 }
 
