@@ -5,47 +5,46 @@
 | URL | Qué |
 |-----|-----|
 | https://tablero-iner.vercel.app | Tablero (prod #55; `main` adelante; free tier sin cupo) |
-| Avance | Instantánea v3 · **contexto del día** · spark **nDoble** |
-| mapa-3d | **Diff OSM** (2 archivos / caché) · vientos con **resume** · prioriza atrasadas |
-| Informe | KPI doble presión en resumen |
+| Avance | Instantánea v3 · contexto · **spark + TSV nDoble** |
+| mapa-3d | Diff OSM · leyenda borde OSM · vientos resume · prioriza atrasadas |
+| Informe | KPI doble presión |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 784 ok (361 tablero + 148 sheets + 204 mapa + 17 checklist + 33 xlsx + 21 clima)
+→ 787 ok (363 tablero + 148 sheets + 205 mapa + 17 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- `main` #76. Redeploy cuando Vercel free permita.  
+- `main` #76–77. Redeploy cuando Vercel free permita.  
 - **Re-copiar `Codigo.gs`** si falta.
 
-## Entregado (#76)
+## Entregado (#76–77)
 
 | # | Mejora |
 |---|--------|
-| 76 | UI **Diff OSM** (TSV/JSON) + alerta pérdida de cobertura |
-| 76 | Cola de vientos con **resume** + prioridad por atrasadas |
-| 76 | **packContextoOperativo** · spark nDoble · nDoble en informe |
+| 76 | Diff OSM UI · cola vientos reanudable · contexto + spark nDoble |
+| 77 | Leyenda borde OSM · **TSV histórico nDoble** |
 
 ## Siguiente cola
 
-1. Empaquetar contexto + conteo OSM desde mapa (postMessage / download conjunto)  
-2. Prefijo [Cobertura] si OSM perdió parques  
-3. Tests e2e headless del diff OSM UI  
-4. Checklist: item “revisar parques sin OSM”  
+1. Pausar cola vientos con botón  
+2. Empaquetar contexto + conteo OSM desde mapa  
+3. Prefijo [Cobertura] en GS si aplica  
+4. Checklist item sin OSM  
 
 ### Ideas nuevas
 
-1. Mapa de calor de Δ OSM en pins (ya hay borde; falta leyenda).  
-2. Historial nDoble exportable como TSV.  
-3. Pausar cola de vientos con botón explícito.  
+1. Diff nDoble entre dos contextos del día.  
+2. Heatmap calendario de nDoble.  
+3. Auto-export TSV OSM al terminar OSM país.  
 
 ### API / fuente
 
-- Open-Meteo archive (cola reanudable).  
-- Overpass + diff de conteos.  
+- Open-Meteo archive.  
+- Overpass + diff cobertura.  
 - PropertiesService.
 
 ```bash

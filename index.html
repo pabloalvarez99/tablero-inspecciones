@@ -3253,6 +3253,7 @@ function render() {
     </label>
     <span class="stat-line" id="snapAvanceMsg"></span>
     <span class="stat-line" id="sparkNDoble" style="margin-left:10px;font-family:var(--data);font-size:14px;letter-spacing:1px" title="Histórico de parques en doble presión (viento×t2) en este navegador"></span>
+    <button type="button" id="btnTsvNDoble" style="margin-left:6px;font-size:11px" title="Exporta el histórico nDoble de este navegador como TSV">TSV nDoble</button>
     </div>`;
 
   /* Ranking: qué parque desatascar primero (score = atrapadas × (1 + medDías/SLA)). */
@@ -3537,6 +3538,21 @@ function render() {
       const hist = leerNDobleHist();
       if (hist.length) sp.textContent = "doble " + sparkNDoble(hist.map(x => x.n));
     }
+  }
+  if ($("#btnTsvNDoble")) {
+    $("#btnTsvNDoble").onclick = () => {
+      const hist = leerNDobleHist();
+      const msg = $("#snapAvanceMsg");
+      if (!hist.length) {
+        if (msg) msg.textContent = "Sin histórico nDoble. Guardá una instantánea primero.";
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 3500);
+        return;
+      }
+      bajar(`ndoble-hist-${isoDia(new Date()) || "hoy"}.tsv`, "\uFEFF" + tsvNDobleHist(hist),
+        "text/tab-separated-values");
+      if (msg) msg.textContent = "TSV nDoble (" + hist.length + " puntos).";
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
+    };
   }
   if ($("#chkAutoRankSnap")) {
     try {
@@ -4340,6 +4356,16 @@ function leerNDobleHist() {
   } catch (e) {
     return [];
   }
+}
+
+/** TSV del histórico nDoble (para Sheets). */
+function tsvNDobleHist(hist) {
+  const cab = "fecha\tn_doble";
+  const arr = hist || leerNDobleHist();
+  if (!arr.length) return cab + "\n";
+  return cab + "\n" + arr.map(x =>
+    [(x.f || ""), x.n != null ? x.n : ""].join("\t")
+  ).join("\n");
 }
 
 /**

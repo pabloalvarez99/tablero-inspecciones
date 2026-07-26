@@ -79,7 +79,7 @@ globalThis.__T = {
   textoDiffRankingT2, htmlDiffRankingT2, bloqueDiffRankingInforme, cruzarVientoStandbyHuecoT2,
   scoreDoblePresion, mdCruceVientoT2, htmlCruceVientoT2, tsvRankingDoble,
   alertaDoblePresion, leerUmbralDobleN, leerUmbralScoreDoble, guardarUmbralDoble,
-  packContextoOperativo, sparkNDoble, registrarNDobleHist, leerNDobleHist,
+  packContextoOperativo, sparkNDoble, registrarNDobleHist, leerNDobleHist, tsvNDobleHist,
   packRankingT2Local, parseRankingT2Local, guardarRankingT2Local, cargarRankingT2Local,
   autoGuardarRankingAlSalir,
   diffInstantaneas, scoreTotalT2,
@@ -1044,6 +1044,9 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("contexto tipo", ctx.tipo, "tablero-contexto-operativo");
   eq("contexto nDoble", ctx.instantanea.tot.nDoble, 2);
   eq("contexto osm", ctx.conteoOsm.n, 1);
+  const tsvNd = T.tsvNDobleHist([{ f: "2026-07-01", n: 2 }, { f: "2026-07-10", n: 1 }]);
+  eq("tsv ndoble cab", tsvNd.startsWith("fecha\tn_doble"), true);
+  eq("tsv ndoble fila", /2026-07-01\t2/.test(tsvNd), true);
 }
 
 console.log("— informe en markdown y HTML con heatmap —");

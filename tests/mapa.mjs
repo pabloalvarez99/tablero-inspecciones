@@ -33,7 +33,7 @@ globalThis.__M = {
   centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS, tamanoPinPais,
   vientoMedioRegion, vientoMedioPunto, vientoDeParque, colorVientoClase, colorVientoMs, colorHaloViento,
   debeMostrarPinPais, mapaNosmDesdeConteo, mapaDeltaOsmDesdeConteo, colorBordeOsmDelta,
-  filtrarOsmCercaParque, planRefreshVientos,
+  htmlLeyendaBordeOsm, filtrarOsmCercaParque, planRefreshVientos,
   rangoAnioHistorico, urlVientoHistoricoPunto, parseVientoHistoricoPunto, claseVientoMs,
   claveVientoCache, leerVientoCache, escribirVientoCache, aplicarCacheVientoAParque,
   aplicarCacheVientoACatalogo, discrepanciaVientoProxyHist, htmlLeyendaVientoMs,
@@ -273,6 +273,7 @@ console.log("— viento por coordenadas (proxy punto) —");
   eq("borde OSM mucho celeste", M.colorBordeOsmDelta(5, 10), "#7dd3fc");
   eq("borde demo inflado", M.colorBordeOsmDelta(-5, 2) != null, true);
   eq("borde neutro null", M.colorBordeOsmDelta(0, 5), null);
+  eq("leyenda borde OSM", /sin nodos|OSM/.test(M.htmlLeyendaBordeOsm()), true);
   const deltaM = M.mapaDeltaOsmDesdeConteo({ filas: [{ nombre: "P", nOsm: 3, nDemo: 5, delta: -2 }] });
   eq("delta map -2", deltaM.P.delta, -2);
   const cerca = M.filtrarOsmCercaParque(

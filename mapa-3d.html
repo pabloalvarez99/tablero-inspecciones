@@ -1098,6 +1098,18 @@ function colorBordeOsmDelta(delta, nOsm) {
   return null;
 }
 
+/** Leyenda del borde OSM en vista país. */
+function htmlLeyendaBordeOsm() {
+  const item = (col, etq) =>
+    '<span style="display:inline-flex;align-items:center;gap:3px;margin-right:8px;font-size:10.5px;font-family:var(--data)">' +
+    '<i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#32D296;' +
+    "border:2px solid " + col + '"></i>' + etq + "</span>";
+  return '<span style="font-size:10.5px;color:var(--muted);margin-right:6px">Borde OSM:</span>' +
+    item("#F2B134", "sin nodos") +
+    item("#7dd3fc", "OSM≫demo") +
+    item("#FF8A80", "demo≫OSM");
+}
+
 /**
  * Filtra puntos OSM cerca del centroide del layout del parque.
  * Sirve al salir de vista país con el batch Chile ya cargado: no reconsultar.
@@ -2993,7 +3005,8 @@ function colocarPinsPais() {
     (nAnclados ? ` · <span style="color:#9ec5ff">${nAnclados} anclado(s) OSM</span>` : "") +
     `<br>Clic en un pin · etiqueta = atrasadas · halo = m/s ~100 m` +
     (nAnclados ? " · anillo = re-anclado OSM" : "") +
-    `<br>${htmlLeyendaVientoMs()}`;
+    `<br>${htmlLeyendaVientoMs()}` +
+    `<br>${htmlLeyendaBordeOsm()}`;
 }
 
 function syncBotonPais() {
