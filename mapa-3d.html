@@ -2198,18 +2198,33 @@ function pintarSelectParques(filtro) {
     return;
   }
   let html = "";
+  let totAtr = 0;
   for (const [reg, items] of grupos) {
-    html += `<optgroup label="${esc(reg)}">`;
+    // Subtotal de atrasadas por región: decisión de dónde mirar primero.
+    let atrReg = 0;
+    for (const { p } of items) {
+      const r = resumenParque(p);
+      atrReg += r.atrasadas || 0;
+    }
+    totAtr += atrReg;
+    const labReg = atrReg
+      ? `${reg} · ${atrReg} atrasada(s)`
+      : `${reg} · al día`;
+    html += `<optgroup label="${esc(labReg)}">`;
     for (const { p, i } of items) {
-      html += `<option value="${i}">${esc(p.nombre)} · ${p.turbinas.length}</option>`;
+      const r = resumenParque(p);
+      const etq = r.atrasadas > 0
+        ? `${esc(p.nombre)} · ${r.atrasadas} atr.`
+        : `${esc(p.nombre)} · ${r.total}`;
+      html += `<option value="${i}">${etq}</option>`;
     }
     html += `</optgroup>`;
   }
   sel.innerHTML = html;
   const nVis = [...grupos.values()].reduce((a, b) => a + b.length, 0);
   $("#nParques").textContent = nVis === DATOS.parques.length
-    ? `${DATOS.parques.length} parques · Chile`
-    : `${nVis} de ${DATOS.parques.length} parques`;
+    ? `${DATOS.parques.length} parques · Chile` + (totAtr ? ` · ${totAtr} atrasadas` : "")
+    : `${nVis} de ${DATOS.parques.length}` + (totAtr ? ` · ${totAtr} atrasadas` : "");
   // Conservar selección si sigue visible.
   if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
   else if (sel.options.length) {
