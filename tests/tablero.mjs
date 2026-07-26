@@ -62,7 +62,7 @@ const setTimeout_ = setTimeout;
 src += `
 globalThis.__T = {
   parseDelimited, sniffDelim, autoMap, construir, validar, metricas,
-  parseFecha, parseDur, clasificar, minutosDelTexto, normWtg, informe, tabla, huellaDe,
+  parseFecha, parseDur, clasificar, minutosDelTexto, normWtg, expandirListaWtg, informe, informeHtml, tabla, huellaDe,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
   CAMPOS
@@ -353,6 +353,21 @@ eq("distinta cabecera, distinta huella",
 eq("el orden importa",
    T.huellaDe(["A", "B"]) === T.huellaDe(["B", "A"]), false);
 
+console.log("— expandir lista de WTG en celda —");
+eq("lista con comas", T.expandirListaWtg("5, 6, 10, 12").length, 4);
+eq("normaliza cada pieza", T.normWtg(T.expandirListaWtg("5, 6")[0]), "WTG-05");
+eq("sin comas no parte", T.expandirListaWtg("WTG-07").length, 1);
+eq("vacio", T.expandirListaWtg("").length, 0);
+// Una fila con lista se convierte en N turbinas en construir.
+{
+  const rows = [["PE Lista", "5, 6, 10", "01/06/2026", ""]];
+  const headers = ["Parque", "WTG", "Fecha de Inspección", "Zoomable"];
+  const map = T.autoMap(headers);
+  const c = T.construir(rows, headers, map, { dayFirst: true, excluirResumen: true, standbyDia: true });
+  eq("tres filas lógicas desde una celda", c.filas.length, 3);
+  eq("wtg normalizados", c.filas.map(f => f.wtg).join(","), "WTG-05,WTG-06,WTG-10");
+}
+
 console.log("— informe en markdown —");
 T.setEstado({ filas: bb.filas, errs: ee, met: mm, opt });
 const md = T.informe();
@@ -360,6 +375,14 @@ eq("tiene encabezado", md.startsWith("# Auditoría"), true);
 eq("tiene tabla de avance", md.includes("## Avance por parque"), true);
 eq("tiene separación de relojes", md.includes("## Separación de relojes"), true);
 eq("longitud razonable", md.length > 800, true);
+
+console.log("— informe HTML autocontenido —");
+const htmlInf = T.informeHtml();
+eq("es documento html", htmlInf.includes("<!doctype html>"), true);
+eq("trae kpis", htmlInf.includes("Vuelos reales"), true);
+eq("menciona latencia por lote", /por lote/i.test(htmlInf), true);
+eq("incluye el markdown embebido", htmlInf.includes("## Avance por parque"), true);
+eq("sin scripts externos", !/https?:\/\/cdn|unpkg|jsdelivr/i.test(htmlInf), true);
 
 console.log(`\n${ok} pruebas ok, ${fail} fallas`);
 process.exit(fail ? 1 : 0);

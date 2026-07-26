@@ -1,109 +1,59 @@
-# Checkpoint · 26 de julio de 2026
+# Checkpoint · 26 de julio de 2026 (loop continuo)
 
-Punto de guardado. Qué está hecho, qué funciona, qué falta y cómo retomar.
+## En línea
 
----
-
-## Dónde está todo
-
-| | |
-|---|---|
-| En línea | https://tablero-iner.vercel.app |
-| Con datos de ejemplo | https://tablero-iner.vercel.app/?demo |
-| Mapa 3D | https://tablero-iner.vercel.app/mapa-3d.html |
-| Loop | `LOOP.md` |
-| Repositorio | `pabloalvarez99/tablero-inspecciones` · privado |
-| Carpeta | `C:\Users\Administrator\Desktop\tablero-iner` |
-
-```
-index.html               tablero de auditoría · sin dependencias
-mapa-3d.html             mapa 3D · catálogo Chile completo + WebGL/Google
-presentacion.html        página de presentación
-LOOP.md                  prompt del loop continuo
-api/config.js            entrega la clave de navegador
-api/gmaps.js             proxy elevación, geocodificación, rutas, aire
-api/streetview.js        imagen a pie de torre
-apps-script/Codigo.gs    validador dentro de Google Sheets
-docs/modelo-planillas.md ingeniería inversa
-docs/plan-producto-gigante.md  ultra plan meta-producto
-tests/todas.mjs          corre las cuatro suites
-CLAUDE.md                instrucciones permanentes
-```
-
----
+| URL | Qué |
+|-----|-----|
+| https://tablero-iner.vercel.app | Tablero |
+| https://tablero-iner.vercel.app/demo | Demo con datos sintéticos |
+| https://tablero-iner.vercel.app/de-pantallazos | Artefacto meta |
+| https://tablero-iner.vercel.app/reconstruccion | Memorando H1–H8 |
+| https://tablero-iner.vercel.app/mapa-3d.html | 75 parques Chile |
+| https://tablero-iner.vercel.app/prevuelo | Checklist pre-vuelo |
+| `?demo&tab=subidas&h=lote` | Hallazgo H1 en vivo |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 201 pruebas ok, 0 fallas
+→ 218 ok (107 tablero + 57 sheets + 33 xlsx + 21 clima)
 ```
 
----
+## Entregado en este loop
 
-## Ronda reciente (esta sesión)
+| # | Mejora | Evidencia |
+|---|--------|-----------|
+| 1 | Catálogo 75 parques Chile + filtro | mapa-3d.html |
+| 2 | LOOP.md + obligación catálogo | LOOP.md |
+| 3 | Presentación de-pantallazos | /de-pantallazos |
+| 4 | Memorando hallazgos | /reconstruccion |
+| 5 | Chips + deep link `?h=` | index.html |
+| 6 | Ritmo/cola en correo Sheets | Codigo.gs + 6 tests |
+| 7 | Informe HTML autocontenido | Descargar .html |
+| 8 | Checklist pre-vuelo | /prevuelo |
+| 9 | Expandir listas WTG en celda | expandirListaWtg + tests |
 
-### Hecho
+## Siguiente en la cola (paso 3)
 
-- **Catálogo demo = parques eólicos de Chile** (~70 sitios únicos): Antofagasta →
-  Magallanes. Nombres y regiones reales; coordenadas de anclaje aproximadas;
-  turbinas e inspección **ficticias**. Tope 20 WTG dibujadas por parque.
-- Selector con **optgroups por región** + **filtro** por nombre/región.
-- Contador `N parques · Chile` / `N de M` al filtrar.
-- Leyenda de estados dentro del panel de control (no compite con Windy).
-- Elevación por turbina vía proxy/Open-Meteo; Street View con mensaje si no hay
-  cobertura (sesión previa + consolidado).
-- `LOOP.md` con el prompt del loop e **obligación de catálogo Chile completo**.
-
-### Qué es real / qué no (mapa)
-
-| Real | Inventado |
-|------|-----------|
-| Nombre, región, potencia pública aprox. | Layout exacto de cada WTG |
-| Anclaje geográfico de la zona | Estados de subida / fechas de inspección |
-| Relieve (API elevación) | Datos de operación de la empresa |
-
----
-
-## Lo que falta
-
-- [ ] Verificar mapa 3D en navegador con GPU (tiles fotorrealistas)
-- [ ] Paridad restante Apps Script: jornada + estimador en el correo
-- [ ] Sprint A del plan gigante: reescribir `presentacion.html` (meta de-pantallazos)
-- [ ] `hallazgos.html` memorando navegable
-- [ ] Chips hallazgo → módulo + `?h=` en `index.html`
-- [ ] Reglas de causas editables
-- [ ] Normalizador de listas en celda
-- [ ] Checklist pre-vuelo
-- [ ] Informe HTML autocontenido
+1. Clasificador de causas **editable** (localStorage)  
+2. Vista de campaña / línea de tiempo por parque  
+3. Paridad GS: mapear traslado/horas y entrada al parque en el correo  
+4. Mapa coroplético Chile (un pin por parque)  
+5. Overpass OSM para posiciones públicas de turbinas  
 
 ### Ideas nuevas (esta vuelta)
 
-1. **Mapa coroplético de Chile** con un pin por parque y color por % pendiente
-   de subida (vista país, no solo un parque a la vez).
-2. **Importar GeoJSON/CEN de aerogeneradores** si hay fuente abierta, para
-   acercar el layout real sin planillas de cliente.
+1. En el informe HTML, botón “abrir filas del KPI” no aplica offline — en su lugar, tabla de top-15 vencidas ya embebida.  
+2. Checklist con firma canvas + export PNG sin librerías.
 
-### API / fuente nueva a explorar
+### API
 
-- **OpenStreetMap Overpass** (`generator:source=wind`) para cruzar nombres de
-  parques chilenos con nodos públicos de turbinas — solo posiciones, sin datos
-  de inspección.
+- OpenStreetMap Overpass (`power=generator` + `generator:source=wind`) para Chile.
 
----
-
-## Infraestructura de Google
-
-Proyecto `tablero-iner-maps`. Variables Vercel: `GOOGLE_MAPS_WEB_KEY`,
-`GOOGLE_MAPS_SERVER_KEY`, `GOOGLE_MAPS_MAP_ID`. Ninguna en el repo.
-
----
-
-## Cómo retomar
+## Cómo seguir
 
 ```bash
 cd C:\Users\Administrator\Desktop\tablero-iner
 node tests/todas.mjs
-# leer LOOP.md y seguir el ciclo desde paso 3
-vercel deploy --prod --yes
+# LOOP.md · no preguntar · construir la siguiente de la cola
 ```
