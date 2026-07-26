@@ -32,7 +32,8 @@ src += `
 globalThis.__M = {
   centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS, tamanoPinPais,
   vientoMedioRegion, vientoMedioPunto, vientoDeParque, colorVientoClase, colorVientoMs, colorHaloViento,
-  debeMostrarPinPais, mapaNosmDesdeConteo,
+  debeMostrarPinPais, mapaNosmDesdeConteo, mapaDeltaOsmDesdeConteo, colorBordeOsmDelta,
+  filtrarOsmCercaParque, planRefreshVientos,
   rangoAnioHistorico, urlVientoHistoricoPunto, parseVientoHistoricoPunto, claseVientoMs,
   claveVientoCache, leerVientoCache, escribirVientoCache, aplicarCacheVientoAParque,
   aplicarCacheVientoACatalogo, discrepanciaVientoProxyHist, htmlLeyendaVientoMs,
@@ -266,6 +267,23 @@ console.log("— viento por coordenadas (proxy punto) —");
   eq("solo sin OSM sin dato oculta", M.debeMostrarPinPais(
     { atrasadas: 1 }, { soloSinOsm: true }), false);
   eq("mapa nOsm", M.mapaNosmDesdeConteo({ filas: [{ nombre: "A", nOsm: 2 }] }).A, 2);
+  eq("borde sin OSM ámbar", M.colorBordeOsmDelta(-5, 0), "#F2B134");
+  eq("borde OSM mucho celeste", M.colorBordeOsmDelta(5, 10), "#7dd3fc");
+  eq("borde demo inflado", M.colorBordeOsmDelta(-5, 2) != null, true);
+  eq("borde neutro null", M.colorBordeOsmDelta(0, 5), null);
+  const deltaM = M.mapaDeltaOsmDesdeConteo({ filas: [{ nombre: "P", nOsm: 3, nDemo: 5, delta: -2 }] });
+  eq("delta map -2", deltaM.P.delta, -2);
+  const cerca = M.filtrarOsmCercaParque(
+    [{ lat: -22.547, lon: -68.718 }, { lat: -30.0, lon: -71.0 }],
+    [{ lat: -22.547, lon: -68.718 }],
+    5000
+  );
+  eq("filtrar osm cerca 1", cerca.length, 1);
+  const planV = M.planRefreshVientos([
+    { nombre: "PE X", turbinas: [{ lat: -33.45, lon: -70.66, estado: "ok" }] }
+  ], new Date(Date.UTC(2026, 6, 26)), { max: 5, forzar: true });
+  eq("plan vientos n 1", planV.n, 1);
+  eq("plan url archive", /archive-api/.test(planV.plan[0].url), true);
   eq("null no muestra", M.debeMostrarPinPais(null, {}), false);
 }
 

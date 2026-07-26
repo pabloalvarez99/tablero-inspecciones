@@ -5,49 +5,49 @@
 | URL | Qué |
 |-----|-----|
 | https://tablero-iner.vercel.app | Tablero (prod #55; `main` adelante; free tier sin cupo) |
-| `?demo&tab=avance&h=doble` | Score doble · umbral · deep-link |
-| mapa-3d | **OSM país** · **Solo sin OSM** · badge m/s |
-| Correo GS | Diff ranking · **[Doble]** + `N doble` en asunto |
+| Instantánea v3 | **nDoble** + top score doble + lista dobles |
+| mapa-3d | Borde pin por **delta OSM** · preset **atrasadas sin OSM** · **vientos catálogo** · anillos al entrar al parque |
+| Correo GS | [Doble] · N doble · diff ranking |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 746 ok (350 tablero + 147 sheets + 178 mapa + 17 checklist + 33 xlsx + 21 clima)
+→ 757 ok (353 tablero + 147 sheets + 186 mapa + 17 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- `main` #71–73. Redeploy cuando Vercel free permita.  
-- **Re-copiar `Codigo.gs`** (doble presión, prefijo [Doble], diff ranking).
+- `main` #74. Redeploy cuando Vercel free permita.  
+- **Re-copiar `Codigo.gs`** si falta (doble + [Doble] + diff).
 
-## Entregado (#71–73)
+## Entregado (#74)
 
 | # | Mejora |
 |---|--------|
-| 71 | OSM país (Overpass Chile + tabla + TSV + cache) |
-| 71 | Umbral doble configurable + `h=doble` |
-| 72 | GS contarDoblePresion + KPI en asunto/cuerpo |
-| 73 | Prefijo **[Doble]** · filtro mapa **Solo sin OSM** |
+| 74 | Instantánea **v3** con nDoble + diff dDoble |
+| 74 | Borde pin país por **delta OSM** (ámbar/celeste/rojo) |
+| 74 | Preset **Atrasadas sin OSM** · **Vientos catálogo** (≤12, 1/s) |
+| 74 | Al salir de vista país: anillos OSM del batch cerca del parque |
 
 ## Siguiente cola
 
-1. Colorear pins por score doble / delta OSM  
-2. Rate-limited refresh vientos catálogo  
-3. nDoblePresion en instantánea tablero  
-4. Anillos OSM del parque al salir de vista país con batch cargado  
+1. Diff de dos exports de conteo OSM por fecha  
+2. nDoble en asunto GS ya está; umbral N en CFG GS  
+3. Webhook conteos opcional  
+4. Micro-sparkline de nDoble en informe  
 
 ### Ideas nuevas
 
-1. Diff de conteo OSM entre dos exports de fecha.  
-2. Preset «atrasadas + sin OSM» un clic.  
-3. Webhook opcional solo conteos al superar umbral doble.  
+1. Cola de refresh vientos con resume (pausar y continuar).  
+2. Badge «sin OSM» en select de parques.  
+3. Export pack instantánea + conteo OSM juntos.  
 
 ### API / fuente
 
-- Overpass API (Chile).  
-- PropertiesService.  
-- Open-Meteo archive.
+- Open-Meteo archive (batch rate-limited).  
+- Overpass Chile.  
+- PropertiesService.
 
 ```bash
 cd C:\Users\Administrator\Desktop\tablero-iner

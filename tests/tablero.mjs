@@ -1011,6 +1011,24 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("diff v2 ok", dif2.ok, true);
   eq("diff v2 score bajó", dif2.dScore, -25);
   eq("diff v1 sigue ok", T.diffInstantaneas(snapA, snapB).ok, true);
+
+  // Instantánea v3 + nDoble
+  const snapV3a = {
+    v: 3, fecha: "2026-07-01", sla: 14, edad: 10,
+    tot: { wtg: 10, zoom: 2, pend: 8, atrapadaT2: 6, scoreT2: 40, nDoble: 1, scoreDobleTop: 12, venc: 2, porVencer: 1, reinsp: 0, standby: 0 },
+    parques: [{ p: "A", t: "", n: 10, z: 2, d: 8, a: 6, sc: 40 }],
+    dobles: [{ p: "A", a: 6, sbV: 120, scD: 12 }]
+  };
+  const snapV3b = {
+    v: 3, fecha: "2026-07-10", sla: 14, edad: 8,
+    tot: { wtg: 10, zoom: 6, pend: 4, atrapadaT2: 3, scoreT2: 15, nDoble: 2, scoreDobleTop: 20, venc: 1, porVencer: 1, reinsp: 0, standby: 0 },
+    parques: [{ p: "A", t: "", n: 10, z: 6, d: 4, a: 3, sc: 15 }],
+    dobles: [{ p: "A", a: 3, sbV: 200, scD: 20 }, { p: "B", a: 2, sbV: 60, scD: 5 }]
+  };
+  const dif3 = T.diffInstantaneas(snapV3a, snapV3b);
+  eq("diff v3 ok", dif3.ok, true);
+  eq("diff v3 dDoble +1", dif3.dDoble, 1);
+  eq("diff v3 titulo doble", /doble presión/i.test(dif3.titulo), true);
 }
 
 console.log("— informe en markdown y HTML con heatmap —");

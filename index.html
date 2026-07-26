@@ -4218,23 +4218,30 @@ function scoreTotalT2(resumen) {
 }
 
 function instantanea() {
-  const { met, opt } = ESTADO;
+  const { met, opt, filas } = ESTADO;
   const H = hoy();
   const rank = rankingDesatascarT2(met.resumen, opt.sla);
+  // Solo conteos de doble presión (viento×t2); sin obs ni personas.
+  const cr = cruzarVientoStandbyHuecoT2(filas || [], met.resumen, {});
   return {
-    v: 2,
+    v: 3,
     fecha: `${H.getFullYear()}-${String(H.getMonth() + 1).padStart(2, "0")}-${String(H.getDate()).padStart(2, "0")}`,
     sla: opt.sla,
     tot: {
       wtg: met.totWtg, zoom: met.totZoom, pend: met.totPend,
       atrapadaT2: met.totAtrapadaT2 || 0,
       scoreT2: scoreTotalT2(met.resumen),
+      nDoble: cr.nDobles || 0,
+      scoreDobleTop: cr.topDoble ? cr.topDoble.scoreDoble : 0,
       venc: met.buckets[3].wtg.length, porVencer: met.buckets[2].wtg.length,
       reinsp: met.reinspecciones, standby: Math.round(met.totStandby)
     },
     // Top 5 de prioridad (sin filas ni personas).
     prioridadT2: rank.slice(0, 5).map(r => ({
       p: r.parque, a: r.atrapadaT2, med: r.medDiasT2, sc: r.score
+    })),
+    dobles: (cr.dobles || []).slice(0, 5).map(r => ({
+      p: r.parque, a: r.atrapadaT2, sbV: Math.round(r.standbyVientoMin || 0), scD: r.scoreDoble
     })),
     edad: met.pendientes.length
       ? Math.round(met.pendientes.reduce((a, p) => a + p.dias, 0) / met.pendientes.length) : 0,
@@ -4247,12 +4254,12 @@ function instantanea() {
 }
 
 /**
- * Diff puro entre dos instantáneas v1/v2 (sin DOM).
- * Incluye delta de atrapadas t2, score total y ranking de parques donde el hueco creció.
+ * Diff puro entre dos instantáneas v1/v2/v3 (sin DOM).
+ * Incluye delta de atrapadas t2, score total, n parques en doble presión.
  */
 function diffInstantaneas(prev, act) {
-  if (!prev || !act || (prev.v !== 1 && prev.v !== 2)) {
-    return { ok: false, mensaje: "Instantánea no válida (se espera v1 o v2 del tablero)." };
+  if (!prev || !act || (prev.v !== 1 && prev.v !== 2 && prev.v !== 3)) {
+    return { ok: false, mensaje: "Instantánea no válida (se espera v1–v3 del tablero)." };
   }
   const d = (a, b) => (b == null ? 0 : b) - (a == null ? 0 : a);
   const tP = prev.tot || {}, tA = act.tot || {};
@@ -4260,10 +4267,13 @@ function diffInstantaneas(prev, act) {
   const dVenc = d(tP.venc, tA.venc);
   const dT2 = d(tP.atrapadaT2, tA.atrapadaT2);
   const dScore = d(tP.scoreT2, tA.scoreT2);
+  const dDoble = d(tP.nDoble, tA.nDoble);
   const dEdad = d(prev.edad, act.edad);
   const dZoom = d(tP.zoom, tA.zoom);
   let titulo;
-  if (dT2 < 0 && dPend <= 0) titulo = "El hueco t2 bajó (se desatrascó subida).";
+  if (dDoble > 0) titulo = "Subió la doble presión (viento × hueco t2).";
+  else if (dDoble < 0 && dT2 <= 0) titulo = "Bajó la doble presión y el hueco t2 no creció.";
+  else if (dT2 < 0 && dPend <= 0) titulo = "El hueco t2 bajó (se desatrascó subida).";
   else if (dT2 > 0) titulo = "El hueco t2 creció: hay más atrapadas entre captura y plataforma.";
   else if (dPend < 0 && dVenc <= 0) titulo = "El atraso bajó.";
   else if (dPend > 0 || dVenc > 0) titulo = "El atraso subió.";
@@ -4291,7 +4301,7 @@ function diffInstantaneas(prev, act) {
   return {
     ok: true,
     titulo,
-    dPend, dVenc, dT2, dScore, dEdad, dZoom,
+    dPend, dVenc, dT2, dScore, dDoble, dEdad, dZoom,
     porParque, empeoraronT2, mejoraronT2,
     fechaPrev: prev.fecha, fechaAct: act.fecha,
     slaCambio: prev.sla !== act.sla
@@ -4330,6 +4340,9 @@ function pintarComparacion() {
        ["Pendientes", prev.tot.pend, act.tot.pend, sig(dPend, true)],
        ["Atrapadas t2", prev.tot.atrapadaT2 || 0, act.tot.atrapadaT2 || 0, sig(dT2, true)],
        ["Score t2 (suma)", scPrev, scAct, (prev.tot.scoreT2 != null || act.tot.scoreT2 != null) ? sig(dScore, true) : "—"],
+       ["Parques doble presión", prev.tot.nDoble != null ? prev.tot.nDoble : "—",
+         act.tot.nDoble != null ? act.tot.nDoble : "—",
+         (prev.tot.nDoble != null || act.tot.nDoble != null) ? sig(dif.dDoble || 0, true) : "—"],
        ["Vencidas", prev.tot.venc, act.tot.venc, sig(dVenc, true)],
        ["Por vencer", prev.tot.porVencer, act.tot.porVencer, sig(d(prev.tot.porVencer, act.tot.porVencer), true)],
        ["Reinspecciones", prev.tot.reinsp, act.tot.reinsp, sig(d(prev.tot.reinsp, act.tot.reinsp), true)],

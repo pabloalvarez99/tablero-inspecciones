@@ -188,6 +188,8 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   <label class="chk" title="Solo parques en zonas de viento regional alto o muy alto (proxy ~100 m)."><input type="checkbox" id="chkVientoAlto"> Solo viento alto</label>
   <label class="chk" title="Tras OSM país: solo parques del catálogo sin generadores OSM cerca (mapa público incompleto o ancla errónea)."><input type="checkbox" id="chkSoloSinOsm"> Solo sin OSM</label>
   <button type="button" class="b" id="btnPresetAtrasoViento" title="Un clic: solo parques con atrasadas y en zona de viento alto o muy alto. Prioriza dónde el clima puede volver a retrasar la cola.">Atrasadas + viento</button>
+  <button type="button" class="b" id="btnPresetAtrasoSinOsm" title="Atrasadas y sin generadores OSM cerca (requiere OSM país). Prioriza cola de subida en sitios con ancla pública dudosa.">Atrasadas sin OSM</button>
+  <button type="button" class="b" id="btnRefreshVientos" title="Consulta Open-Meteo archive en hasta 12 parques sin caché (1 req/s). Solo coordenadas.">Vientos catálogo</button>
 
   <div class="sep"></div>
   <h4 style="margin-top:12px">Consultar</h4>
@@ -1053,6 +1055,94 @@ function mapaNosmDesdeConteo(packORes) {
     if (f && f.nombre) m[f.nombre] = f.nOsm != null ? f.nOsm : 0;
   }
   return m;
+}
+
+/**
+ * Mapa nombre → { nOsm, nDemo, delta } del conteo cacheado.
+ */
+function mapaDeltaOsmDesdeConteo(packORes) {
+  const m = Object.create(null);
+  const filas = (packORes && packORes.filas) ||
+    (packORes && packORes.pack && packORes.pack.filas) || [];
+  for (let i = 0; i < filas.length; i++) {
+    const f = filas[i];
+    if (!f || !f.nombre) continue;
+    const nOsm = f.nOsm != null ? f.nOsm : 0;
+    const nDemo = f.nDemo != null ? f.nDemo : 0;
+    const delta = f.delta != null ? f.delta : (nOsm - nDemo);
+    m[f.nombre] = { nOsm, nDemo, delta };
+  }
+  return m;
+}
+
+/**
+ * Color de borde del pin por delta OSM (demo − mapa público).
+ * null = neutro (usar borde por defecto).
+ *  - sin nodos OSM → ámbar (catálogo huérfano / mapa incompleto)
+ *  - OSM >> demo → celeste (demo incompleto)
+ *  - demo >> OSM → rojo suave (layout demo inflado o OSM flojo)
+ */
+function colorBordeOsmDelta(delta, nOsm) {
+  if (nOsm == null) return null;
+  if (nOsm === 0) return "#F2B134";
+  if (!Number.isFinite(+delta)) return null;
+  if (+delta > 2) return "#7dd3fc";
+  if (+delta < -2) return "#FF8A80";
+  return null;
+}
+
+/**
+ * Filtra puntos OSM cerca del centroide del layout del parque.
+ * Sirve al salir de vista país con el batch Chile ya cargado: no reconsultar.
+ */
+function filtrarOsmCercaParque(osmPts, turbinas, radioM) {
+  const R = radioM != null && Number.isFinite(+radioM) ? +radioM : 8000;
+  const demo = (turbinas || []).filter(t => t && coordOk(+t.lat, +t.lon));
+  if (!demo.length) return [];
+  const c = centroDe(demo);
+  const out = [];
+  for (let i = 0; i < (osmPts || []).length; i++) {
+    const p = osmPts[i];
+    if (!p || !coordOk(+p.lat, +p.lon)) continue;
+    if (haversineM(c.lat, c.lon, +p.lat, +p.lon) <= R) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * Plan de consultas de viento histórico para el catálogo (rate-limited).
+ * Omite puntos con caché válida. Solo lat/lon + año; sin nombres en la URL.
+ */
+function planRefreshVientos(parques, now, opts) {
+  const o = opts || {};
+  const max = o.max != null ? +o.max : 12;
+  const rango = rangoAnioHistorico(now instanceof Date ? now : new Date());
+  const vistos = new Set();
+  const plan = [];
+  for (const p of parques || []) {
+    if (plan.length >= max) break;
+    const ts = (p && p.turbinas) || [];
+    const demo = ts.filter(t => t && coordOk(+t.lat, +t.lon));
+    if (!demo.length) continue;
+    const c = centroDe(demo);
+    const k = claveVientoCache(c.lat, c.lon, rango.anio);
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    const hit = leerVientoCache(c.lat, c.lon, rango.anio, now);
+    if (hit.ok && !o.forzar) continue;
+    const url = urlVientoHistoricoPunto(c.lat, c.lon, rango.start, rango.end);
+    if (!url) continue;
+    plan.push({
+      nombre: p.nombre || "",
+      lat: c.lat, lon: c.lon,
+      anio: rango.anio, start: rango.start, end: rango.end,
+      url, clave: k
+    });
+  }
+  return {
+    plan, n: plan.length, anio: rango.anio,
+    omitidosCache: vistos.size - plan.length
+  };
 }
 
 /** Bounds de Chile continental + Magallanes para enmarcar la vista país. */
@@ -2546,13 +2636,15 @@ function colocarPinsPais() {
   const soloAtr = !!( $("#chkSoloAtrasadas") && $("#chkSoloAtrasadas").checked );
   const soloViento = !!( $("#chkVientoAlto") && $("#chkVientoAlto").checked );
   const soloSinOsm = !!( $("#chkSoloSinOsm") && $("#chkSoloSinOsm").checked );
-  const nosmMap = soloSinOsm
-    ? mapaNosmDesdeConteo(cargarConteoOsmLocal().ok ? cargarConteoOsmLocal().pack : null)
-    : null;
+  const packOsm = cargarConteoOsmLocal().ok ? cargarConteoOsmLocal().pack : null;
+  const nosmMap = soloSinOsm ? mapaNosmDesdeConteo(packOsm) : null;
+  const deltaMap = mapaDeltaOsmDesdeConteo(packOsm);
   for (const { p, i } of parquesFiltrados()) {
     const r = resumenParque(p);
     if (nosmMap && r.nombre in nosmMap) r.nOsm = nosmMap[r.nombre];
     else if (soloSinOsm) r.nOsm = null;
+    const dOsm = deltaMap[r.nombre] || null;
+    if (dOsm) { r.nOsm = dOsm.nOsm; r.deltaOsm = dOsm.delta; }
     if (!coordOk(r.lat, r.lon)) continue;
     if (!debeMostrarPinPais(r, {
       soloAtrasadas: soloAtr, soloVientoAlto: soloViento, soloSinOsm: soloSinOsm
@@ -2560,6 +2652,7 @@ function colocarPinsPais() {
     const col = colorEstado(r.estado);
     const tam = tamanoPinPais(r.pctAtraso);
     const colViento = colorHaloViento(r);
+    const colOsm = colorBordeOsmDelta(r.deltaOsm, r.nOsm);
     const pos = { lat: r.lat, lng: r.lon };
     bounds.extend(pos);
     nPins++;
@@ -2569,12 +2662,14 @@ function colocarPinsPais() {
     let m;
     if (avanzados) {
       const punto = document.createElement("div");
-      // Tamaño ∝ % atrasadas. Anillo OSM = re-ancla; halo = viento (escala m/s).
+      // Tamaño ∝ % atrasadas. Borde = re-ancla OSM o delta OSM; halo = viento m/s.
       const rad = Math.round(tam.px / 2);
       const haloV = colViento ? `,0 0 0 3px ${colViento}` : "";
+      const borde = anclado ? "#9ec5ff" : (colOsm || "#0A0E13");
+      const bordeW = anclado || colOsm ? "2.5px" : "2px";
       punto.style.cssText =
         `min-width:${tam.px}px;height:${tam.px}px;padding:0 5px;border-radius:${rad}px;background:${col};` +
-        `border:${anclado ? "2.5px solid #9ec5ff" : "2px solid #0A0E13"};` +
+        `border:${bordeW} solid ${borde};` +
         `box-shadow:0 2px 8px rgba(0,0,0,.55)${anclado ? ",0 0 0 2px rgba(158,197,255,.35)" : ""}${haloV};cursor:pointer;` +
         `display:flex;align-items:center;justify-content:center;` +
         `font:700 ${tam.px >= 28 ? 11 : 10}px/1 system-ui,sans-serif;color:#0A0E13;position:relative`;
@@ -2588,19 +2683,23 @@ function colocarPinsPais() {
         punto.appendChild(badge);
       }
       const vTit = r.vientoMs != null ? ` · ${(+r.vientoMs).toFixed(1)} m/s` : "";
-      punto.title = r.nombre + vTit + (anclado ? " · anclado OSM" : "");
+      const oTit = dOsm
+        ? ` · OSM ${dOsm.nOsm}/${dOsm.nDemo} (Δ ${dOsm.delta > 0 ? "+" : ""}${dOsm.delta})`
+        : "";
+      punto.title = r.nombre + vTit + oTit + (anclado ? " · anclado OSM" : "");
       m = new lib.AdvancedMarkerElement({
         map: MAPA, position: pos, title: r.nombre, content: punto
       });
     } else {
+      const stroke = anclado ? "#9ec5ff" : (colOsm || "#0A0E13");
       m = new google.maps.Marker({
         position: pos, map: MAPA, title: r.nombre + (anclado ? " · anclado OSM" : ""),
         label: { text: r.etiquetaPin || String(r.total), color: "#0A0E13", fontSize: "10px", fontWeight: "700" },
         icon: {
           path: google.maps.SymbolPath.CIRCLE, scale: tam.scale, fillColor: col,
           fillOpacity: 0.95,
-          strokeColor: anclado ? "#9ec5ff" : "#0A0E13",
-          strokeWeight: anclado ? 3 : 2
+          strokeColor: stroke,
+          strokeWeight: anclado || colOsm ? 3 : 2
         }
       });
     }
@@ -2609,6 +2708,7 @@ function colocarPinsPais() {
     const titulo = `${r.nombre} · ${et} · ${r.ok}/${r.total} en plataforma` +
       (r.atrasadas ? ` · ${r.atrasadas} atrapada(s) (${r.pctAtraso}%)` : "") +
       (r.vientoEtq ? ` · viento ~${r.vientoEtq}` : "") +
+      (dOsm ? ` · OSM ${dOsm.nOsm}/${dOsm.nDemo}` : "") +
       (r.maxDias ? ` · peor ${r.maxDias} d` : "") +
       (anclado ? " · anclado OSM" : "");
     if (m.title !== undefined) m.title = titulo;
@@ -2624,6 +2724,19 @@ function colocarPinsPais() {
       contar();
       if ($("#windy").classList.contains("on")) pintarWindy();
       await aplicarMotor();
+      // Si ya hay batch OSM país, mostrar anillos del parque sin reconsultar.
+      if (OSM_PUNTOS.length && PARQUE && PARQUE.turbinas) {
+        const cerca = filtrarOsmCercaParque(OSM_PUNTOS, PARQUE.turbinas, 8000);
+        if (cerca.length) {
+          // Temporal: pins solo del subset cercano (no pisa el array global).
+          const prev = OSM_PUNTOS;
+          OSM_PUNTOS = cerca;
+          colocarPinsOsm();
+          OSM_PUNTOS = prev; // restaurar batch país para el próximo parque
+          syncBotonOsm();
+          avisar(`${cerca.length} OSM cerca de ${esc(PARQUE.nombre)} (del batch país).`, 5000);
+        }
+      }
     });
 
     MARCADORES_PAIS.push(m);
@@ -3136,6 +3249,67 @@ function aplicarPresetAtrasoViento() {
 }
 if ($("#btnPresetAtrasoViento")) {
   $("#btnPresetAtrasoViento").onclick = aplicarPresetAtrasoViento;
+}
+function aplicarPresetAtrasoSinOsm() {
+  const a = $("#chkSoloAtrasadas");
+  const s = $("#chkSoloSinOsm");
+  if (a) a.checked = true;
+  if (s) s.checked = true;
+  if (!cargarConteoOsmLocal().ok) {
+    avisar("No hay conteo OSM. Ejecutá «OSM país» primero; el preset se aplicará con la caché.", 7000);
+  }
+  if (!VISTA_PAIS) {
+    if (typeof toggleVistaPais === "function") toggleVistaPais();
+  } else {
+    colocarPinsPais();
+  }
+  avisar("Filtro: atrasadas + sin OSM.", 4000);
+}
+if ($("#btnPresetAtrasoSinOsm")) {
+  $("#btnPresetAtrasoSinOsm").onclick = aplicarPresetAtrasoSinOsm;
+}
+if ($("#btnRefreshVientos")) {
+  $("#btnRefreshVientos").onclick = async () => {
+    if (!DATOS || !DATOS.parques) {
+      avisar("No hay catálogo cargado.");
+      return;
+    }
+    const pr = planRefreshVientos(DATOS.parques, new Date(), { max: 12 });
+    if (!pr.n) {
+      avisar("Nada que consultar: la caché de viento ya cubre los puntos del catálogo (o no hay coords).", 7000);
+      return;
+    }
+    cargando(true);
+    let ok = 0, fail = 0;
+    try {
+      for (let i = 0; i < pr.plan.length; i++) {
+        const item = pr.plan[i];
+        try {
+          const r = await fetch(item.url);
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          const j = await r.json();
+          const p = parseVientoHistoricoPunto(j, { anio: item.anio });
+          if (p.ok) {
+            escribirVientoCache(item.lat, item.lon, item.anio, p);
+            ok++;
+          } else fail++;
+        } catch (e) {
+          fail++;
+        }
+        // 1 req/s para no castigar Open-Meteo archive.
+        if (i < pr.plan.length - 1) {
+          await new Promise(res => setTimeout(res, 1100));
+        }
+      }
+      const nCat = aplicarCacheVientoACatalogo(DATOS.parques);
+      if (VISTA_PAIS) colocarPinsPais();
+      else if (PARQUE) aplicarCacheVientoAParque(PARQUE);
+      avisar(`Vientos: <b>${ok}</b> ok` + (fail ? ` · ${fail} fallas` : "") +
+        ` · aplicados a <b>${nCat}</b> parque(s). Solo se enviaron coordenadas.`, 9000);
+    } finally {
+      cargando(false);
+    }
+  };
 }
 $("#btnOsm").onclick = toggleOsm;
 if ($("#btnOsmPais")) {
