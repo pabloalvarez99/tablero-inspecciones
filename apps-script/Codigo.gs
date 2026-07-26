@@ -1262,6 +1262,11 @@ function enviarResumen() {
   let asunto = prefijoAsunto + 'Inspecciones · ' + m.totPend + ' pendientes, ' + venc + ' vencidas';
   if (m.totAtrapadaT2 > 0) {
     asunto += ', ' + m.totAtrapadaT2 + ' atrapadas t2';
+    // Score total de desatasco (misma fórmula que el tablero).
+    let scTot = 0;
+    (m.resumen || []).forEach(function (r) { scTot += r.scoreT2 || 0; });
+    scTot = Math.round(scTot * 100) / 100;
+    if (scTot > 0) asunto += ', sc ' + scTot;
   }
   MailApp.sendEmail({
     to: destinos.join(','),

@@ -2657,7 +2657,9 @@ function render() {
   );
   h += `<div class="callout"><strong>De dónde salen estos números.</strong> El total de turbinas cuenta
     identificadores únicos por parque desde el detalle, no suma un bloque de resumen escrito a mano.
-    Por construcción, un parque repetido en el listado no puede duplicar el total.</div>`;
+    Por construcción, un parque repetido en el listado no puede duplicar el total.
+    <button type="button" id="btnSnapAvance" style="margin-left:10px;font-size:12px" title="Guarda conteos (incl. score t2) para comparar después. Sin filas ni personas.">Guardar instantánea</button>
+    <span class="stat-line" id="snapAvanceMsg"></span></div>`;
 
   /* Ranking: qué parque desatascar primero (score = atrapadas × (1 + medDías/SLA)). */
   const rankT2 = rankingDesatascarT2(met.resumen, opt.sla);
@@ -2762,6 +2764,15 @@ function render() {
       const msg = $("#rankT2Msg");
       if (msg) msg.textContent = "TSV descargado.";
       setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
+    };
+  }
+  if ($("#btnSnapAvance")) {
+    $("#btnSnapAvance").onclick = () => {
+      const s = instantanea();
+      bajar(`instantanea-${s.fecha}.json`, JSON.stringify(s, null, 1), "application/json");
+      const msg = $("#snapAvanceMsg");
+      if (msg) msg.textContent = "Instantánea v" + s.v + " guardada (score t2 " + (s.tot.scoreT2 || 0) + ").";
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
     };
   }
 

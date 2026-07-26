@@ -31,7 +31,7 @@ const localStorage = {
 src += `
 globalThis.__M = {
   centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS, tamanoPinPais,
-  vientoMedioRegion, colorVientoClase,
+  vientoMedioRegion, colorVientoClase, debeMostrarPinPais,
   consultaOverpassViento, parsearOverpass, OVERPASS_URLS,
   haversineM, desfaseOsmDemo, centroidePts, reanclarLayout,
   aplicarOffsetTurbinas, aplicarOffsetsGuardados,
@@ -132,6 +132,18 @@ console.log("— viento medio regional (proxy GWA) —");
   eq("color muy_alto", !!M.colorVientoClase("muy_alto"), true);
   eq("color alto", !!M.colorVientoClase("alto"), true);
   eq("color medio sin halo", M.colorVientoClase("medio"), null);
+
+  const rAlto = { atrasadas: 5, vientoClase: "alto" };
+  const rMedio = { atrasadas: 0, vientoClase: "medio" };
+  const rMag = { atrasadas: 2, vientoClase: "muy_alto" };
+  eq("mostrar sin filtros", M.debeMostrarPinPais(rMedio, {}), true);
+  eq("solo atrasadas oculta 0", M.debeMostrarPinPais(rMedio, { soloAtrasadas: true }), false);
+  eq("solo atrasadas deja 5", M.debeMostrarPinPais(rAlto, { soloAtrasadas: true }), true);
+  eq("solo viento oculta medio", M.debeMostrarPinPais(rMedio, { soloVientoAlto: true }), false);
+  eq("solo viento deja alto", M.debeMostrarPinPais(rAlto, { soloVientoAlto: true }), true);
+  eq("solo viento deja muy_alto", M.debeMostrarPinPais(rMag, { soloVientoAlto: true }), true);
+  eq("ambos filtros", M.debeMostrarPinPais(rMag, { soloAtrasadas: true, soloVientoAlto: true }), true);
+  eq("null no muestra", M.debeMostrarPinPais(null, {}), false);
 }
 
 {

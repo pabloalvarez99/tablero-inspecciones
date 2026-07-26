@@ -185,6 +185,7 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   <label class="chk"><input type="checkbox" id="chkGirar" checked> Girar los rotores</label>
   <label class="chk"><input type="checkbox" id="chkSolo"> Solo pendientes</label>
   <label class="chk" title="En vista país: oculta parques al día (0 atrasadas). Ayuda a ver dónde hay cola de subida."><input type="checkbox" id="chkSoloAtrasadas"> Solo con atrasadas</label>
+  <label class="chk" title="Solo parques en zonas de viento regional alto o muy alto (proxy ~100 m)."><input type="checkbox" id="chkVientoAlto"> Solo viento alto</label>
 
   <div class="sep"></div>
   <h4 style="margin-top:12px">Consultar</h4>
@@ -629,6 +630,21 @@ function colorVientoClase(clase) {
   if (clase === "muy_alto") return "#7dd3fc"; // celeste intenso
   if (clase === "alto") return "#a5b4fc";      // índigo suave
   return null; // medio: sin anillo extra
+}
+
+/**
+ * Filtros de vista país (sin DOM): atrasadas y/o viento regional alto.
+ * r = salida de resumenParque.
+ */
+function debeMostrarPinPais(r, opts) {
+  const o = opts || {};
+  if (!r) return false;
+  if (o.soloAtrasadas && !(r.atrasadas > 0)) return false;
+  if (o.soloVientoAlto) {
+    const c = r.vientoClase || "";
+    if (c !== "alto" && c !== "muy_alto") return false;
+  }
+  return true;
 }
 
 /** Bounds de Chile continental + Magallanes para enmarcar la vista país. */
@@ -1835,11 +1851,11 @@ function colocarPinsPais() {
   let nAnclados = 0;
 
   const soloAtr = !!( $("#chkSoloAtrasadas") && $("#chkSoloAtrasadas").checked );
+  const soloViento = !!( $("#chkVientoAlto") && $("#chkVientoAlto").checked );
   for (const { p, i } of parquesFiltrados()) {
     const r = resumenParque(p);
     if (!coordOk(r.lat, r.lon)) continue;
-    // Filtro de decisión: solo parques con cola de subida (atrasadas > 0).
-    if (soloAtr && !(r.atrasadas > 0)) continue;
+    if (!debeMostrarPinPais(r, { soloAtrasadas: soloAtr, soloVientoAlto: soloViento })) continue;
     const col = colorEstado(r.estado);
     const tam = tamanoPinPais(r.pctAtraso);
     const colViento = colorVientoClase(r.vientoClase);
@@ -1927,10 +1943,11 @@ function colocarPinsPais() {
   }
   $("#pie").innerHTML = `${nPins} parque(s)` +
     (soloAtr ? " con atrasadas" : "") +
+    (soloViento ? " · viento alto" : "") +
     ` · color = peor estado · <b>tamaño ∝ % atrasadas</b>` +
     (nAnclados ? ` · <span style="color:#9ec5ff">${nAnclados} anclado(s) OSM</span>` : "") +
-    `<br>Clic en un pin para entrar · etiqueta = nº atrasadas (o total si al día)` +
-    (nAnclados ? " · anillo celeste = re-anclado OSM" : "");
+    `<br>Clic en un pin · etiqueta = atrasadas · halo = viento regional alto` +
+    (nAnclados ? " · anillo = re-anclado OSM" : "");
 }
 
 function syncBotonPais() {
@@ -2288,6 +2305,11 @@ $("#selMotor").onchange = () => {
 $("#btnPais").onclick = toggleVistaPais;
 if ($("#chkSoloAtrasadas")) {
   $("#chkSoloAtrasadas").onchange = () => {
+    if (VISTA_PAIS) colocarPinsPais();
+  };
+}
+if ($("#chkVientoAlto")) {
+  $("#chkVientoAlto").onchange = () => {
     if (VISTA_PAIS) colocarPinsPais();
   };
 }
