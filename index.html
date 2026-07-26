@@ -835,6 +835,10 @@ const CAMPOS = [
     alias: ["tipo", "tipo de inspeccion", "modalidad", "clase"] }
 ];
 
+/** Identifica un juego de encabezados para recordar su mapeo sin confundirlo
+    con el de otra hoja que tenga distinto número o nombre de columnas. */
+const huellaDe = headers => headers.map(h => norm(h)).join("|").slice(0, 300);
+
 const norm = s => String(s || "")
   .toLowerCase().trim()
   .normalize("NFD").replace(/[̀-ͯ]/g, "")
@@ -1509,13 +1513,24 @@ function ro(k, v, n, cls) {
     <div class="v" data-count="${typeof v === "number" ? v : ""}">${esc(v)}</div>
     ${n ? `<div class="n">${n}</div>` : ""}</div>`;
 }
+/* Techo de filas. Una planilla con miles de hallazgos generaría miles de <tr> y
+   dejaría la página inutilizable. Se recorta, pero se dice cuánto se recortó:
+   un truncado silencioso se lee como "esto es todo lo que hay". */
 function tabla(cols, filas, o) {
   o = o || {};
   if (!filas.length) return `<div class="tw"><div class="blank">${esc(o.vacio || "Sin registros.")}</div></div>`;
+  const max = o.max || 200;
+  const total = filas.length;
+  const vis = total > max ? filas.slice(0, max) : filas;
+
   const th = cols.map(c => `<th class="${c.num ? "n" : ""}" scope="col">${esc(c.t)}</th>`).join("");
-  const tb = filas.map(r => `<tr class="${r._cls || ""}">` +
+  let tb = vis.map(r => `<tr class="${r._cls || ""}">` +
     cols.map((c, i) => `<td class="${c.num ? "n" : ""} ${c.wide ? "w" : ""}">${r[i] == null ? "—" : r[i]}</td>`).join("") +
     `</tr>`).join("");
+  if (total > max) {
+    tb += `<tr><td colspan="${cols.length}" style="color:var(--faint);text-align:center">
+      Se muestran ${max} de ${total} filas. El informe y el CSV llevan todo.</td></tr>`;
+  }
   return `<div class="tw"><table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table></div>`;
 }
 
@@ -2483,9 +2498,11 @@ function informe() {
    hoy, no de la semana que viene. Hoy eso no se ve en ninguna parte.
    ═══════════════════════════════════════════════════════════════════ */
 
+const HORA_INI = 7, HORA_FIN = 18;        // ventana operativa
+
 const CLIMA = {
-  sitios: [],            // [{nombre, lat, lon, parque}]
-  datos: {},             // nombre -> [{fecha, viento, rafaga, lluvia, vis, estado, limita}]
+  sitios: [],            // [{nombre, lat, lon}]
+  datos: {},             // nombre -> [{fecha, volables, total, mejor, limita, estado}]
   cargando: false,
   umbral: { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 }
 };
@@ -2535,33 +2552,52 @@ async function traerPronostico() {
       const H = j.hourly || {};
       const porDia = new Map();
 
+      /* Se evalúa HORA POR HORA, no el día entero. Puede llover a las 08:00 y
+         estar despejado desde las 11:00: pintar la jornada completa de rojo por
+         eso hace perder un día que era volable. Lo que sirve en terreno es
+         cuántas horas se puede volar y en qué franja. */
       (H.time || []).forEach((t, i) => {
         const hora = +t.slice(11, 13);
-        if (hora < 7 || hora > 18) return;              // solo la ventana operativa
+        if (hora < HORA_INI || hora > HORA_FIN) return;
         const dia = t.slice(0, 10);
-        if (!porDia.has(dia)) porDia.set(dia, { viento: 0, rafaga: 0, lluvia: 0, vis: Infinity, n: 0 });
-        const d = porDia.get(dia);
-        d.viento = Math.max(d.viento, H.wind_speed_10m?.[i] ?? 0);
-        d.rafaga = Math.max(d.rafaga, H.wind_gusts_10m?.[i] ?? 0);
-        d.lluvia += H.precipitation?.[i] ?? 0;
-        const v = H.visibility?.[i];
-        if (v != null) d.vis = Math.min(d.vis, v);
-        d.n++;
+        if (!porDia.has(dia)) porDia.set(dia, { horas: [] });
+        const viento = H.wind_speed_10m?.[i] ?? 0;
+        const rafaga = H.wind_gusts_10m?.[i] ?? 0;
+        const lluvia = H.precipitation?.[i] ?? 0;
+        const vis = H.visibility?.[i];
+        const motivos = [];
+        if (viento > u.viento) motivos.push("viento");
+        if (rafaga > u.rafaga) motivos.push("ráfaga");
+        if (lluvia > u.lluvia) motivos.push("lluvia");
+        if (vis != null && vis < u.vis) motivos.push("visibilidad");
+        porDia.get(dia).horas.push({ hora, viento, rafaga, lluvia, vis, ok: !motivos.length, motivos });
       });
 
       CLIMA.datos[s.nombre] = [...porDia.entries()].map(([dia, d]) => {
-        const fallas = [];
-        if (d.viento > u.viento) fallas.push(`viento ${d.viento.toFixed(1)} m/s`);
-        if (d.rafaga > u.rafaga) fallas.push(`ráfaga ${d.rafaga.toFixed(1)} m/s`);
-        if (d.lluvia > u.lluvia) fallas.push(`lluvia ${d.lluvia.toFixed(1)} mm`);
-        if (d.vis !== Infinity && d.vis < u.vis) fallas.push(`visibilidad ${Math.round(d.vis)} m`);
-        const cerca = !fallas.length &&
-          (d.viento > u.viento * 0.85 || d.rafaga > u.rafaga * 0.85);
+        const hs = d.horas.sort((a, b) => a.hora - b.hora);
+        const vol = hs.filter(x => x.ok).length;
+
+        // Franja contigua más larga: es lo que se puede planificar de verdad.
+        let mejor = null, ini = null;
+        for (let i = 0; i <= hs.length; i++) {
+          if (i < hs.length && hs[i].ok) { if (ini == null) ini = i; continue; }
+          if (ini != null) {
+            const largo = i - ini;
+            if (!mejor || largo > mejor.largo) mejor = { largo, desde: hs[ini].hora, hasta: hs[i - 1].hora + 1 };
+            ini = null;
+          }
+        }
+
+        const cuenta = {};
+        hs.filter(x => !x.ok).forEach(x => x.motivos.forEach(m => { cuenta[m] = (cuenta[m] || 0) + 1; }));
+        const limita = Object.entries(cuenta).sort((a, b) => b[1] - a[1])
+          .map(([m, n]) => `${m} ${n}h`).join(" · ");
+
         return {
-          fecha: dia, viento: d.viento, rafaga: d.rafaga, lluvia: d.lluvia,
-          vis: d.vis === Infinity ? null : d.vis,
-          estado: fallas.length ? "a" : (cerca ? "c" : "o"),
-          limita: fallas.join(" · ") || (cerca ? "al límite" : "")
+          fecha: dia, volables: vol, total: hs.length, mejor, limita,
+          viento: Math.max(...hs.map(x => x.viento)),
+          rafaga: Math.max(...hs.map(x => x.rafaga)),
+          estado: vol >= 8 ? "o" : vol >= 4 ? "c" : "a"
         };
       }).slice(0, 7);
       s.error = null;
@@ -2618,17 +2654,23 @@ function pintarClima() {
       const d = new Date(f + "T12:00:00");
       return ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"][d.getDay()] + " " + d.getDate();
     };
-    h += `<h3 class="blk">Próximos 7 días</h3>
-      <p class="note">Peor valor de viento dentro de la ventana operativa de cada día. Pasa el cursor por una
-      celda para ver qué la limita.</p>`;
+    h += `<h3 class="blk">Horas volables, próximos 7 días</h3>
+      <p class="note">Cada hora de la ventana ${HORA_INI}:00–${HORA_FIN}:00 se evalúa por separado contra los
+      umbrales. El número es cuántas horas quedan dentro; debajo, la franja contigua más larga, que es lo que
+      se puede planificar de verdad. Pasa el cursor para ver qué limita el resto.</p>`;
     h += `<div class="cab-dias"><div></div>${dias.map(f => `<div>${nomDia(f)}</div>`).join("")}</div>`;
     h += `<div class="dias">` + conDatos.map(s => {
       const ds = CLIMA.datos[s.nombre];
       return `<div class="dia-fila">
         <div class="nom" title="${esc(s.nombre)}">${esc(s.nombre.split(",")[0])}</div>
-        ${ds.map(d => `<div class="celda ${d.estado}" title="${esc(d.limita || "dentro de umbrales")} · ráfaga ${d.rafaga.toFixed(1)} m/s">
-            <div class="v">${d.viento.toFixed(1)}</div><div class="u">m/s</div>
-          </div>`).join("")}
+        ${ds.map(d => {
+          const tit = (d.limita ? `Limita: ${d.limita}. ` : "Sin restricciones. ")
+                    + `Viento máx ${d.viento.toFixed(1)} m/s, ráfaga ${d.rafaga.toFixed(1)} m/s.`;
+          return `<div class="celda ${d.estado}" title="${esc(tit)}">
+            <div class="v">${d.volables}<span style="font-size:9px;color:var(--muted)">/${d.total}</span></div>
+            <div class="u">${d.mejor ? `${d.mejor.desde}–${d.mejor.hasta}h` : "sin ventana"}</div>
+          </div>`;
+        }).join("")}
       </div>`;
     }).join("") + `</div>`;
 
@@ -2639,6 +2681,7 @@ function pintarClima() {
       for (const s of conDatos) {
         const ds = CLIMA.datos[s.nombre];
         const rojos = ds.slice(0, 4).filter(d => d.estado === "a").length;
+        const horas = ds.slice(0, 4).reduce((a, d) => a + d.volables, 0);
         if (!rojos) continue;
         const clave = claveParque(s.parque || s.nombre.split(",")[0]);
         const r = met.resumen.find(x => x.clave.startsWith(clave)) ||
@@ -2646,20 +2689,21 @@ function pintarClima() {
         if (!r || !r.pend) continue;
         const urgentes = met.pendientes.filter(p =>
           claveParque(p.parque).startsWith(clave) && opt.sla - p.dias <= 4).length;
-        if (urgentes) avisos.push({ sitio: s.nombre, rojos, urgentes, parque: r.parque });
+        if (urgentes) avisos.push({ sitio: s.nombre, rojos, horas, urgentes, parque: r.parque });
       }
       if (avisos.length) {
         h += `<div class="callout c" style="margin-top:18px"><strong>Cruce con la cola pendiente.</strong><br>` +
           avisos.map(a => `En <b>${esc(a.parque)}</b> hay <b>${a.urgentes}</b> turbina(s) que vencen dentro de
-            ${opt.warn} días, y ${a.rojos} de los próximos 4 días están fuera de umbral.`).join("<br>") +
+            ${opt.warn} días, y en los próximos 4 días quedan <b>${a.horas}</b> horas volables
+            de ${4 * (HORA_FIN - HORA_INI + 1)}.`).join("<br>") +
           `<br>Eso no se resuelve volando: hay que subir lo que ya está capturado, o mover el plazo con el
            cliente. Decidirlo hoy cuesta menos que el viernes.</div>`;
       }
     }
 
     h += `<div class="gauge-key" style="border-top:1px solid var(--rule-soft);margin-top:14px">
-        <i>dentro de umbral</i><i class="c">al límite</i><i class="a">fuera de umbral</i>
-        <i style="margin-left:auto">datos de Open-Meteo · ventana 07:00–18:00</i>
+        <i>8 horas o más</i><i class="c">entre 4 y 7</i><i class="a">menos de 4</i>
+        <i style="margin-left:auto">Open-Meteo · ventana ${HORA_INI}:00–${HORA_FIN}:00</i>
       </div>`;
   }
 
@@ -2928,8 +2972,14 @@ function recalcular() {
 
   $("#stepOut").hidden = false;
   render();
-  try { localStorage.setItem("tablero-map", JSON.stringify(FUENTES[ACTIVA].map)); }
-  catch (e) { /* modo privado */ }
+
+  try {                                            // se recuerda por juego de encabezados
+    const g = JSON.parse(localStorage.getItem("tablero-mapas") || "{}");
+    for (const f of FUENTES) if (f.huella) g[f.huella] = f.map;
+    const claves = Object.keys(g);
+    if (claves.length > 20) claves.slice(0, claves.length - 20).forEach(k => delete g[k]);
+    localStorage.setItem("tablero-mapas", JSON.stringify(g));
+  } catch (e) { /* modo privado */ }
 }
 
 function cargar(texto, agregar, nombre) {
@@ -2952,16 +3002,21 @@ function cargar(texto, agregar, nombre) {
   const headers = grid[hIdx].map((h, i) => String(h).trim() || `col ${i + 1}`);
   const rows = grid.slice(hIdx + 1);
 
+  /* El mapeo recordado se guarda POR JUEGO DE ENCABEZADOS. Antes era uno solo y
+     global: analizar una hoja y después otra con columnas distintas aplicaba
+     índices válidos pero equivocados, en silencio. */
   let map = autoMap(headers);
-  if (!agregar) {
-    try {                                          // el mapeo recordado solo aplica
-      const g = JSON.parse(localStorage.getItem("tablero-map") || "null");
-      if (g && Object.values(g).every(v => v < headers.length)) map = Object.assign(map, g);
-    } catch (e) { /* ignorar */ }
-  }
+  const huella = huellaDe(headers);
+  try {
+    const g = JSON.parse(localStorage.getItem("tablero-mapas") || "{}");
+    const rec = g[huella];
+    if (rec && Object.values(rec).every(v => Number.isInteger(v) && v < headers.length)) {
+      map = Object.assign(map, rec);
+    }
+  } catch (e) { /* ignorar */ }
 
   const fu = { id: ++SEQ, nombre: nombre || `Fuente ${(agregar ? FUENTES.length : 0) + 1}`,
-               headers, rows, map, tipo: "" };
+               headers, rows, map, tipo: "", huella };
   if (agregar) FUENTES.push(fu); else FUENTES = [fu];
   ACTIVA = FUENTES.length - 1;
 
