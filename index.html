@@ -230,6 +230,41 @@ input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
 }
 .fuente button:hover { color: var(--alarm); background: var(--panel); }
 
+/* ── Recorrido guiado ──────────────────────────────────────────
+   Se muestra una sola vez. Señala qué es cada cosa en vez de dejar
+   que el usuario deduzca una pantalla llena de números. */
+.tour-capa {
+  position: fixed; inset: 0; z-index: 95; background: rgba(0,0,0,.55);
+  backdrop-filter: blur(1.5px);
+}
+.tour-foco {
+  position: absolute; border-radius: 6px; pointer-events: none;
+  box-shadow: 0 0 0 3px var(--beam), 0 0 0 9999px rgba(0,0,0,.55);
+  transition: all .32s cubic-bezier(.22,.9,.3,1);
+}
+.tour-caja {
+  position: absolute; width: min(340px, calc(100vw - 32px));
+  background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r);
+  padding: 15px 17px; box-shadow: 0 16px 44px rgba(0,0,0,.45);
+  transition: all .32s cubic-bezier(.22,.9,.3,1);
+}
+.tour-caja .paso {
+  font-family: var(--data); font-size: 9.5px; color: var(--beam);
+  letter-spacing: .13em; text-transform: uppercase; margin-bottom: 5px;
+}
+.tour-caja h4 {
+  margin: 0 0 6px; font-family: var(--display); font-size: 15px; font-weight: 700;
+  letter-spacing: .01em; font-variation-settings: "wdth" 90;
+}
+.tour-caja p { margin: 0 0 13px; font-size: 13px; color: var(--muted); line-height: 1.55; }
+.tour-caja .pie { display: flex; gap: 8px; align-items: center; }
+.tour-caja .pie .n {
+  margin-left: auto; font-family: var(--data); font-size: 10.5px; color: var(--faint);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-foco, .tour-caja { transition: none; }
+}
+
 /* ── Mapeo ─────────────────────────────────────────────────── */
 .mapgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 10px; }
 .mapfield label {
@@ -880,7 +915,7 @@ También puedes arrastrar un .csv o .tsv exportado desde la planilla
     <span>Sin dependencias externas ni llamadas de red (salvo clima, solo coordenadas).</span>
     <span>Solo se recuerda el mapeo de columnas y el tema. Los datos nunca se guardan.</span>
     <div class="foot-escala">
-      <span>Artefacto · 201 pruebas · 0 deps</span>
+      <span>Artefacto · 906 pruebas · 0 deps</span>
       <a href="./presentacion.html">De pantallazos</a>
       <a href="./hallazgos.html">Memorando</a>
       <a href="./mapa-3d.html">Mapa Chile</a>
@@ -890,6 +925,11 @@ También puedes arrastrar un .csv o .tsv exportado desde la planilla
 </main>
 
 <div class="tip" id="tip" role="status"></div>
+
+<div class="tour-capa" id="tourCapa" hidden>
+  <div class="tour-foco" id="tourFoco"></div>
+  <div class="tour-caja" id="tourCaja" role="dialog" aria-label="Recorrido guiado"></div>
+</div>
 
 <div class="hoja" id="hoja" hidden>
   <div class="hoja-panel" role="dialog" aria-label="Filas detrás de la cifra">
@@ -7615,6 +7655,10 @@ $("#btnClear").onclick = () => {
   $("#raw").value = ""; FUENTES = []; ACTIVA = 0; ESTADO = null;
   $("#stepMap").hidden = true; $("#stepOut").hidden = true;
   $("#fuentes").hidden = true; $("#parseInfo").textContent = "";
+  const ban = $("#demoBanner");
+  if (ban) { ban.hidden = true; ban.style.display = "none"; }
+  // Limpiar es una decisión: el ejemplo no vuelve a aparecer solo.
+  try { localStorage.setItem("tablero-demo-limpiado", "1"); } catch (e) { /* privado */ }
   pintarRegla(); armarParque(); pintarParque(false);
   $("#raw").focus();
 };
@@ -7777,15 +7821,41 @@ $("#btnDemo").onclick = () => {
 
   /* Worker = app de captura; Zoomable = plataforma. PE Echo planta el caso H2
      (25 WTG, ~96 % en Worker, 5 en Zoomable → 19 atrapadas en t2). */
-  const L = ["Parque\tNombre WTG\tFecha de Inspección\tWorker\tZoomable\tFecha Reporte\tIngreso WTG\tSalida WTG\tStand by\tEquipo\tLatitud\tLongitud\tObservaciones"];
-  const add = (p, w, di, dw, dz, dr, hi, ho, sb, eq, ob) => {
+  /* Traslado, inicio y salida de parque alimentan la pestaña Jornada. Sin ellas
+     ese análisis queda vacío, así que el ejemplo no mostraría la mitad de lo
+     que hace la herramienta.
+
+     El primer traslado de cada jornada es la entrada al parque (larga); los
+     siguientes son saltos entre máquinas (minutos). Eso reproduce el hallazgo
+     real: la entrada concentra el grueso del desplazamiento. */
+  const jornada = {};                    // parque|fecha → nº de turbina del día
+  const mmss = m => Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0");
+
+  const L = ["Parque\tNombre WTG\tFecha de Inspección\tWorker\tZoomable\tFecha Reporte" +
+             "\tInicio de actividades\tTras. WTG\tIngreso WTG\tSalida WTG\tSalida de parque" +
+             "\tStand by\tPala Inspeccionada\tTipo\tEquipo\tLatitud\tLongitud\tObservaciones"];
+
+  const add = (p, w, di, dw, dz, dr, hi, ho, sb, eq, ob, tipo) => {
     idx[p] = (idx[p] || 0);
     const [la, lo] = coord(p, idx[p]++);
-    L.push([p, w, dm(di),
-            dw == null ? "" : (dw === true ? "sí" : dm(dw)),
-            dz == null ? "" : dm(dz),
-            dr == null ? "" : dm(dr),
-            hi, ho, sb, eq, la, lo, ob].join("\t"));
+    const fecha = dm(di);
+    const k = p + "|" + fecha;
+    const nEnDia = (jornada[k] = (jornada[k] || 0) + 1);
+
+    const sbMin = (() => { const m = String(sb).match(/^(\d+):(\d{2})$/); return m ? +m[1]*60 + +m[2] : 0; })();
+    // Primera del día: entrada al parque. Si hubo standby, queda dentro del
+    // traslado — que es exactamente el defecto que la herramienta detecta.
+    const tras = nEnDia === 1 ? 62 + (idx[p] % 25) + sbMin : 4 + (idx[p] % 7);
+
+    return L.push([
+      p, w, fecha,
+      dw == null ? "" : (dw === true ? "sí" : dm(dw)),
+      dz == null ? "" : dm(dz),
+      dr == null ? "" : dm(dr),
+      "08:00", mmss(tras), hi, ho, "17:00",
+      sb, tipo === "interna" ? "3" : "", tipo || "externa",
+      eq, la, lo, ob
+    ].join("\t"));
   };
 
   // Sitio cerrado, reporte dentro del plazo
@@ -7828,7 +7898,32 @@ $("#btnDemo").onclick = () => {
       "0:00", "Equipo 1",
       enWorker && !enZoom ? "capturada en Worker, pendiente de subida a Zoomable" : "");
   }
-  L.push(["TOTAL", "", "", "", "", "", "", "", "", "", "", "", ""].join("\t"));
+  /* PE Foxtrot · inspección interna. Tres palas por turbina, jornadas largas y
+     una curva de aprendizaje visible: de ~5 h por máquina a ~3 h en un mes.
+     Sin esto el estimador de campaña y la curva no tendrían con qué trabajar. */
+  ZONAS["PE Foxtrot"] = [-37.62, -72.40];
+  const INTERNA = [
+    [34, "01", 9, 15], [33, "02", 9, 14], [30, "03", 9, 14], [29, "09", 9, 15],
+    [23, "04", 9, 14], [22, "20", 9, 13], [16, "05", 9, 12], [16, "19", 12, 15],
+    [15, "18",  9, 15], [10, "07", 9, 11], [10, "06", 11, 14],
+    [ 4, "16",  9, 12], [ 4, "15", 12, 14], [ 3, "17", 9, 14]
+  ];
+  for (const [dias, wtg, h0, h1] of INTERNA) {
+    add("PE Foxtrot", "WTG " + wtg, dias, dias - 1, dias > 20 ? dias - 12 : null, null,
+        String(h0).padStart(2, "0") + ":00", String(h1).padStart(2, "0") + ":30",
+        "0:00", "Equipo 3", "", "interna");
+  }
+  // Jornadas perdidas completas: la mitad son planificables, no clima.
+  const PERDIDAS = [
+    [26, "STANDBY POR RENOVACION GWO"], [25, "STANDBY POR RENOVACION GWO"],
+    [24, "STANDBY POR RENOVACION GWO"], [19, "CURSO MANEJO DEFENSIVO"],
+    [11, "STANDBY POR CLIENTE"],        [ 9, "STANDBY POR TORMENTA ELECTRICA"]
+  ];
+  for (const [d, obs] of PERDIDAS) {
+    add("PE Foxtrot", "", d, null, null, null, "", "", "8:00", "Equipo 3", obs, "interna");
+  }
+
+  L.push(new Array(18).fill("").map((_, i) => i === 0 ? "TOTAL" : "").join("\t"));
 
   ta.value = L.join("\n");
   cargar(ta.value);
@@ -7902,6 +7997,7 @@ const COMANDOS = [
     g: "Ir a", n: t.etq, k: i < 9 ? String(i + 1) : "",
     f: () => activarTab($("#tab-" + t.id), true)
   })),
+  { g: "Ayuda", n: "Ver el recorrido guiado", f: () => abrirTour(true) },
   { g: "Datos", n: "Cargar datos de ejemplo", f: () => $("#btnDemo").click() },
   { g: "Datos", n: "Limpiar todo", f: () => $("#btnClear").click() },
   { g: "Informe", n: "Copiar el informe", f: () => { activarTab($("#tab-informe"), false); setTimeout(() => $("#btnCopy") && $("#btnCopy").click(), 40); } },
@@ -8038,18 +8134,133 @@ if (CLIMA.sitios.length) traerPronostico();
 ["optSla", "optWarn"].forEach(id =>
   $("#" + id).addEventListener("input", () => { if (!ESTADO) { pintarRegla(); armarParque(); } }));
 
-// ?demo carga el ejemplo solo: sirve para compartir un enlace que se explica solo.
-// ?tab=<id> abre una pestaña concreta, para enlazar directo a un hallazgo.
-if (/(^|[?&])demo(=|&|$)/.test(location.search)) {
-  $("#btnDemo").click();
-  const ban = $("#demoBanner");
-  if (ban) {
-    ban.hidden = false;
-    ban.style.display = "flex";
-    const x = $("#demoBannerX");
-    if (x) x.onclick = () => { ban.hidden = true; ban.style.display = "none"; };
+/* ═══════════════════════════════════════════════════════════════════
+   RECORRIDO GUIADO
+
+   Una pantalla llena de números no se explica sola. El recorrido señala
+   qué es cada cosa una sola vez; después no vuelve a aparecer, y se
+   puede repetir desde la paleta de comandos.
+   ═══════════════════════════════════════════════════════════════════ */
+
+const TOUR = [
+  { sel: "#raw", titulo: "Aquí van tus datos",
+    txt: "Pega el detalle desde la planilla con Ctrl+V, o arrastra un .csv o .xlsx. " +
+         "Nada sale de este navegador: todo se calcula aquí." },
+  { sel: "#mapGrid", titulo: "Las columnas se reconocen solas",
+    txt: "Verde quiere decir que se detectó sin ayuda. Si alguna quedó mal, la corriges " +
+         "aquí y todo se recalcula al instante." },
+  { sel: "#preview", titulo: "Comprueba antes de creer",
+    txt: "Las tres primeras filas ya interpretadas. Si una fecha o un identificador se ve " +
+         "raro aquí, el mapeo está mal y conviene arreglarlo antes de mirar ningún número." },
+  { sel: "#farmBox", titulo: "El parque, de un vistazo",
+    txt: "Una turbina por WTG. La velocidad de giro es el dato: a pleno si llegó a la " +
+         "plataforma, frenando mientras espera, detenida al vencer." },
+  { sel: "#readouts", titulo: "Las cifras se pueden abrir",
+    txt: "Las subrayadas con puntos se despliegan y muestran las filas que las produjeron, " +
+         "con su número de fila real en tu planilla." },
+  { sel: "#tabs", titulo: "Nueve vistas del mismo dato",
+    txt: "Auditoría encuentra los errores; Subidas separa tu tiempo del proveedor; " +
+         "Proyección dice qué vence primero. Con las teclas 1 a 9 saltas entre ellas." },
+  { sel: "#cfg", titulo: "Ajústalo a tu gusto",
+    txt: "Tema, color de acento, densidad de tablas y el parque en movimiento. " +
+         "Con Ctrl+K se abre la paleta de comandos, que lo alcanza todo." }
+];
+
+let tourPaso = 0;
+
+function pintarTour() {
+  const capa = $("#tourCapa"), foco = $("#tourFoco"), caja = $("#tourCaja");
+  // Se salta lo que esté oculto: el recorrido no debe apuntar a la nada.
+  while (tourPaso < TOUR.length) {
+    const el = $(TOUR[tourPaso].sel);
+    if (el && el.offsetParent !== null && el.getBoundingClientRect().height > 4) break;
+    tourPaso++;
+  }
+  if (tourPaso >= TOUR.length) { cerrarTour(true); return; }
+
+  const p = TOUR[tourPaso];
+  const el = $(p.sel);
+  el.scrollIntoView({ block: "center", behavior: REDUCIR ? "auto" : "smooth" });
+
+  setTimeout(() => {
+    const r = el.getBoundingClientRect();
+    const m = 6;
+    foco.style.left = (r.left - m) + "px";
+    foco.style.top = (r.top - m) + "px";
+    foco.style.width = (r.width + m * 2) + "px";
+    foco.style.height = (r.height + m * 2) + "px";
+
+    caja.innerHTML =
+      `<div class="paso">Paso ${tourPaso + 1} de ${TOUR.length}</div>
+       <h4>${esc(p.titulo)}</h4>
+       <p>${esc(p.txt)}</p>
+       <div class="pie">
+         <button class="go" id="tourSig">${tourPaso === TOUR.length - 1 ? "Entendido" : "Siguiente"}</button>
+         <button id="tourFin">Saltar</button>
+         <span class="n">${tourPaso + 1}/${TOUR.length}</span>
+       </div>`;
+
+    // Debajo del elemento, o encima si no cabe.
+    const alto = 190;
+    const abajo = r.bottom + 14;
+    caja.style.top = (abajo + alto > innerHeight ? Math.max(12, r.top - alto - 14) : abajo) + "px";
+    caja.style.left = Math.min(innerWidth - 356, Math.max(12, r.left)) + "px";
+
+    $("#tourSig").onclick = () => { tourPaso++; pintarTour(); };
+    $("#tourFin").onclick = () => cerrarTour(true);
+    $("#tourSig").focus();
+  }, REDUCIR ? 0 : 260);
+}
+
+function abrirTour(desdeCero) {
+  if (desdeCero) tourPaso = 0;
+  $("#tourCapa").hidden = false;
+  pintarTour();
+}
+
+function cerrarTour(recordar) {
+  $("#tourCapa").hidden = true;
+  if (recordar) {
+    try { localStorage.setItem("tablero-tour", "visto"); } catch (e) { /* privado */ }
   }
 }
+
+/* El ejemplo arranca solo. Una página en blanco no enseña nada: con los datos
+   cargados se ven las nueve pestañas, el parque en movimiento y la regla de
+   antigüedad sin que nadie tenga que buscar un botón.
+
+   Se respeta la decisión del usuario: si limpió, no vuelve. Y `?demo=no` lo
+   desactiva para enseñar el estado vacío a propósito. */
+function mostrarBannerDemo() {
+  const ban = $("#demoBanner");
+  if (!ban) return;
+  ban.hidden = false;
+  ban.style.display = "flex";
+  const x = $("#demoBannerX");
+  if (x) x.onclick = () => { ban.hidden = true; ban.style.display = "none"; };
+}
+
+const demoPedido = /(^|[?&])demo(=|&|$)/.test(location.search)
+                && !/[?&]demo=no\b/.test(location.search);
+let demoLimpiado = false;
+try { demoLimpiado = localStorage.getItem("tablero-demo-limpiado") === "1"; } catch (e) { /* privado */ }
+
+if (demoPedido || (!demoLimpiado && !/[?&]demo=no\b/.test(location.search))) {
+  $("#btnDemo").click();
+  mostrarBannerDemo();
+
+  // El recorrido, solo la primera visita y con los datos ya en pantalla.
+  let tourVisto = true;
+  try { tourVisto = localStorage.getItem("tablero-tour") === "visto"; } catch (e) { /* privado */ }
+  if (!tourVisto) setTimeout(() => abrirTour(true), 900);
+}
+
+addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("#tourCapa").hidden) { e.preventDefault(); cerrarTour(true); }
+});
+addEventListener("resize", () => { if (!$("#tourCapa").hidden) pintarTour(); });
+
+// ?tab=<id> abre una pestaña concreta, para enlazar directo a un hallazgo.
 const pedida = (location.search.match(/[?&]tab=([a-z]+)/) || [])[1];
 if (pedida && $("#tab-" + pedida)) activarTab($("#tab-" + pedida), true);
 
