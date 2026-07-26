@@ -376,6 +376,8 @@ eq("formato condicional aplicado", ESCRITO["_Errores:reglas"], 3);
     const cab = rows.find(r => r[0] === "Parque");
     eq("cabecera Atrap. t2", cab && cab.indexOf("Atrap. t2") >= 0, true);
     eq("cabecera Score t2", cab && cab.indexOf("Score t2") >= 0, true);
+    const prio = rows.find(r => r[0] === "Prioridad de subida (t2)");
+    eq("bloque prioridad subida", !!prio, true);
   }
 }
 

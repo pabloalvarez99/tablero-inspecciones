@@ -31,7 +31,7 @@ const localStorage = {
 src += `
 globalThis.__M = {
   centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS, tamanoPinPais,
-  vientoMedioRegion,
+  vientoMedioRegion, colorVientoClase,
   consultaOverpassViento, parsearOverpass, OVERPASS_URLS,
   haversineM, desfaseOsmDemo, centroidePts, reanclarLayout,
   aplicarOffsetTurbinas, aplicarOffsetsGuardados,
@@ -129,6 +129,9 @@ console.log("— viento medio regional (proxy GWA) —");
   const rV = M.resumenParque(pV);
   eq("resumen lleva vientoMs", rV.vientoMs >= 10, true);
   eq("resumen vientoEtq", /m\/s/.test(rV.vientoEtq), true);
+  eq("color muy_alto", !!M.colorVientoClase("muy_alto"), true);
+  eq("color alto", !!M.colorVientoClase("alto"), true);
+  eq("color medio sin halo", M.colorVientoClase("medio"), null);
 }
 
 {

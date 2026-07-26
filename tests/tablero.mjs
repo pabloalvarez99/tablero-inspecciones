@@ -70,7 +70,7 @@ globalThis.__T = {
   csvPronosticoDual, instantaneaClima, contrastarInstantaneasClima,
   parseWorker, enAppCaptura, estacionCadena, resumenHuecoT2, csvHuecoT2,
   scoreDesatascarT2, rankingDesatascarT2, textoRankingT2, informeHuecoT2Html,
-  diffInstantaneas,
+  diffInstantaneas, scoreTotalT2,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
@@ -816,6 +816,24 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("diff titulo desatrasco", /hueco t2 bajó|desatrasc/i.test(dif.titulo), true);
   eq("diff Echo mejoró t2", dif.porParque.find(p => p.parque === "PE Echo").dT2, -11);
   eq("diff basura", T.diffInstantaneas(null, snapB).ok, false);
+
+  // Instantánea v2 + score total
+  eq("scoreTotal 0 vacío", T.scoreTotalT2([]), 0);
+  eq("scoreTotal suma", T.scoreTotalT2([{ scoreT2: 10.5 }, { scoreT2: 2 }]), 12.5);
+  const snapV2a = {
+    v: 2, fecha: "2026-07-01", sla: 14, edad: 10,
+    tot: { wtg: 10, zoom: 2, pend: 8, atrapadaT2: 6, scoreT2: 40, venc: 2, porVencer: 1, reinsp: 0, standby: 0 },
+    parques: [{ p: "A", t: "", n: 10, z: 2, d: 8, a: 6, sc: 40 }]
+  };
+  const snapV2b = {
+    v: 2, fecha: "2026-07-10", sla: 14, edad: 8,
+    tot: { wtg: 10, zoom: 6, pend: 4, atrapadaT2: 3, scoreT2: 15, venc: 1, porVencer: 1, reinsp: 0, standby: 0 },
+    parques: [{ p: "A", t: "", n: 10, z: 6, d: 4, a: 3, sc: 15 }]
+  };
+  const dif2 = T.diffInstantaneas(snapV2a, snapV2b);
+  eq("diff v2 ok", dif2.ok, true);
+  eq("diff v2 score bajó", dif2.dScore, -25);
+  eq("diff v1 sigue ok", T.diffInstantaneas(snapA, snapB).ok, true);
 }
 
 console.log("— informe en markdown y HTML con heatmap —");

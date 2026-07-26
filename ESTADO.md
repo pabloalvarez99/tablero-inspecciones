@@ -4,52 +4,46 @@
 
 | URL | Qué |
 |-----|-----|
-| https://tablero-iner.vercel.app | Tablero (intentar redeploy; free tier intermitente) |
-| `?demo&tab=avance` | Ranking t2 + copiar |
-| `?demo&tab=subidas` | PE Echo · informe HTML t2 |
-| `?demo` + comparar instantánea | Diff con **Δ t2** por parque |
-| mapa-3d · Vista país | Tamaño % atrasadas · tooltip **viento ~m/s regional** |
+| https://tablero-iner.vercel.app | Tablero (redeploy si el cupo free lo permite) |
+| `?demo&tab=subidas` | PE Echo · Compartir t2 / informe HTML |
+| `?demo` + Guardar/Comparar instantánea | **v2** con scoreT2 y prioridad |
+| mapa-3d | Halo celeste = viento regional alto/muy alto |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 543 ok (272 tablero + 116 sheets + 84 mapa + 17 checklist + 33 xlsx + 21 clima)
+→ 552 ok (277 tablero + 117 sheets + 87 mapa + 17 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- Free Vercel: a veces OK, a veces `api-deployments-free-per-day`.
-- **Copiar `Codigo.gs`**: columnas t2/score en hoja resumen.
+- Free Vercel intermitente (`api-deployments-free-per-day`).
+- **Copiar `Codigo.gs`**: bloque «Prioridad de subida (t2)» en hoja resumen.
 
-## Entregado (#48–51)
+## Entregado (#48–53)
 
 | # | Mejora |
 |---|--------|
-| 48 | Ranking score t2 + coropleto tamaño pin |
-| 49 | Informe HTML hueco t2 + score GS |
-| 50 | Copiar ranking + filtro solo atrasadas |
-| 51 | **diffInstantaneas** (Δ t2) · resumen GS con score · **vientoMedioRegion** proxy GWA |
-| 52 | Selector de parques: **subtotal atrasadas por región** en optgroups |
+| 48–52 | Ranking t2, coropleto pin, HTML t2, copiar, filtro, diff Δt2, GWA proxy, optgroup región |
+| 53 | **Instantánea v2** (scoreT2 + top prioridad) · **Compartir t2** · halo viento pin · bloque GS prioridad |
 
 ## Siguiente cola
 
-1. GeoTIFF/API GWA punto a punto  
-2. Share API informe t2 móvil  
-3. Instantánea v2 con scoreT2 total  
-
+1. GWA punto a punto (tiles/API)  
+2. Instantánea exportada también desde Avance (botón)  
+3. Filtro mapa por clase de viento  
 
 ### Ideas nuevas
 
-1. Semáforo de viento regional junto al pin (clase alto/medio sin ampliar tamaño).  
-2. Instantánea v2 con scoreT2 total en `tot`.  
-3. Hoja GS «Prioridad subida» solo ranking t2.
+1. Delta de score t2 en asunto del correo GS (`sc 40→15`).  
+2. Badge «viento alto» en ficha de parque 3D.  
+3. Export ranking t2 a `.tsv` para pegar en Sheets.
 
 ### API / fuente
 
-- Open-Meteo · Overpass — en uso.  
-- Proxy regional GWA-like en mapa (estático, sin red).  
-- Siguiente real: **Global Wind Atlas** tiles o DTU API.
+- Open-Meteo · Overpass · proxy GWA regional estático.  
+- Siguiente: **Global Wind Atlas** tiles o DTU.
 
 ```bash
 cd C:\Users\Administrator\Desktop\tablero-iner

@@ -620,6 +620,16 @@ function tamanoPinPais(pctAtraso) {
   return { px, scale, pct: p };
 }
 
+/**
+ * Color de acento por clase de viento regional (proxy GWA).
+ * No sustituye el color de estado de subida: es un anillo interior sutil.
+ */
+function colorVientoClase(clase) {
+  if (clase === "muy_alto") return "#7dd3fc"; // celeste intenso
+  if (clase === "alto") return "#a5b4fc";      // índigo suave
+  return null; // medio: sin anillo extra
+}
+
 /** Bounds de Chile continental + Magallanes para enmarcar la vista país. */
 const CHILE_BOUNDS = { north: -17.5, south: -56.0, west: -76.0, east: -66.5 };
 
@@ -1828,6 +1838,7 @@ function colocarPinsPais() {
     if (soloAtr && !(r.atrasadas > 0)) continue;
     const col = colorEstado(r.estado);
     const tam = tamanoPinPais(r.pctAtraso);
+    const colViento = colorVientoClase(r.vientoClase);
     const pos = { lat: r.lat, lng: r.lon };
     bounds.extend(pos);
     nPins++;
@@ -1837,12 +1848,13 @@ function colocarPinsPais() {
     let m;
     if (avanzados) {
       const punto = document.createElement("div");
-      // Tamaño ∝ % atrasadas (coropleto). Anillo celeste = ancla OSM.
+      // Tamaño ∝ % atrasadas. Anillo OSM = re-ancla; halo = viento regional alto.
       const rad = Math.round(tam.px / 2);
+      const haloV = colViento ? `,0 0 0 3px ${colViento}88` : "";
       punto.style.cssText =
         `min-width:${tam.px}px;height:${tam.px}px;padding:0 5px;border-radius:${rad}px;background:${col};` +
         `border:${anclado ? "2.5px solid #9ec5ff" : "2px solid #0A0E13"};` +
-        `box-shadow:0 2px 8px rgba(0,0,0,.55)${anclado ? ",0 0 0 2px rgba(158,197,255,.35)" : ""};cursor:pointer;` +
+        `box-shadow:0 2px 8px rgba(0,0,0,.55)${anclado ? ",0 0 0 2px rgba(158,197,255,.35)" : ""}${haloV};cursor:pointer;` +
         `display:flex;align-items:center;justify-content:center;` +
         `font:700 ${tam.px >= 28 ? 11 : 10}px/1 system-ui,sans-serif;color:#0A0E13;position:relative`;
       punto.textContent = r.etiquetaPin || String(r.total);

@@ -2794,6 +2794,7 @@ function render() {
       <p class="note" style="margin-top:0">
         <button type="button" id="btnCsvHuecoT2" style="font-size:12px">Exportar hueco t2 .csv</button>
         <button type="button" id="btnHtmlHuecoT2" style="font-size:12px;margin-left:6px" title="HTML autocontenido para el canal de subidas">Informe t2 .html</button>
+        <button type="button" id="btnShareHuecoT2" style="font-size:12px;margin-left:6px" title="Compartir ranking o HTML (Web Share si el navegador lo permite)">Compartir t2</button>
         (sin observaciones ni personas)
       </p>`;
     }
@@ -2861,6 +2862,30 @@ function render() {
     btnHtmlHueco.onclick = () => {
       const html = informeHuecoT2Html(ESTADO.filas, ESTADO.met, ESTADO.opt);
       bajar(`hueco-t2-${isoDia(new Date()) || "hoy"}.html`, html, "text/html");
+    };
+  }
+  const btnShareT2 = $("#btnShareHuecoT2");
+  if (btnShareT2) {
+    btnShareT2.onclick = async () => {
+      const txt = textoRankingT2(ESTADO.met.resumen, ESTADO.opt.sla);
+      const titulo = "Prioridad de subida t2 · " + (isoDia(new Date()) || "");
+      try {
+        if (navigator.share) {
+          // Preferir texto plano del ranking (cabe en WhatsApp/Teams).
+          await navigator.share({ title: titulo, text: txt });
+        } else {
+          await navigator.clipboard.writeText(txt);
+          btnShareT2.textContent = "Copiado";
+          setTimeout(() => { btnShareT2.textContent = "Compartir t2"; }, 2200);
+        }
+      } catch (e) {
+        // Usuario canceló share o sin clipboard.
+        try {
+          await navigator.clipboard.writeText(txt);
+          btnShareT2.textContent = "Copiado";
+          setTimeout(() => { btnShareT2.textContent = "Compartir t2"; }, 2200);
+        } catch (e2) { /* ignorar */ }
+      }
     };
   }
 
@@ -3254,7 +3279,7 @@ function render() {
     r.onload = () => {
       try {
         const prev = JSON.parse(r.result);
-        if (!prev || prev.v !== 1) throw new Error("formato");
+        if (!prev || (prev.v !== 1 && prev.v !== 2)) throw new Error("formato");
         COMPARA = prev; render();
       } catch (err) {
         $("#copyMsg").textContent = "Ese archivo no es una instantánea de este tablero.";
@@ -3406,19 +3431,30 @@ function render() {
 
 let COMPARA = null;
 
+/** Suma de scores de desatasco (prioridad global de subida). */
+function scoreTotalT2(resumen) {
+  return Math.round(((resumen || []).reduce((s, r) => s + (r.scoreT2 || 0), 0)) * 100) / 100;
+}
+
 function instantanea() {
   const { met, opt } = ESTADO;
   const H = hoy();
+  const rank = rankingDesatascarT2(met.resumen, opt.sla);
   return {
-    v: 1,
+    v: 2,
     fecha: `${H.getFullYear()}-${String(H.getMonth() + 1).padStart(2, "0")}-${String(H.getDate()).padStart(2, "0")}`,
     sla: opt.sla,
     tot: {
       wtg: met.totWtg, zoom: met.totZoom, pend: met.totPend,
       atrapadaT2: met.totAtrapadaT2 || 0,
+      scoreT2: scoreTotalT2(met.resumen),
       venc: met.buckets[3].wtg.length, porVencer: met.buckets[2].wtg.length,
       reinsp: met.reinspecciones, standby: Math.round(met.totStandby)
     },
+    // Top 5 de prioridad (sin filas ni personas).
+    prioridadT2: rank.slice(0, 5).map(r => ({
+      p: r.parque, a: r.atrapadaT2, med: r.medDiasT2, sc: r.score
+    })),
     edad: met.pendientes.length
       ? Math.round(met.pendientes.reduce((a, p) => a + p.dias, 0) / met.pendientes.length) : 0,
     parques: met.resumen.map(r => ({
@@ -3430,18 +3466,19 @@ function instantanea() {
 }
 
 /**
- * Diff puro entre dos instantáneas v1 (sin DOM).
- * Incluye delta de atrapadas t2 y ranking de parques donde el hueco creció.
+ * Diff puro entre dos instantáneas v1/v2 (sin DOM).
+ * Incluye delta de atrapadas t2, score total y ranking de parques donde el hueco creció.
  */
 function diffInstantaneas(prev, act) {
-  if (!prev || !act || prev.v !== 1) {
-    return { ok: false, mensaje: "Instantánea no válida (se espera v1 del tablero)." };
+  if (!prev || !act || (prev.v !== 1 && prev.v !== 2)) {
+    return { ok: false, mensaje: "Instantánea no válida (se espera v1 o v2 del tablero)." };
   }
   const d = (a, b) => (b == null ? 0 : b) - (a == null ? 0 : a);
   const tP = prev.tot || {}, tA = act.tot || {};
   const dPend = d(tP.pend, tA.pend);
   const dVenc = d(tP.venc, tA.venc);
   const dT2 = d(tP.atrapadaT2, tA.atrapadaT2);
+  const dScore = d(tP.scoreT2, tA.scoreT2);
   const dEdad = d(prev.edad, act.edad);
   const dZoom = d(tP.zoom, tA.zoom);
   let titulo;
@@ -3473,7 +3510,7 @@ function diffInstantaneas(prev, act) {
   return {
     ok: true,
     titulo,
-    dPend, dVenc, dT2, dEdad, dZoom,
+    dPend, dVenc, dT2, dScore, dEdad, dZoom,
     porParque, empeoraronT2, mejoraronT2,
     fechaPrev: prev.fecha, fechaAct: act.fecha,
     slaCambio: prev.sla !== act.sla
@@ -3491,11 +3528,16 @@ function pintarComparacion() {
 
   const dif = diffInstantaneas(prev, act);
   const dPend = dif.dPend, dVenc = dif.dVenc, dEdad = dif.dEdad, dT2 = dif.dT2;
+  const dScore = dif.dScore || 0;
+  const scPrev = prev.tot.scoreT2 != null ? prev.tot.scoreT2 : "—";
+  const scAct = act.tot.scoreT2 != null ? act.tot.scoreT2 : "—";
 
   return `<div class="callout ${dT2 > 0 || dPend > 0 || dVenc > 0 ? "c" : ""}">
       <strong>${esc(dif.titulo)}</strong> Comparado con la instantánea del ${esc(prev.fecha)}:
-      pendientes ${dPend > 0 ? "+" : ""}${dPend}, atrapadas t2 ${dT2 > 0 ? "+" : ""}${dT2},
-      vencidas ${dVenc > 0 ? "+" : ""}${dVenc},
+      pendientes ${dPend > 0 ? "+" : ""}${dPend}, atrapadas t2 ${dT2 > 0 ? "+" : ""}${dT2}` +
+      (prev.tot.scoreT2 != null || act.tot.scoreT2 != null
+        ? `, score t2 ${dScore > 0 ? "+" : ""}${Math.round(dScore * 100) / 100}` : "") +
+      `, vencidas ${dVenc > 0 ? "+" : ""}${dVenc},
       y la antigüedad media de la cola ${dEdad === 0 ? "no se movió" :
         (dEdad > 0 ? `envejeció ${dEdad} día(s)` : `bajó ${-dEdad} día(s)`)}.
       ${prev.sla !== act.sla ? ` <em>Ojo: el límite cambió de ${prev.sla} a ${act.sla} días.</em>` : ""}
@@ -3506,6 +3548,7 @@ function pintarComparacion() {
        ["En plataforma", prev.tot.zoom, act.tot.zoom, sig(d(prev.tot.zoom, act.tot.zoom))],
        ["Pendientes", prev.tot.pend, act.tot.pend, sig(dPend, true)],
        ["Atrapadas t2", prev.tot.atrapadaT2 || 0, act.tot.atrapadaT2 || 0, sig(dT2, true)],
+       ["Score t2 (suma)", scPrev, scAct, (prev.tot.scoreT2 != null || act.tot.scoreT2 != null) ? sig(dScore, true) : "—"],
        ["Vencidas", prev.tot.venc, act.tot.venc, sig(dVenc, true)],
        ["Por vencer", prev.tot.porVencer, act.tot.porVencer, sig(d(prev.tot.porVencer, act.tot.porVencer), true)],
        ["Reinspecciones", prev.tot.reinsp, act.tot.reinsp, sig(d(prev.tot.reinsp, act.tot.reinsp), true)],
@@ -4340,6 +4383,18 @@ function informe() {
   if (met.totAtrapadaT2) {
     L.push(`| Atrapadas en t2 (captura → plataforma) | ${met.totAtrapadaT2} |`);
     if (met.totSinCaptura) L.push(`| Inspeccionadas sin app de captura | ${met.totSinCaptura} |`);
+    const scTot = scoreTotalT2(met.resumen);
+    if (scTot) L.push(`| Score t2 (suma desatasco) | ${scTot} |`);
+    const rk = rankingDesatascarT2(met.resumen, opt.sla).slice(0, 8);
+    if (rk.length) {
+      L.push(``, `## Prioridad de subida (t2)`, ``);
+      L.push(`Score = atrapadas × (1 + mediana días / ${opt.sla}).`, ``);
+      L.push(`| # | Parque | Atrapadas | Med. días | Score |`, `|---:|---|---:|---:|---:|`);
+      rk.forEach((r, i) => {
+        L.push(`| ${i + 1} | ${r.parque} | ${r.atrapadaT2} | ${r.medDiasT2 != null ? r.medDiasT2 : "—"} | ${r.score} |`);
+      });
+      L.push(``);
+    }
   }
   L.push(`| Vencidas (${opt.sla}+ días) | ${met.buckets[3].wtg.length} |`);
   L.push(`| Por vencer (8–${opt.sla - 1} días) | ${met.buckets[2].wtg.length} |`);

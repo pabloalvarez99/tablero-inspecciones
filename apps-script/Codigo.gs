@@ -902,6 +902,21 @@ function construirResumen() {
     m.totPend, fHoras_(m.totStandby)
   ]);
 
+  // Bloque compacto: solo parques con atrapadas, orden de desatasco.
+  const prio = orden.filter(function (r) { return (r.atrapadaT2 || 0) > 0; });
+  if (prio.length) {
+    filas.push(['', '', '', '', '', '', '', '']);
+    filas.push(['Prioridad de subida (t2)', '', '', '', '', '', '', '']);
+    filas.push(['#', 'Parque', 'Atrapadas', 'Med. días', 'Score', '', '', '']);
+    prio.slice(0, 20).forEach(function (r, i) {
+      filas.push([
+        i + 1, r.parque, r.atrapadaT2 || 0,
+        r.medDiasT2 != null ? r.medDiasT2 : '',
+        r.scoreT2 || 0, '', '', ''
+      ]);
+    });
+  }
+
   filas.push(['', '', '', '', '', '', '', '']);
   filas.push(['Antigüedad de lo pendiente', '', '', '', '', '', '', '']);
   filas.push(['Tramo', 'Turbinas', 'Parques', '', '', '', '', '']);
