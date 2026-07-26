@@ -31,7 +31,7 @@ const localStorage = {
 src += `
 globalThis.__M = {
   centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS, tamanoPinPais,
-  vientoMedioRegion, colorVientoClase, debeMostrarPinPais,
+  vientoMedioRegion, vientoMedioPunto, vientoDeParque, colorVientoClase, debeMostrarPinPais,
   consultaOverpassViento, parsearOverpass, OVERPASS_URLS,
   haversineM, desfaseOsmDemo, centroidePts, reanclarLayout,
   aplicarOffsetTurbinas, aplicarOffsetsGuardados,
@@ -118,6 +118,35 @@ console.log("— viento medio regional (proxy GWA) —");
   eq("Biobío medio", bio.clase, "medio");
   eq("etq tiene m/s", /m\/s/.test(ant.etq), true);
   eq("fuente declara proxy", /proxy|GWA/i.test(ant.fuente), true);
+
+console.log("— viento por coordenadas (proxy punto) —");
+{
+  const mag = M.vientoMedioPunto(-53.1, -70.9);
+  eq("Punta Arenas muy_alto", mag && mag.clase, "muy_alto");
+  const ant = M.vientoMedioPunto(-23.6, -70.4);
+  eq("Antofagasta costa alto", ant && ant.clase, "alto");
+  const bio = M.vientoMedioPunto(-37.5, -72.5);
+  eq("Biobío medio", bio && bio.clase, "medio");
+  eq("fuera de Chile null", M.vientoMedioPunto(40, -3), null);
+  eq("NaN null", M.vientoMedioPunto(NaN, -70), null);
+  // Preferencia: valor fijo del parque gana a coords.
+  const fijo = M.vientoDeParque({ vientoMs: 9.1, vientoClase: "alto", vientoEtq: "9.1 m/s" }, -53, -70);
+  eq("vientoDeParque respeta fijo", fijo.ms, 9.1);
+  const porCoord = M.vientoDeParque({ region: "desconocida" }, -53.1, -70.9);
+  eq("vientoDeParque usa punto", porCoord.clase, "muy_alto");
+  const porReg = M.vientoDeParque({ region: "Negrete · Biobío" }, null, null);
+  eq("vientoDeParque cae a región", porReg.clase, "medio");
+  // resumenParque con coords de Magallanes sin región útil
+  const rP = M.resumenParque({
+    nombre: "PE Austral", region: "",
+    turbinas: [
+      { estado: "pend", dias: 5, lat: -52.4, lon: -71.2 },
+      { estado: "ok", dias: 0, lat: -52.41, lon: -71.21 }
+    ]
+  });
+  eq("resumen usa punto Magallanes", rP.vientoClase, "muy_alto");
+  eq("resumen declara fuente punto", /coordenadas|punto/i.test(rP.vientoFuente || ""), true);
+}
 
   const pV = {
     nombre: "PE Test", region: "Magallanes",

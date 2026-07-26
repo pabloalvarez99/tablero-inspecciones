@@ -225,7 +225,7 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   <dl>
     <dt>Parque</dt><dd id="fParque">—</dd>
     <dt>Estado</dt><dd id="fEstado">—</dd>
-    <dt>Viento región</dt><dd id="fViento" title="Proxy regional ~100 m (no GWA punto a punto)">—</dd>
+    <dt>Viento</dt><dd id="fViento" title="Proxy ~100 m por coordenadas del parque (o región si no hay coords). No es raster GWA.">—</dd>
     <dt>Inspección</dt><dd id="fFecha">—</dd>
     <dt>En plataforma</dt><dd id="fZoom">—</dd>
     <dt>Espera</dt><dd id="fDias">—</dd>
@@ -558,15 +558,14 @@ function resumenParque(p) {
   // Etiqueta del pin: atrasadas si hay; si no, total (parque al día).
   const etiquetaPin = atrasadas > 0 ? String(atrasadas) : String(total || 0);
   const pctAtraso = total ? Math.round(atrasadas / total * 100) : 0;
-  const v = (p && p.vientoMs != null)
-    ? { ms: p.vientoMs, etq: p.vientoEtq || (p.vientoMs + " m/s"), clase: p.vientoClase || "" }
-    : vientoMedioRegion(p && p.region);
+  const v = vientoDeParque(p, c.lat, c.lon);
   return {
     nombre: p && p.nombre || "Parque",
     region: p && p.region || "",
     desc: p && p.desc || "",
     potencia: p && p.potencia || "",
     vientoMs: v.ms, vientoEtq: v.etq, vientoClase: v.clase,
+    vientoFuente: v.fuente || "",
     estado, ok, pend, venc, total, maxDias, atrasadas, pctAtraso, etiquetaPin,
     lat: c.lat, lon: c.lon
   };
@@ -608,6 +607,74 @@ function vientoMedioRegion(region) {
     etq: ms.toFixed(1) + " m/s · " + clase.replace("_", " "),
     fuente: "proxy regional público (~100 m; no GWA punto a punto)"
   };
+}
+
+/**
+ * Proxy de viento por lat/lon (Chile). Más fino que el nombre de región cuando
+ * el parque está cerca de un límite administrativo o la región viene incompleta.
+ * Sigue sin ser raster GWA: franjas latitudinales + sesgo costero en el norte.
+ * null si las coordenadas no son usables.
+ */
+function vientoMedioPunto(lat, lon) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  // Fuera de un sobre generoso de Chile: no inventar.
+  if (lat > -16 || lat < -57 || lon > -65 || lon < -78) return null;
+
+  let ms = 6.5, clase = "medio", zona = "punto·centro-sur";
+  if (lat <= -50.5) {
+    ms = 10.5; clase = "muy_alto"; zona = "punto·Magallanes";
+  } else if (lat <= -44.5) {
+    ms = 8.2; clase = "alto"; zona = "punto·Aysén";
+  } else if (lat <= -41.0) {
+    ms = 7.2; clase = "medio"; zona = "punto·Los Lagos";
+  } else if (lat >= -26.2) {
+    // Norte grande: costa (lon más oeste) suele ser más ventosa que el interior.
+    ms = lon <= -69.8 ? 8.6 : 7.9;
+    clase = "alto";
+    zona = "punto·Norte";
+  } else if (lat >= -29.3) {
+    ms = lon <= -70.5 ? 8.1 : 7.6;
+    clase = "alto";
+    zona = "punto·Atacama";
+  } else if (lat >= -32.6) {
+    ms = lon <= -71.0 ? 7.6 : 7.2;
+    clase = "alto";
+    zona = "punto·Coquimbo";
+  } else if (lat >= -35.5) {
+    ms = 6.2; clase = "medio"; zona = "punto·Centro";
+  } else if (lat >= -38.5) {
+    ms = 6.6; clase = "medio"; zona = "punto·Biobío";
+  } else {
+    ms = 6.8; clase = "medio"; zona = "punto·Araucanía/sur";
+  }
+  return {
+    ms, clase, zona,
+    etq: ms.toFixed(1) + " m/s · " + clase.replace("_", " "),
+    fuente: "proxy por coordenadas (~100 m; no raster GWA)"
+  };
+}
+
+/**
+ * Elige el mejor proxy disponible: valor ya fijado en el parque, si no
+ * coordenadas del layout, si no nombre de región.
+ */
+function vientoDeParque(p, lat, lon) {
+  if (p && p.vientoMs != null && Number.isFinite(+p.vientoMs)) {
+    return {
+      ms: +p.vientoMs,
+      etq: p.vientoEtq || (+p.vientoMs).toFixed(1) + " m/s",
+      clase: p.vientoClase || "",
+      zona: "parque",
+      fuente: "dato del parque"
+    };
+  }
+  const porPunto = vientoMedioPunto(
+    lat != null ? lat : null,
+    lon != null ? lon : null
+  );
+  if (porPunto) return porPunto;
+  return vientoMedioRegion(p && p.region);
 }
 
 /**
