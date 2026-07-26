@@ -138,6 +138,16 @@ que divida por turbinas en vez de vuelos subestima el trabajo hecho.
 **Duración real de la inspección.** Derivada de las horas de ingreso y salida de
 turbina, que la planilla registra pero nunca resta.
 
+**Descomposición de la jornada.** La planilla calcula el traslado como hora de llegada
+a la turbina menos hora de inicio, así que **toda espera previa queda anotada como
+desplazamiento**. En un día real: traslado declarado 4:41, standby 4:25, traslado
+verdadero 0:16.
+
+Separado el standby, aparece lo que importa: **el primer traslado del día concentra el
+grueso del tiempo de desplazamiento**. Es la entrada al parque — control, subestación,
+briefing. Los saltos entre turbinas cuestan minutos. Optimizar la ruta trabaja sobre
+media hora; recortar la entrada trabaja sobre horas, todos los días.
+
 **Standby por causa.** Clasificado desde el texto libre de observaciones con reglas
 de coincidencia, sin cambiar cómo se escribe hoy. Cuando la columna de standby viene
 vacía, extrae los rangos horarios del propio texto: `09:00HS A 11:30HS` → 2:30 h.
@@ -251,6 +261,82 @@ grafías múltiples de un mismo parque y la separación entre externa e interna.
 
 Una de ellas demuestra el hallazgo del lote directamente: campaña de 20 días, latencia
 real 5 días, lectura de la planilla 25.
+
+---
+
+## Ventana de vuelo
+
+La única parte que sale a internet, y conviene entender exactamente qué manda.
+
+Consulta el pronóstico de viento, ráfaga, lluvia y visibilidad para los sitios que
+tú agregues, con umbrales que tú defines, sobre la ventana operativa de 07:00 a 18:00.
+Siete días, semáforo por día.
+
+**Qué viaja:** latitud y longitud. Nada más.
+**Qué nunca viaja:** la planilla. Ni parques, ni turbinas, ni fechas, ni personas, ni
+observaciones.
+
+Usa [Open-Meteo](https://open-meteo.com), que es gratis y no pide registro ni clave.
+Las coordenadas y los umbrales quedan en `localStorage` de ese navegador.
+
+Si prefieres que la herramienta no toque la red en absoluto, no agregues ningún sitio:
+el módulo queda inerte y el resto funciona igual.
+
+### El cruce que lo justifica
+
+El pronóstico solo no vale mucho — para eso está Windy. Lo que no existe en ninguna
+parte es **cruzarlo con la cola pendiente**:
+
+> En PE Costa hay 5 turbinas que vencen dentro de 4 días, y 3 de los próximos 4 días
+> están fuera de umbral por viento.
+
+Eso no se resuelve volando. Hay que subir lo que ya está capturado, o mover el plazo
+con el cliente. Decidirlo el lunes cuesta menos que el viernes.
+
+---
+
+## Personalización
+
+Botón de engranaje en la barra superior:
+
+| Ajuste | Opciones |
+|---|---|
+| Tema | sistema · claro · oscuro |
+| Acento | cinco colores, ajustados para ambos temas |
+| Densidad de tablas | compacta · normal · amplia |
+| Parque en movimiento | mostrar u ocultar |
+| Animación | detener el giro sin ocultar el parque |
+
+Todo se guarda solo en ese navegador.
+
+### Teclado
+
+| Tecla | Acción |
+|---|---|
+| `Ctrl+K` | paleta de comandos |
+| `1`–`9` | saltar a una pestaña |
+| `←` `→` | moverse entre pestañas cuando tienen el foco |
+| `Ctrl+P` | imprimir, con todas las pestañas en el papel |
+| `Esc` | cerrar |
+
+La paleta de comandos busca entre pestañas y acciones: copiar el informe, guardar una
+instantánea, cambiar el tema, actualizar el pronóstico.
+
+---
+
+## Comparar entre semanas
+
+**Guardar instantánea** descarga un JSON pequeño con solo conteos: turbinas,
+pendientes, vencidas, reinspecciones, standby y la antigüedad media de la cola. Sin
+filas, sin observaciones, sin nombres de personas.
+
+La próxima vez, **Comparar con instantánea** muestra los deltas:
+
+> El atraso bajó. Comparado con la instantánea del 2026-07-19: pendientes −6,
+> vencidas +1, y la antigüedad media de la cola bajó 3 días.
+
+El archivo lo guardas tú. La herramienta no almacena nada entre sesiones salvo tus
+preferencias y el mapeo de columnas.
 
 ---
 
