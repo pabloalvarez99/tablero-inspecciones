@@ -5004,6 +5004,26 @@ function packDiarioOperativo(opts) {
       : null;
     if (cr) rankDoble = filasDesdeRankingDoble(cr);
   }
+  // Estimación de cola residual (si hay ritmo en métricas).
+  let estimacion = o.estimacion || null;
+  if (!estimacion && typeof ESTADO !== "undefined" && ESTADO && ESTADO.met && ESTADO.met.ritmo) {
+    const nPend = snap.tot && snap.tot.pend != null ? snap.tot.pend : 0;
+    const e = nPend ? estimarCampana(nPend, ESTADO.met.ritmo) : null;
+    const por = estimarCampanaPorParques(ESTADO.met.resumen, ESTADO.met.ritmo);
+    if (e || (por && por.length)) {
+      estimacion = {
+        n: nPend,
+        ritmo: {
+          inicial: ESTADO.met.ritmo.inicial,
+          regimen: ESTADO.met.ritmo.regimen,
+          mejorDia: ESTADO.met.ritmo.mejorDia,
+          tasaPerdida: ESTADO.met.ritmo.tasaPerdida
+        },
+        global: e,
+        porParque: (por || []).slice(0, 20)
+      };
+    }
+  }
   return {
     ok: true,
     v: 1,
@@ -5012,6 +5032,7 @@ function packDiarioOperativo(opts) {
     contexto: ctx,
     rankingT2: rankT2 ? packRankingT2Local(rankT2, snap.fecha) : null,
     rankingDoble: rankDoble ? packRankingDobleLocal(rankDoble, snap.fecha) : null,
+    estimacion: estimacion,
     nDobleHist: (o.incluirHist !== false) ? leerNDobleHist() : null
   };
 }

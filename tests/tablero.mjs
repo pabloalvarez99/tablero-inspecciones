@@ -1200,6 +1200,12 @@ console.log("— hueco Worker → Zoomable (t2) —");
     rankT2: [{ rank: 1, parque: "A", atrapadas: 6, score: 40 }],
     rankDoble: [{ rank: 1, parque: "A", atrapadas: 6, scoreDoble: 12, doble: true }],
     conteoOsm: { fecha: "2026-07-01", filas: [{ nombre: "A", nOsm: 0, nDemo: 10, delta: -10 }] },
+    estimacion: {
+      n: 10,
+      ritmo: { inicial: 2, regimen: 4, mejorDia: 5, tasaPerdida: 0.2 },
+      global: { productivas: 4, calendario: 5, optimista: 2, pesimista: 8 },
+      porParque: [{ parque: "A", pendientes: 8, calendario: 4 }]
+    },
     incluirHist: false
   });
   eq("pack diario ok", pdA.ok, true);
@@ -1207,6 +1213,7 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("pack diario t2", pdA.rankingT2.filas.length, 1);
   eq("pack diario doble", pdA.rankingDoble.filas.length, 1);
   eq("pack diario osm", pdA.contexto.conteoOsm.n, 1);
+  eq("pack diario estimacion", pdA.estimacion && pdA.estimacion.n, 10);
   const pdB = T.packDiarioOperativo({
     snap: snapV3b,
     rankT2: [{ rank: 1, parque: "A", atrapadas: 3, score: 15 }],
