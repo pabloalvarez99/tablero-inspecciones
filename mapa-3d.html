@@ -782,6 +782,37 @@ function colorVientoClase(clase) {
 }
 
 /**
+ * Halo continuo por m/s (~100 m). Escala legible de 5.5→11 m/s:
+ * opacidad y saturación suben con el recurso; null si es débil (<6.2).
+ * Preferible a solo alto/medio cuando hay vientoMs (proxy o histórico).
+ */
+function colorVientoMs(ms) {
+  const v = +ms;
+  if (!Number.isFinite(v) || v < 6.2) return null;
+  // t ∈ [0,1] entre 6.2 y 11 m/s
+  const t = Math.max(0, Math.min(1, (v - 6.2) / (11 - 6.2)));
+  // De índigo suave → celeste intenso
+  const h = Math.round(230 - t * 25);   // 230→205
+  const s = Math.round(55 + t * 40);    // 55→95 %
+  const l = Math.round(72 - t * 12);    // 72→60 %
+  const a = Math.round((0.35 + t * 0.5) * 100) / 100; // 0.35→0.85
+  return { css: `hsla(${h},${s}%,${l}%,${a})`, t, ms: v };
+}
+
+/**
+ * Elige halo: m/s continuo si hay número; si no, clase discreta (compat).
+ * Devuelve string CSS de color o null.
+ */
+function colorHaloViento(r) {
+  if (!r) return null;
+  if (r.vientoMs != null && Number.isFinite(+r.vientoMs)) {
+    const c = colorVientoMs(+r.vientoMs);
+    return c ? c.css : null;
+  }
+  return colorVientoClase(r.vientoClase || "");
+}
+
+/**
  * Filtros de vista país (sin DOM): atrasadas y/o viento regional alto.
  * r = salida de resumenParque.
  */
@@ -2104,7 +2135,7 @@ function colocarPinsPais() {
     if (!debeMostrarPinPais(r, { soloAtrasadas: soloAtr, soloVientoAlto: soloViento })) continue;
     const col = colorEstado(r.estado);
     const tam = tamanoPinPais(r.pctAtraso);
-    const colViento = colorVientoClase(r.vientoClase);
+    const colViento = colorHaloViento(r);
     const pos = { lat: r.lat, lng: r.lon };
     bounds.extend(pos);
     nPins++;
@@ -2114,9 +2145,9 @@ function colocarPinsPais() {
     let m;
     if (avanzados) {
       const punto = document.createElement("div");
-      // Tamaño ∝ % atrasadas. Anillo OSM = re-ancla; halo = viento regional alto.
+      // Tamaño ∝ % atrasadas. Anillo OSM = re-ancla; halo = viento (escala m/s).
       const rad = Math.round(tam.px / 2);
-      const haloV = colViento ? `,0 0 0 3px ${colViento}88` : "";
+      const haloV = colViento ? `,0 0 0 3px ${colViento}` : "";
       punto.style.cssText =
         `min-width:${tam.px}px;height:${tam.px}px;padding:0 5px;border-radius:${rad}px;background:${col};` +
         `border:${anclado ? "2.5px solid #9ec5ff" : "2px solid #0A0E13"};` +
@@ -2132,7 +2163,8 @@ function colocarPinsPais() {
           "text-shadow:0 0 3px #0A0E13";
         punto.appendChild(badge);
       }
-      punto.title = r.nombre + (anclado ? " · anclado OSM" : "");
+      const vTit = r.vientoMs != null ? ` · ${(+r.vientoMs).toFixed(1)} m/s` : "";
+      punto.title = r.nombre + vTit + (anclado ? " · anclado OSM" : "");
       m = new lib.AdvancedMarkerElement({
         map: MAPA, position: pos, title: r.nombre, content: punto
       });

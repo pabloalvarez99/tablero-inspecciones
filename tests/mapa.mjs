@@ -31,7 +31,8 @@ const localStorage = {
 src += `
 globalThis.__M = {
   centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS, tamanoPinPais,
-  vientoMedioRegion, vientoMedioPunto, vientoDeParque, colorVientoClase, debeMostrarPinPais,
+  vientoMedioRegion, vientoMedioPunto, vientoDeParque, colorVientoClase, colorVientoMs, colorHaloViento,
+  debeMostrarPinPais,
   rangoAnioHistorico, urlVientoHistoricoPunto, parseVientoHistoricoPunto, claseVientoMs,
   consultaOverpassViento, parsearOverpass, OVERPASS_URLS,
   haversineM, desfaseOsmDemo, compararDensidadOsm, centroidePts, reanclarLayout,
@@ -189,6 +190,12 @@ console.log("— viento por coordenadas (proxy punto) —");
   eq("color muy_alto", !!M.colorVientoClase("muy_alto"), true);
   eq("color alto", !!M.colorVientoClase("alto"), true);
   eq("color medio sin halo", M.colorVientoClase("medio"), null);
+  eq("colorVientoMs débil null", M.colorVientoMs(5), null);
+  eq("colorVientoMs alto css", /hsla/.test((M.colorVientoMs(8.5) || {}).css || ""), true);
+  eq("colorVientoMs t mayor en 10 que 7", (M.colorVientoMs(10).t > M.colorVientoMs(7).t), true);
+  eq("halo por ms", /hsla/.test(M.colorHaloViento({ vientoMs: 9 }) || ""), true);
+  eq("halo por clase", !!M.colorHaloViento({ vientoClase: "alto" }), true);
+  eq("halo medio null", M.colorHaloViento({ vientoClase: "medio", vientoMs: 5 }), null);
 
   const rAlto = { atrasadas: 5, vientoClase: "alto" };
   const rMedio = { atrasadas: 0, vientoClase: "medio" };
