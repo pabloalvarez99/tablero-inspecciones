@@ -1755,6 +1755,9 @@ function colocarPinsPais() {
   const bounds = new google.maps.LatLngBounds();
   let nPins = 0;
 
+  const offsOsm = cargarOffsetsOsm();
+  let nAnclados = 0;
+
   for (const { p, i } of parquesFiltrados()) {
     const r = resumenParque(p);
     if (!coordOk(r.lat, r.lon)) continue;
@@ -1762,34 +1765,49 @@ function colocarPinsPais() {
     const pos = { lat: r.lat, lng: r.lon };
     bounds.extend(pos);
     nPins++;
+    const anclado = !!(p._offsetOsm || offsOsm[p.nombre]);
+    if (anclado) nAnclados++;
 
     let m;
     if (avanzados) {
       const punto = document.createElement("div");
+      // Anillo celeste = ancla OSM guardada en este navegador.
       punto.style.cssText =
         `min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:${col};` +
-        `border:2px solid #0A0E13;box-shadow:0 2px 8px rgba(0,0,0,.55);cursor:pointer;` +
+        `border:${anclado ? "2.5px solid #9ec5ff" : "2px solid #0A0E13"};` +
+        `box-shadow:0 2px 8px rgba(0,0,0,.55)${anclado ? ",0 0 0 2px rgba(158,197,255,.35)" : ""};cursor:pointer;` +
         `display:flex;align-items:center;justify-content:center;` +
-        `font:700 10px/1 system-ui,sans-serif;color:#0A0E13`;
+        `font:700 10px/1 system-ui,sans-serif;color:#0A0E13;position:relative`;
       punto.textContent = String(r.total);
-      punto.title = r.nombre;
+      if (anclado) {
+        const badge = document.createElement("span");
+        badge.textContent = "⌁";
+        badge.title = "Anclado a OSM";
+        badge.style.cssText = "position:absolute;top:-7px;right:-6px;font-size:11px;color:#9ec5ff;" +
+          "text-shadow:0 0 3px #0A0E13";
+        punto.appendChild(badge);
+      }
+      punto.title = r.nombre + (anclado ? " · anclado OSM" : "");
       m = new lib.AdvancedMarkerElement({
         map: MAPA, position: pos, title: r.nombre, content: punto
       });
     } else {
       m = new google.maps.Marker({
-        position: pos, map: MAPA, title: r.nombre,
+        position: pos, map: MAPA, title: r.nombre + (anclado ? " · anclado OSM" : ""),
         label: { text: String(r.total), color: "#0A0E13", fontSize: "10px", fontWeight: "700" },
         icon: {
           path: google.maps.SymbolPath.CIRCLE, scale: 12, fillColor: col,
-          fillOpacity: 0.95, strokeColor: "#0A0E13", strokeWeight: 2
+          fillOpacity: 0.95,
+          strokeColor: anclado ? "#9ec5ff" : "#0A0E13",
+          strokeWeight: anclado ? 3 : 2
         }
       });
     }
 
     const et = r.estado === "ok" ? "al día" : r.estado === "venc" ? "con vencidas" : "con pendientes";
     const titulo = `${r.nombre} · ${et} · ${r.ok}/${r.total} en plataforma` +
-      (r.maxDias ? ` · peor ${r.maxDias} d` : "");
+      (r.maxDias ? ` · peor ${r.maxDias} d` : "") +
+      (anclado ? " · anclado OSM" : "");
     if (m.title !== undefined) m.title = titulo;
 
     m.addListener(avanzados ? "gmp-click" : "click", async () => {
@@ -1822,7 +1840,10 @@ function colocarPinsPais() {
       { lat: CHILE_BOUNDS.north, lng: CHILE_BOUNDS.east }
     ));
   }
-  $("#pie").innerHTML = `${nPins} parque(s) · color = peor estado de subida<br>Clic en un pin para ver turbinas`;
+  $("#pie").innerHTML = `${nPins} parque(s) · color = peor estado de subida` +
+    (nAnclados ? ` · <span style="color:#9ec5ff">${nAnclados} anclado(s) OSM</span>` : "") +
+    `<br>Clic en un pin para ver turbinas` +
+    (nAnclados ? " · anillo celeste = re-anclado en este navegador" : "");
 }
 
 function syncBotonPais() {

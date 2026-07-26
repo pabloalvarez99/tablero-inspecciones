@@ -287,6 +287,28 @@ eq("el correo tiene deep-link al tablero", /Abrir en el tablero/.test(CORREOS[0]
 eq("link jornada", /tab=jornada/.test(CORREOS[0].htmlBody), true);
 eq("link demo jornada", /demo&tab=jornada/.test(CORREOS[0].htmlBody), true);
 eq("CFG.urlTablero definida", !!G.CFG.urlTablero, true);
+eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
+
+// Forzar alerta: umbral 1% y jornadas del mes actual contaminadas.
+{
+  const prevU = G.CFG.umbralContamMes;
+  G.CFG.umbralContamMes = 1;
+  // Reusar hoja de entrada (tiene jornada contaminada con fechas fijas en junio 2026).
+  // Si "hoy" no es junio, pctMes del mes en curso puede ser 0 — fabricamos filas con hoy.
+  const H2 = new Date(); H2.setHours(0, 0, 0, 0);
+  const d0 = `${String(H2.getDate()).padStart(2, "0")}/${String(H2.getMonth() + 1).padStart(2, "0")}/${H2.getFullYear()}`;
+  HOJAS["Detalle WTG"] = hojaFalsa("Detalle WTG", [
+    ["Parque", "WTG", "Fecha de Inspección", "Traslado", "STOP", "Stand by", "Observaciones"],
+    ["PE Ahora", "1", d0, "4:41", "12:41", "4:25", "Niebla"],
+    ["PE Ahora", "2", d0, "0:08", "13:00", "4:25", "Niebla"],
+    ["PE Ahora", "3", d0, "0:07", "13:20", "4:25", "Niebla"],
+  ]);
+  CORREOS.length = 0;
+  G.enviarResumen();
+  eq("alerta calidad en cuerpo", /Alerta de calidad de dato/.test(CORREOS[0].htmlBody), true);
+  eq("prefijo asunto calidad", /^\[Calidad dato\]/.test(CORREOS[0].subject), true);
+  G.CFG.umbralContamMes = prevU;
+}
 
 // Restaurar la hoja original para las pruebas de salida
 HOJAS["Detalle WTG"] = hojaFalsa("Detalle WTG", [

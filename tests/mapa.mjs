@@ -243,6 +243,8 @@ console.log("— offsets OSM en localStorage —");
   M.borrarOffsetOsm("PE Test");
   eq("borrar offset", !M.cargarOffsetsOsm()["PE Test"], true);
   eq("botón quitar ancla en HTML", /id="btnQuitarOffset"/.test(HTML), true);
+  eq("badge anclado en pines país", /anclado OSM/.test(HTML), true);
+  eq("anillo celeste en CSS de pin", /#9ec5ff/.test(HTML), true);
 }
 
 console.log(`\n${ok} pruebas ok, ${fail} fallas`);

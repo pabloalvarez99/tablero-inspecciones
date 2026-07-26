@@ -27,7 +27,9 @@ const CFG = {
   zona: 'America/Argentina/Buenos_Aires',
   diaPrimero: true,             // fechas día/mes/año
   // URL pública del tablero para deep-links en el correo (sin datos de planilla).
-  urlTablero: 'https://tablero-iner.vercel.app'
+  urlTablero: 'https://tablero-iner.vercel.app',
+  // % de jornadas contaminadas del mes a partir del cual el correo marca alerta.
+  umbralContamMes: 25
 };
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -1024,6 +1026,8 @@ function enviarResumen() {
         if (x.contaminada) contMes++;
       });
       const pctMes = nMes ? Math.round(contMes / nMes * 100) : null;
+      const umbral = CFG.umbralContamMes != null ? CFG.umbralContamMes : 25;
+      const alertaMes = pctMes != null && pctMes >= umbral;
       // Lista corta de fechas contaminadas (máx 8) para que el correo sea accionable.
       const fechasCont = (m.jornadas || [])
         .filter(function (x) { return x.contaminada; })
@@ -1033,8 +1037,15 @@ function enviarResumen() {
           return fFecha_(x.fecha) + (x.parque ? ' · ' + x.parque : '') +
             (x.trasPrim != null ? ' (' + fHoras_(x.trasPrim) + ')' : '');
         });
+      if (alertaMes) {
+        html += '<p style="margin:0 0 8px;padding:12px 14px;background:#fdecea;' +
+                'border-left:4px solid #c0392b;font-size:13px;color:#6b1c14">' +
+                '<b>Alerta de calidad de dato:</b> este mes el ' + pctMes + '% de las jornadas ' +
+                '(' + contMes + '/' + nMes + ') tienen el standby metido en el traslado ' +
+                '(umbral ' + umbral + '%). Conviene revisar el registro de horas de inicio/STOP.</p>';
+      }
       html += '<p style="margin:0 0 8px;padding:10px 14px;background:#f5f7fa;' +
-              'border-left:3px solid #946200;font-size:13px">' +
+              'border-left:3px solid ' + (alertaMes ? '#c0392b' : '#946200') + ';font-size:13px">' +
               '<b>' + j.contaminadas + ' de ' + j.n + ' jornada(s) contaminadas</b> (' + pctCont + '% del total). ' +
               (pctMes != null
                 ? 'Este mes: <b>' + contMes + '/' + nMes + ' (' + pctMes + '%)</b>. '
@@ -1076,9 +1087,25 @@ function enviarResumen() {
           'Generado desde la planilla. El detalle completo está en las hojas ' +
           CFG.hojaErrores + ' y ' + CFG.hojaResumen + '.</p></div>';
 
+  // Prefijo en asunto si el mes supera el umbral de jornadas contaminadas.
+  let prefijoAsunto = '';
+  if (m.jorn && m.jorn.contaminadas > 0 && m.jornadas && m.jornadas.length) {
+    const ahora = hoy_();
+    const mesIni = new Date(ahora.getFullYear(), ahora.getMonth(), 1);
+    let contMes = 0, nMes = 0;
+    m.jornadas.forEach(function (x) {
+      if (!x.fecha || x.fecha < mesIni) return;
+      nMes++;
+      if (x.contaminada) contMes++;
+    });
+    const pctMes = nMes ? Math.round(contMes / nMes * 100) : 0;
+    const umbral = CFG.umbralContamMes != null ? CFG.umbralContamMes : 25;
+    if (nMes && pctMes >= umbral) prefijoAsunto = '[Calidad dato] ';
+  }
+
   MailApp.sendEmail({
     to: destinos.join(','),
-    subject: 'Inspecciones · ' + m.totPend + ' pendientes, ' + venc + ' vencidas',
+    subject: prefijoAsunto + 'Inspecciones · ' + m.totPend + ' pendientes, ' + venc + ' vencidas',
     htmlBody: html
   });
 

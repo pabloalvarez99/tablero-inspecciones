@@ -2798,25 +2798,45 @@ function render() {
         ${ro("Limpias", cr.limpia, "sin patrón traslado≈standby")}
       </div>`;
       if (cr.sospechosa > 0) {
-        h += `<div class="callout a"><strong>${cr.sospechosa} jornada(s) contaminada(s) con clima bueno.</strong>
+        h += `<div class="callout a"><strong>${cr.sospechosa} jornada(s) contaminada(s) con clima bueno</strong>
+          (altura primaria: ${CLIMA.viento100 ? "100 m" : "10 m"}).
           Ese día el viento/visibilidad no justifican la espera. Revisar si el standby debió
           anotarse aparte o si la hora de inicio está mal.
           <button type="button" id="btnCsvSospechosas" style="margin-left:10px;font-size:12px">Exportar sospechosas .csv</button>
         </div>`;
       }
+      if (cr.dual && (cr.sospechosa10 != null || cr.sospechosa100 != null)) {
+        h += `<div class="readouts" style="margin-bottom:14px">
+          ${ro("Sosp. a 10 m", cr.sospechosa10, "contam. + clima verde superficie")}
+          ${ro("Sosp. a 100 m", cr.sospechosa100, "contam. + clima verde corte pala", cr.sospechosa100 ? "a" : "o")}
+          ${ro("Explic. 10 m", cr.explicable10, "clima adverso en superficie")}
+          ${ro("Explic. 100 m", cr.explicable100, "clima adverso en altura")}
+        </div>`;
+        if (cr.sospechosa10 > 0 && cr.sospechosa100 < cr.sospechosa10) {
+          h += `<div class="callout c"><strong>A 100 m hay menos sospechosas que a 10 m.</strong>
+            Parte de las esperas se entienden con el viento de corte de pala aunque la superficie
+            parecía volable. Usá el checkbox «Viento a 100 m» al planificar.</div>`;
+        }
+      }
       h += `<p class="note">Sitio: ${esc(CRUCE_CLIMA.sitio || "—")} ·
         ${esc(CRUCE_CLIMA.rango?.start || "")} → ${esc(CRUCE_CLIMA.rango?.end || "")}
-        · umbrales del módulo Clima.</p>`;
+        · umbrales del módulo Clima${CRUCE_CLIMA.auto ? " · cruce automático" : ""}.</p>`;
       h += tabla(
         [{ t: "Fecha" }, { t: "Parque" }, { t: "Traslado" }, { t: "Standby" },
-         { t: "Clima" }, { t: "Limita" }, { t: "Lectura" }],
+         { t: "Clima" }, { t: "10/100 m" }, { t: "Lectura" }],
         cr.rows.filter(r => r.contaminada || (r.clima && r.clima.estado !== "o")).slice(0, 40).map(r => {
           const lec = {
-            explicable: ["c", "explicable (clima adverso)"],
-            sospechosa: ["a", "sospechosa (clima verde)"],
+            explicable: ["c", "explicable"],
+            sospechosa: ["a", "sospechosa"],
             limpia_ok: ["o", "limpia"],
             sin_clima: ["i", "sin clima"]
           }[r.lectura] || ["i", r.lectura];
+          const dualTxt = (r.lectura10 || r.lectura100)
+            ? `${r.lectura10 === "sospechosa" ? "sosp" : r.lectura10 === "explicable" ? "expl" : "—"}` +
+              `/${r.lectura100 === "sospechosa" ? "sosp" : r.lectura100 === "explicable" ? "expl" : "—"}`
+            : (r.dual && r.dual.vol10 != null
+              ? `${r.dual.vol10}/${r.dual.vol100} h`
+              : "—");
           return [
             fmtFecha(r.fecha),
             esc(r.parque || "—"),
@@ -2825,7 +2845,7 @@ function render() {
             r.clima
               ? `<span class="chip ${r.clima.estado}">${r.clima.volables}/${r.clima.total} h</span>`
               : "—",
-            r.clima && r.clima.limita ? esc(r.clima.limita) : "—",
+            esc(dualTxt),
             `<span class="chip ${lec[0]}">${lec[1]}</span>`
           ];
         }),
@@ -3590,27 +3610,57 @@ function agregarClimaPorDia(hourly, umbral, viento100) {
   return out;
 }
 
+/** Lectura de una jornada contaminada frente a un día de clima. */
+function lecturaContamClima(contaminada, clima) {
+  if (!contaminada) return "limpia_ok";
+  if (!clima) return "sin_clima";
+  if (clima.estado === "o") return "sospechosa";
+  return "explicable";
+}
+
 /**
  * Cruza jornadas (contaminada sí/no) con clima por día.
- * lectura:
- *   explicable  — contaminada y clima rojo/ámbar (el standby en traslado se entiende)
- *   sospechosa  — contaminada y clima verde (no se explica por meteorología)
- *   limpia_ok   — no contaminada
- *   sin_clima   — sin dato de archivo para ese día
+ * lectura (altura primaria):
+ *   explicable  — contaminada y clima rojo/ámbar
+ *   sospechosa  — contaminada y clima verde
+ *   limpia_ok / sin_clima
+ * dualList (opcional): salida de compararAlturasViento → lectura10 / lectura100.
  */
-function cruzarContaminadasClima(jornadas, climaPorDia) {
+function cruzarContaminadasClima(jornadas, climaPorDia, dualList) {
+  const dualByDia = new Map();
+  for (const d of dualList || []) if (d && d.fecha) dualByDia.set(d.fecha, d);
+
   const rows = [];
   let explicable = 0, sospechosa = 0, limpia = 0, sin = 0;
+  let sospechosa10 = 0, sospechosa100 = 0, explicable10 = 0, explicable100 = 0;
   for (const j of jornadas || []) {
     if (!j || !j.fecha) continue;
     const dia = isoDia(j.fecha);
     if (!dia) continue;
     const c = climaPorDia && climaPorDia.get ? climaPorDia.get(dia) : null;
-    let lectura = "sin_clima";
-    if (!j.contaminada) { lectura = "limpia_ok"; limpia++; }
-    else if (!c) { lectura = "sin_clima"; sin++; }
-    else if (c.estado === "o") { lectura = "sospechosa"; sospechosa++; }
-    else { lectura = "explicable"; explicable++; }
+    const lectura = lecturaContamClima(!!j.contaminada, c);
+    if (lectura === "limpia_ok") limpia++;
+    else if (lectura === "sin_clima") sin++;
+    else if (lectura === "sospechosa") sospechosa++;
+    else explicable++;
+
+    const dual = dualByDia.get(dia) || null;
+    let lectura10 = null, lectura100 = null;
+    if (dual && j.contaminada) {
+      const c10 = dual.est10 != null
+        ? { estado: dual.est10, volables: dual.vol10, viento: dual.viento10, limita: dual.limita10 }
+        : null;
+      const c100 = dual.est100 != null
+        ? { estado: dual.est100, volables: dual.vol100, viento: dual.viento100, limita: dual.limita100 }
+        : null;
+      lectura10 = lecturaContamClima(true, c10);
+      lectura100 = lecturaContamClima(true, c100);
+      if (lectura10 === "sospechosa") sospechosa10++;
+      if (lectura10 === "explicable") explicable10++;
+      if (lectura100 === "sospechosa") sospechosa100++;
+      if (lectura100 === "explicable") explicable100++;
+    }
+
     rows.push({
       fecha: j.fecha,
       dia,
@@ -3620,11 +3670,28 @@ function cruzarContaminadasClima(jornadas, climaPorDia) {
       trasPrim: j.trasPrim,
       standby: j.standby,
       clima: c || null,
-      lectura
+      lectura,
+      dual,
+      lectura10,
+      lectura100
     });
   }
   rows.sort((a, b) => b.fecha - a.fecha);
-  return { rows, explicable, sospechosa, limpia, sin };
+  return {
+    rows, explicable, sospechosa, limpia, sin,
+    sospechosa10, sospechosa100, explicable10, explicable100,
+    dual: dualByDia.size > 0
+  };
+}
+
+/** Firma estable del set de jornadas para no re-consultar el archivo al pedo. */
+function firmaJornadasClima(jornadas) {
+  if (!jornadas || !jornadas.length) return "";
+  let h = jornadas.length + "|";
+  for (const j of jornadas) {
+    h += (isoDia(j.fecha) || "") + (j.contaminada ? "C" : "L") + ";";
+  }
+  return h;
 }
 
 /** Micrográfico de antigüedad: una marca por turbina pendiente sobre la escala
@@ -4004,49 +4071,82 @@ async function buscarSitio(nombre) {
 /**
  * Baja el archivo Open-Meteo para el rango de las jornadas y cruza con
  * contaminadas. Solo coordenadas + fechas en la URL.
+ * opts.silencioso: no fuerza pestaña jornada (auto-cruce al cargar planilla).
+ * opts.auto: marca el cruce como automático.
  */
-async function contrastarClimaHistorico() {
+async function contrastarClimaHistorico(opts) {
+  const o = opts || {};
   const msg = t => {
     const el = $("#cruceClimaMsg");
     if (el) el.textContent = t;
   };
   if (!ESTADO || !ESTADO.met || !ESTADO.met.jornadas || !ESTADO.met.jornadas.length) {
-    msg("No hay jornadas descompuestas.");
-    return;
+    if (!o.silencioso) msg("No hay jornadas descompuestas.");
+    return null;
   }
   if (!CLIMA.sitios.length) {
-    msg("Agrega un sitio en la pestaña Clima primero.");
-    return;
+    if (!o.silencioso) msg("Agrega un sitio en la pestaña Clima primero.");
+    return null;
   }
+  const firma = firmaJornadasClima(ESTADO.met.jornadas) + "|" + CLIMA.sitios[0].lat + "," + CLIMA.sitios[0].lon + "|" + (CLIMA.viento100 ? "100" : "10");
+  if (o.auto && CRUCE_CLIMA && CRUCE_CLIMA.firma === firma) return CRUCE_CLIMA;
+
   const rango = rangoFechasJornadas(ESTADO.met.jornadas);
   if (!rango) {
-    msg("No se pudo obtener el rango de fechas.");
-    return;
+    if (!o.silencioso) msg("No se pudo obtener el rango de fechas.");
+    return null;
   }
   const s = CLIMA.sitios[0];
-  msg(`Consultando archivo en ${s.nombre}…`);
+  if (!o.silencioso) msg(`Consultando archivo en ${s.nombre}…`);
   try {
     const url = urlArchivoClima(s.lat, s.lon, rango.start, rango.end, CLIMA.viento100);
     const r = await fetch(url);
     if (!r.ok) throw new Error("HTTP " + r.status);
     const j = await r.json();
     const porDia = agregarClimaPorDia(j.hourly, CLIMA.umbral, CLIMA.viento100);
-    const cruce = cruzarContaminadasClima(ESTADO.met.jornadas, porDia);
+    const dual = compararAlturasViento(j.hourly, CLIMA.umbral);
+    const cruce = cruzarContaminadasClima(ESTADO.met.jornadas, porDia, dual);
     CRUCE_CLIMA = {
       sitio: s.nombre,
       lat: s.lat, lon: s.lon,
       rango,
       cruce,
+      dual,
+      firma,
+      auto: !!o.auto,
       cuando: new Date().toISOString()
     };
-    msg(cruce.sospechosa
-      ? `${cruce.sospechosa} sospechosa(s) · ${cruce.explicable} explicable(s)`
-      : `${cruce.explicable} explicable(s) por clima · ${cruce.limpia} limpias`);
+    const txt = cruce.sospechosa
+      ? `${cruce.sospechosa} sospechosa(s) · ${cruce.explicable} explicable(s)` +
+        (cruce.dual ? ` · a 100 m: ${cruce.sospechosa100} sosp.` : "")
+      : `${cruce.explicable} explicable(s) por clima · ${cruce.limpia} limpias`;
+    if (!o.silencioso) msg(txt);
     render();
-    activarTab($("#tab-jornada"), false);
+    if (!o.silencioso) activarTab($("#tab-jornada"), false);
+    return CRUCE_CLIMA;
   } catch (e) {
-    msg("Falló el archivo: " + (e.message || e));
+    if (!o.silencioso) msg("Falló el archivo: " + (e.message || e));
+    return null;
   }
+}
+
+/** Si hay sitios de clima y jornadas contaminadas, contrasta en segundo plano. */
+function maybeAutoCruceClima() {
+  if (!CLIMA.sitios.length || !ESTADO || !ESTADO.met) return;
+  const jorn = ESTADO.met.jorn;
+  if (!jorn || !jorn.contaminadas) return;
+  if (!ESTADO.met.jornadas || !ESTADO.met.jornadas.length) return;
+  // No bloquear el UI: fire-and-forget.
+  contrastarClimaHistorico({ silencioso: true, auto: true }).then(r => {
+    if (r && r.cruce && r.cruce.sospechosa > 0) {
+      // Aviso suave en parseInfo si existe.
+      const pi = $("#parseInfo");
+      if (pi && !/sospechosa/i.test(pi.textContent || "")) {
+        pi.textContent = (pi.textContent ? pi.textContent + " · " : "") +
+          `Clima: ${r.cruce.sospechosa} jornada(s) contaminada(s) con clima bueno (ver Jornada).`;
+      }
+    }
+  }).catch(() => { /* red o archive */ });
 }
 
 async function traerPronostico() {
@@ -4534,9 +4634,15 @@ function recalcular() {
   const errs = validar(filas, excluidas, ambiguas, opt);
   const met = metricas(filas, opt);
   ESTADO = { filas, errs, met, opt };
+  // Nuevo set de filas: invalidar cruce clima si cambió la firma de jornadas.
+  if (CRUCE_CLIMA && CRUCE_CLIMA.firma) {
+    const f = firmaJornadasClima(met.jornadas || []);
+    if (!CRUCE_CLIMA.firma.startsWith(f)) CRUCE_CLIMA = null;
+  }
 
   $("#stepOut").hidden = false;
   render();
+  maybeAutoCruceClima();
 
   try {                                            // se recuerda por juego de encabezados
     const g = JSON.parse(localStorage.getItem("tablero-mapas") || "{}");

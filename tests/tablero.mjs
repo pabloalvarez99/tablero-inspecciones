@@ -66,7 +66,7 @@ globalThis.__T = {
   serializarReglasCausa, parsearReglasCausa, diffReglasCausa, chispa, estimarCampana,
   calendarioContaminadas, heatmapContaminadas, sitiosDesdePlanilla, csvSospechosas, CONSULTAS,
   isoDia, rangoFechasJornadas, urlArchivoClima, agregarClimaPorDia, cruzarContaminadasClima,
-  compararAlturasViento,
+  compararAlturasViento, lecturaContamClima, firmaJornadasClima,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
@@ -563,10 +563,10 @@ console.log("— cruce clima histórico × contaminadas —");
   eq("22 es verde a 10m", porDia.get("2026-06-22").estado, "o");
   const por100 = T.agregarClimaPorDia(hourly, { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 }, true);
   eq("22 es rojo a 100m", por100.get("2026-06-22").estado, "a");
-  const dual = T.compararAlturasViento(hourly, { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 });
-  eq("dual 3 días", dual.length, 3);
-  eq("dual 22: 100m peor", dual.find(d => d.fecha === "2026-06-22").dif, "100m_peor");
-  eq("dual 17: igual", dual.find(d => d.fecha === "2026-06-17").dif, "igual");
+  const dualAlt = T.compararAlturasViento(hourly, { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 });
+  eq("dual 3 días", dualAlt.length, 3);
+  eq("dual 22: 100m peor", dualAlt.find(d => d.fecha === "2026-06-22").dif, "100m_peor");
+  eq("dual 17: igual", dualAlt.find(d => d.fecha === "2026-06-17").dif, "igual");
 
   const cr = T.cruzarContaminadasClima(js, porDia);
   eq("1 limpia", cr.limpia, 1);
@@ -574,6 +574,17 @@ console.log("— cruce clima histórico × contaminadas —");
   eq("1 sospechosa (clima ok)", cr.sospechosa, 1);
   eq("lectura sospechosa en 22", cr.rows.find(r => r.dia === "2026-06-22").lectura, "sospechosa");
   eq("lectura explicable en 20", cr.rows.find(r => r.dia === "2026-06-20").lectura, "explicable");
+
+  // Dual 10/100 en el cruce
+  const dual = T.compararAlturasViento(hourly, { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 });
+  const crD = T.cruzarContaminadasClima(js, porDia, dual);
+  eq("dual activo", crD.dual, true);
+  eq("sospechosa100 cuenta el día 22 a 100m como explicable no sosp", crD.sospechosa100 <= crD.sospechosa10, true);
+  eq("fila 22 tiene lectura100", !!crD.rows.find(r => r.dia === "2026-06-22").lectura100, true);
+  eq("lecturaContam clima verde", T.lecturaContamClima(true, { estado: "o" }), "sospechosa");
+  eq("lecturaContam limpia", T.lecturaContamClima(false, { estado: "a" }), "limpia_ok");
+  eq("firma jornadas estable", T.firmaJornadasClima(js), T.firmaJornadasClima(js));
+  eq("firma cambia con contam", T.firmaJornadasClima(js) === T.firmaJornadasClima(js.map(j => Object.assign({}, j, { contaminada: false }))), false);
 
   const csv = T.csvSospechosas(cr);
   eq("csv tiene cabecera", csv.startsWith("fecha,parque"), true);
