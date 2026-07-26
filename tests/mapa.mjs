@@ -25,7 +25,8 @@ const coordOk = (la, lo) =>
 src += `
 globalThis.__M = {
   centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS,
-  consultaOverpassViento, parsearOverpass, OVERPASS_URLS
+  consultaOverpassViento, parsearOverpass, OVERPASS_URLS,
+  haversineM, desfaseOsmDemo
 };
 `;
 
@@ -150,6 +151,30 @@ eq("botón OSM en HTML", /id="btnOsm"/.test(HTML), true);
 eq("CSP permite overpass-api.de", /overpass-api\.de/.test(
   fs.readFileSync("C:/Users/Administrator/Desktop/tablero-iner/vercel.json", "utf8")
 ), true);
+
+console.log("— desfase OSM vs demo —");
+{
+  // ~111 m por 0.001° lat
+  const d0 = M.haversineM(-33.0, -71.0, -33.0, -71.0);
+  eq("haversine mismo punto = 0", Math.round(d0), 0);
+  const d1 = M.haversineM(-33.0, -71.0, -33.001, -71.0);
+  eq("haversine ~111 m por 0.001°", d1 > 100 && d1 < 130, true);
+
+  const demo = [
+    { lat: -22.547, lon: -68.718 },
+    { lat: -22.548, lon: -68.719 },
+  ];
+  const osm = [
+    { lat: -22.5471, lon: -68.7181 }, // cerca del primero
+    { lat: -22.560, lon: -68.730 },   // lejos
+  ];
+  const des = M.desfaseOsmDemo(demo, osm);
+  eq("dos distancias", des.n, 2);
+  eq("mediana finita", des.mediana != null && des.mediana >= 0, true);
+  eq("min ≤ mediana ≤ max", des.min <= des.mediana && des.mediana <= des.max, true);
+  eq("vacío sin osm", M.desfaseOsmDemo(demo, []).n, 0);
+  eq("vacío sin demo", M.desfaseOsmDemo([], osm).mediana, null);
+}
 
 console.log(`\n${ok} pruebas ok, ${fail} fallas`);
 process.exit(fail ? 1 : 0);

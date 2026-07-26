@@ -593,6 +593,53 @@ function consultaOverpassViento(lat, lon, radioM) {
 out center tags;`;
 }
 
+/** Distancia en metros (haversine). */
+function haversineM(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toR = x => x * Math.PI / 180;
+  const dLa = toR(lat2 - lat1), dLo = toR(lon2 - lon1);
+  const a = Math.sin(dLa / 2) ** 2 +
+    Math.cos(toR(lat1)) * Math.cos(toR(lat2)) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/**
+ * Para cada turbina del layout demo, distancia al generador OSM más cercano.
+ * Mediana alta = el ancla del catálogo está lejos del layout público real.
+ * No mueve nada: solo mide calidad del punto de anclaje.
+ */
+function desfaseOsmDemo(turbinas, osm) {
+  if (!turbinas || !turbinas.length || !osm || !osm.length) {
+    return { n: 0, mediana: null, media: null, min: null, max: null, distancias: [] };
+  }
+  const distancias = [];
+  for (let i = 0; i < turbinas.length; i++) {
+    const t = turbinas[i];
+    if (!coordOk(t.lat, t.lon)) continue;
+    let best = Infinity;
+    for (let j = 0; j < osm.length; j++) {
+      const d = haversineM(t.lat, t.lon, osm[j].lat, osm[j].lon);
+      if (d < best) best = d;
+    }
+    if (isFinite(best)) distancias.push(best);
+  }
+  if (!distancias.length) {
+    return { n: 0, mediana: null, media: null, min: null, max: null, distancias: [] };
+  }
+  const sorted = distancias.slice().sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const mediana = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  const media = distancias.reduce((a, b) => a + b, 0) / distancias.length;
+  return {
+    n: distancias.length,
+    mediana: Math.round(mediana),
+    media: Math.round(media),
+    min: Math.round(sorted[0]),
+    max: Math.round(sorted[sorted.length - 1]),
+    distancias
+  };
+}
+
 /** Parsea la respuesta de Overpass a puntos usables en el mapa. */
 function parsearOverpass(json) {
   const els = (json && json.elements) || [];
@@ -1619,7 +1666,18 @@ async function toggleOsm() {
     if (!pts.length) {
       avisar("Overpass no encontró generadores eólicos públicos en 8 km. El mapa OSM de la zona puede estar incompleto.", 8000);
     } else {
-      avisar(`<b>${pts.length}</b> generador(es) públicos de OpenStreetMap cerca del parque. Anillos celestes = OSM; rellenos = estado de subida (demo).`, 8000);
+      const des = desfaseOsmDemo(PARQUE.turbinas, pts);
+      let extra = "";
+      if (des.n && des.mediana != null) {
+        const cual = des.mediana < 80 ? "ancla alineada"
+          : des.mediana < 400 ? "ancla razonable"
+          : "ancla desplazada (layout demo ≠ OSM)";
+        extra = ` Desfase mediano demo↔OSM: <b>${des.mediana} m</b> (${cual}; min ${des.min} · máx ${des.max}).`;
+        $("#pie").innerHTML =
+          `${pts.length} OSM · desfase mediano ${des.mediana} m<br>` +
+          `min ${des.min} m · máx ${des.max} m · ${esc(cual)}`;
+      }
+      avisar(`<b>${pts.length}</b> generador(es) públicos de OpenStreetMap. Anillos celestes = OSM; rellenos = estado de subida (demo).${extra}`, 9000);
     }
   } catch (e) {
     avisar("Overpass falló: " + esc(e.message || e) + ". Reintentá en un minuto (rate limit público).", 8000);
