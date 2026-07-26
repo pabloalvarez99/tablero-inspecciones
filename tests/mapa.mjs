@@ -8,7 +8,7 @@ const HTML = fs.readFileSync("C:/Users/Administrator/Desktop/tablero-iner/mapa-3
 const m = HTML.match(/<script>([\s\S]*)<\/script>/);
 if (!m) { console.error("no se encontró el <script> en mapa-3d.html"); process.exit(1); }
 
-// Solo el tramo de helpers de datos: hasta el puente de APIs.
+// Helpers de datos + Overpass, hasta el puente de APIs.
 const bloque = m[1];
 const start = bloque.indexOf("const centroDe =");
 const end = bloque.indexOf("/* ── Puente hacia las APIs");
@@ -16,9 +16,17 @@ if (start < 0 || end < 0) {
   console.error("no se localizaron las funciones de resumen de parque");
   process.exit(1);
 }
-let src = bloque.slice(start, end);
+// coordOk se define más arriba; se reinyecta aquí para el harness.
+let src = `
+const coordOk = (la, lo) =>
+  Number.isFinite(la) && Number.isFinite(lo) &&
+  Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0);
+` + bloque.slice(start, end);
 src += `
-globalThis.__M = { centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS };
+globalThis.__M = {
+  centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS,
+  consultaOverpassViento, parsearOverpass, OVERPASS_URLS
+};
 `;
 
 try {
@@ -106,6 +114,42 @@ eq("catálogo ≥ 70 parques", nCat >= 70, true);
 // Botón vista país presente
 eq("botón Vista país en el HTML", /id="btnPais"/.test(HTML), true);
 eq("función colocarPinsPais", /function colocarPinsPais/.test(HTML), true);
+
+console.log("— Overpass · consulta y parseo —");
+{
+  const q = M.consultaOverpassViento(-22.547, -68.718, 8000);
+  eq("pide JSON", /\[out:json\]/.test(q), true);
+  eq("filtra generador eólico", /generator:source"="wind"/.test(q), true);
+  eq("radio acotado en around", /around:8000,-22\.54700,-68\.71800/.test(q), true);
+  eq("timeout 25s", /timeout:25/.test(q), true);
+  // Radio se clampa
+  const qMax = M.consultaOverpassViento(-33, -71, 999999);
+  eq("radio máximo 25 km", /around:25000,/.test(qMax), true);
+  const qMin = M.consultaOverpassViento(-33, -71, 10);
+  eq("radio mínimo 500 m", /around:500,/.test(qMin), true);
+}
+{
+  const fake = {
+    elements: [
+      { type: "node", id: 1, lat: -22.5, lon: -68.7, tags: { name: "WTG A", "generator:source": "wind" } },
+      { type: "node", id: 2, lat: -22.5, lon: -68.7, tags: { name: "dup" } }, // misma coord
+      { type: "way", id: 9, center: { lat: -22.51, lon: -68.71 }, tags: { ref: "T-3" } },
+      { type: "node", id: 3, lat: 0, lon: 0, tags: { name: "basura" } }, // coord inválida
+      { type: "node", id: 4, lat: 91, lon: 0, tags: {} },
+    ]
+  };
+  const pts = M.parsearOverpass(fake);
+  eq("dedup + filtra basura", pts.length, 2);
+  eq("conserva nombre", pts[0].nombre, "WTG A");
+  eq("way usa center", pts[1].lat, -22.51);
+  eq("id compuesto", pts[0].id, "node/1");
+  eq("vacío seguro", M.parsearOverpass(null).length, 0);
+}
+eq("endpoints Overpass listados", M.OVERPASS_URLS.length >= 2, true);
+eq("botón OSM en HTML", /id="btnOsm"/.test(HTML), true);
+eq("CSP permite overpass-api.de", /overpass-api\.de/.test(
+  fs.readFileSync("C:/Users/Administrator/Desktop/tablero-iner/vercel.json", "utf8")
+), true);
 
 console.log(`\n${ok} pruebas ok, ${fail} fallas`);
 process.exit(fail ? 1 : 0);

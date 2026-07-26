@@ -192,6 +192,9 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
     <button class="b" id="btnRuta" title="Tiempo de viaje al pueblo más cercano">Acceso</button>
   </div>
   <div class="row">
+    <button class="b" id="btnOsm" title="Consulta OpenStreetMap por generadores eólicos públicos cerca del parque. Solo sale el recuadro geográfico, no datos de inspección." aria-pressed="false">Turbinas OSM</button>
+  </div>
+  <div class="row">
     <button class="b" id="btnPais" title="Un pin por parque en todo Chile, coloreado por el peor estado de subida" aria-pressed="false">Vista país</button>
     <button class="b" id="btnCentrar">Centrar</button>
   </div>
@@ -558,6 +561,64 @@ const CHILE_BOUNDS = { north: -17.5, south: -56.0, west: -76.0, east: -66.5 };
 
 let VISTA_PAIS = false;
 let MARCADORES_PAIS = [];
+let MARCADORES_OSM = [];
+let OSM_PUNTOS = []; // { lat, lon, id, nombre? } del último fetch
+
+/* ── OpenStreetMap Overpass ─────────────────────────────────
+   Solo sale del navegador el recuadro (o el centro + radio).
+   Nunca se mandan estados, observaciones ni nombres de personas.
+   Los nodos `power=generator` + `generator:source=wind` son públicos. */
+
+const OVERPASS_URLS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter"
+];
+
+/**
+ * QL de Overpass: generadores eólicos en un radio (metros) del centro.
+ * timeout acotado: si la zona es densa, preferimos fallar a esperar 60 s.
+ */
+function consultaOverpassViento(lat, lon, radioM) {
+  const r = Math.max(500, Math.min(25000, Math.round(radioM || 8000)));
+  const la = Number(lat).toFixed(5);
+  const lo = Number(lon).toFixed(5);
+  return `[out:json][timeout:25];
+(
+  node["power"="generator"]["generator:source"="wind"](around:${r},${la},${lo});
+  way["power"="generator"]["generator:source"="wind"](around:${r},${la},${lo});
+  relation["power"="generator"]["generator:source"="wind"](around:${r},${la},${lo});
+  node["power"="plant"]["plant:source"="wind"](around:${r},${la},${lo});
+  way["power"="plant"]["plant:source"="wind"](around:${r},${la},${lo});
+);
+out center tags;`;
+}
+
+/** Parsea la respuesta de Overpass a puntos usables en el mapa. */
+function parsearOverpass(json) {
+  const els = (json && json.elements) || [];
+  const out = [];
+  const vistos = new Set();
+  for (let i = 0; i < els.length; i++) {
+    const e = els[i];
+    let lat = e.lat, lon = e.lon;
+    if ((lat == null || lon == null) && e.center) {
+      lat = e.center.lat; lon = e.center.lon;
+    }
+    if (!coordOk(+lat, +lon)) continue;
+    const key = (+lat).toFixed(5) + "," + (+lon).toFixed(5);
+    if (vistos.has(key)) continue;
+    vistos.add(key);
+    const tags = e.tags || {};
+    const nombre = tags.name || tags.ref || tags["generator:plant"] || "";
+    out.push({
+      lat: +lat, lon: +lon,
+      id: e.type + "/" + e.id,
+      nombre: String(nombre).slice(0, 80),
+      potencia: tags["generator:output:electricity"] || tags["plant:output:electricity"] || ""
+    });
+  }
+  return out;
+}
 
 /* ── Puente hacia las APIs de servicio ─────────────────────── */
 async function gmaps(op, params, cuerpo) {
@@ -1265,6 +1326,7 @@ async function arrancarGoogle(tipo) {
 
     if (VISTA_PAIS) {
       colocarPinsPais();
+      // OSM no se pinta en vista país (serían miles de nodos).
       return true;
     }
 
@@ -1304,6 +1366,7 @@ async function arrancarGoogle(tipo) {
         mostrarFicha(Object.assign({}, t, { elev: alturaEn(t.lat, t.lon) }));
       });
     }
+    if (OSM_PUNTOS.length) colocarPinsOsm();
     return true;
   } catch (e) {
     avisar("Google Maps falló: " + esc(e.message) + ". Se usa el terreno propio.");
@@ -1421,6 +1484,148 @@ function syncBotonPais() {
   if (!b) return;
   b.setAttribute("aria-pressed", VISTA_PAIS ? "true" : "false");
   b.textContent = VISTA_PAIS ? "Salir de país" : "Vista país";
+}
+
+function syncBotonOsm() {
+  const b = $("#btnOsm");
+  if (!b) return;
+  const on = OSM_PUNTOS.length > 0;
+  b.setAttribute("aria-pressed", on ? "true" : "false");
+  b.textContent = on ? `OSM · ${OSM_PUNTOS.length}` : "Turbinas OSM";
+}
+
+function limpiarMarcadoresOsm() {
+  MARCADORES_OSM.forEach(m => {
+    try {
+      if (m.map != null) m.map = null;
+      else if (m.setMap) m.setMap(null);
+    } catch (e) { /* ignorar */ }
+  });
+  MARCADORES_OSM = [];
+}
+
+/**
+ * Dibuja los puntos OSM como anillos (huecos) para no confundirlos con el
+ * estado de subida de la demo. Solo en motor Google.
+ */
+function colocarPinsOsm() {
+  limpiarMarcadoresOsm();
+  if (!MAPA || !window.google || !OSM_PUNTOS.length) return;
+  const lib = google.maps.marker;
+  const avanzados = !!(CFG.mapId && lib && lib.AdvancedMarkerElement);
+  const info = new google.maps.InfoWindow();
+
+  for (const p of OSM_PUNTOS) {
+    let m;
+    if (avanzados) {
+      const punto = document.createElement("div");
+      punto.style.cssText =
+        `width:14px;height:14px;border-radius:50%;background:transparent;` +
+        `border:2.5px solid #9ec5ff;box-shadow:0 0 0 1px rgba(10,14,19,.8);cursor:pointer`;
+      punto.title = p.nombre || p.id;
+      m = new lib.AdvancedMarkerElement({
+        map: MAPA, position: { lat: p.lat, lng: p.lon },
+        title: p.nombre || "OSM " + p.id, content: punto
+      });
+    } else {
+      m = new google.maps.Marker({
+        position: { lat: p.lat, lng: p.lon }, map: MAPA,
+        title: p.nombre || "OSM " + p.id,
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE, scale: 7,
+          fillColor: "#0A0E13", fillOpacity: 0.15,
+          strokeColor: "#9ec5ff", strokeWeight: 2.5
+        }
+      });
+    }
+    m.addListener(avanzados ? "gmp-click" : "click", () => {
+      info.setContent(
+        `<div style="font-family:system-ui;font-size:13px;color:#111;line-height:1.55">
+           <b>OpenStreetMap</b><br>
+           ${p.nombre ? esc(p.nombre) + "<br>" : ""}
+           <span style="color:#555">${esc(p.id)}</span>
+           ${p.potencia ? "<br>" + esc(p.potencia) : ""}
+           <br><span style="color:#666;font-size:11.5px">${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} · dato público</span>
+         </div>`);
+      info.open({ map: MAPA, anchor: m });
+    });
+    MARCADORES_OSM.push(m);
+  }
+}
+
+async function fetchOverpass(lat, lon, radioM) {
+  const q = consultaOverpassViento(lat, lon, radioM);
+  let lastErr = null;
+  for (const url of OVERPASS_URLS) {
+    try {
+      const r = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+          "Accept": "application/json"
+        },
+        body: "data=" + encodeURIComponent(q)
+      });
+      if (!r.ok) { lastErr = new Error("HTTP " + r.status); continue; }
+      const text = await r.text();
+      let j;
+      try { j = JSON.parse(text); }
+      catch (e) { lastErr = new Error("respuesta no JSON"); continue; }
+      return parsearOverpass(j);
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error("Overpass no respondió");
+}
+
+async function toggleOsm() {
+  if (OSM_PUNTOS.length) {
+    OSM_PUNTOS = [];
+    limpiarMarcadoresOsm();
+    syncBotonOsm();
+    avisar("Capa OSM quitada.");
+    return;
+  }
+  if (!CFG.mapsKey) {
+    avisar("Las turbinas OSM se dibujan sobre Google Maps. Configurá la clave del despliegue.");
+    return;
+  }
+  if (VISTA_PAIS) {
+    avisar("Entrá a un parque (salí de vista país) para consultar OSM alrededor de ese sitio.");
+    return;
+  }
+  if (!PARQUE || !PARQUE.turbinas || !PARQUE.turbinas.length) {
+    avisar("No hay parque seleccionado.");
+    return;
+  }
+  const c = centroDe(PARQUE.turbinas);
+  if (!coordOk(c.lat, c.lon)) {
+    avisar("El parque no tiene coordenadas usables.");
+    return;
+  }
+  // Si estamos en motor propio, pasar a satélite para poder pintar.
+  if ($("#selMotor").value === "propio") {
+    $("#selMotor").value = "satelite";
+    await aplicarMotor();
+  }
+  cargando(true);
+  try {
+    // Radio ~8 km: cubre un parque mediano sin bajar medio Chile.
+    const pts = await fetchOverpass(c.lat, c.lon, 8000);
+    OSM_PUNTOS = pts;
+    syncBotonOsm();
+    colocarPinsOsm();
+    if (!pts.length) {
+      avisar("Overpass no encontró generadores eólicos públicos en 8 km. El mapa OSM de la zona puede estar incompleto.", 8000);
+    } else {
+      avisar(`<b>${pts.length}</b> generador(es) públicos de OpenStreetMap cerca del parque. Anillos celestes = OSM; rellenos = estado de subida (demo).`, 8000);
+    }
+  } catch (e) {
+    avisar("Overpass falló: " + esc(e.message || e) + ". Reintentá en un minuto (rate limit público).", 8000);
+  } finally {
+    cargando(false);
+  }
 }
 
 async function toggleVistaPais() {
@@ -1594,6 +1799,7 @@ $("#selMotor").onchange = () => {
   aplicarMotor();
 };
 $("#btnPais").onclick = toggleVistaPais;
+$("#btnOsm").onclick = toggleOsm;
 $("#btnCentrar").onclick = () => {
   if (VISTA_PAIS && MAPA && !$("#mapa").hidden) {
     colocarPinsPais();

@@ -8,7 +8,7 @@
 | https://tablero-iner.vercel.app/demo | Demo con datos sintéticos |
 | https://tablero-iner.vercel.app/de-pantallazos | Artefacto meta |
 | https://tablero-iner.vercel.app/reconstruccion | Memorando H1–H8 |
-| https://tablero-iner.vercel.app/mapa-3d.html | 75 parques Chile |
+| https://tablero-iner.vercel.app/mapa-3d.html | 75 parques · vista país · OSM |
 | https://tablero-iner.vercel.app/prevuelo | Checklist pre-vuelo |
 | `?demo&tab=subidas&h=lote` | Hallazgo H1 en vivo |
 
@@ -16,40 +16,35 @@
 
 ```
 node tests/todas.mjs
-→ 220 ok (109 tablero + 57 sheets + 33 xlsx + 21 clima)
+→ 291 ok (123 tablero + 78 sheets + 36 mapa + 33 xlsx + 21 clima)
 ```
 
 ## Entregado en este loop
 
 | # | Mejora | Evidencia |
 |---|--------|-----------|
-| 1 | Catálogo 75 parques Chile + filtro | mapa-3d.html |
-| 2 | LOOP.md + obligación catálogo | LOOP.md |
-| 3 | Presentación de-pantallazos | /de-pantallazos |
-| 4 | Memorando hallazgos | /reconstruccion |
-| 5 | Chips + deep link `?h=` | index.html |
-| 6 | Ritmo/cola en correo Sheets | Codigo.gs + 6 tests |
-| 7 | Informe HTML autocontenido | Descargar .html |
-| 8 | Checklist pre-vuelo | /prevuelo |
-| 9 | Expandir listas WTG en celda | expandirListaWtg + tests |
-| 10 | Causas de standby editables | pestaña Standby + localStorage |
-| 11 | Línea de tiempo de campaña | pestaña Avance |
+| 1–11 | (checkpoint previo) | ESTADO anterior |
+| 12 | **Paridad GS: entrada al parque + traslado contaminado** en correo diario | `Codigo.gs` · 21 tests nuevos · H5 en el mail |
+| 13 | **Exportar/importar reglas de causa JSON** entre navegadores | pestaña Standby · `serializarReglasCausa` / `parsearReglasCausa` |
+| 14 | **Vista país**: un pin por parque, color = peor estado de subida | `mapa-3d.html` · botón Vista país · `tests/mapa.mjs` |
+| 15 | **Turbinas OSM** vía Overpass (solo bbox; anillos celestes) | botón Turbinas OSM · CSP + fallback kumi |
 
 ## Siguiente en la cola (paso 3)
 
-1. Paridad GS: mapear traslado/horas y entrada al parque en el correo  
-2. Mapa coroplético Chile (un pin por parque)  
-3. Overpass OSM para posiciones públicas de turbinas  
-4. Exportar/importar reglas de causa JSON
+1. Micrográficos de antigüedad en la tabla por parque  
+2. Estimador de duración de campaña en el correo GS (paridad ritmo ya está)  
+3. Checklist: firma canvas + export PNG sin librerías  
+4. Ver las filas detrás de cada número (drill-down universal en KPIs)
 
 ### Ideas nuevas (esta vuelta)
 
-1. Exportar/importar reglas de causa como JSON (entre navegadores del equipo).  
-2. Checklist con firma canvas + export PNG sin librerías.
+1. Heatmap de jornadas contaminadas (traslado ≈ standby) por mes en el tablero.  
+2. Diff de reglas de causa al importar: mostrar qué se agrega antes de fusionar.
 
-### API
+### API / fuente
 
-- OpenStreetMap Overpass (`power=generator` + `generator:source=wind`) para Chile.
+- **OpenStreetMap Overpass** integrado (`power=generator` + `generator:source=wind`). Smoke real: 3 nodos cerca de Valle de los Vientos.  
+- Siguiente a explorar: **Global Wind Atlas** (capas de velocidad media) para contrastar standby por viento con el recurso del sitio.
 
 ## Cómo seguir
 
