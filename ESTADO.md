@@ -30,12 +30,14 @@ node tests/todas.mjs
 | 49 | Informe HTML hueco t2 + score GS |
 | 50 | Copiar ranking + filtro solo atrasadas |
 | 51 | **diffInstantaneas** (Δ t2) · resumen GS con score · **vientoMedioRegion** proxy GWA |
+| 52 | Selector de parques: **subtotal atrasadas por región** en optgroups |
 
 ## Siguiente cola
 
-1. GeoTIFF/API GWA punto a punto (si hay clave o tiles públicos)  
-2. Optgroup región con subtotal atrasadas en selector mapa  
-3. Share API informe t2 móvil  
+1. GeoTIFF/API GWA punto a punto  
+2. Share API informe t2 móvil  
+3. Instantánea v2 con scoreT2 total  
+
 
 ### Ideas nuevas
 
