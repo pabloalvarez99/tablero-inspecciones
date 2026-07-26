@@ -25,7 +25,9 @@ const CFG = {
   avisarDias: 4,
   destinatarios: [],            // vacío = solo al dueño de la planilla
   zona: 'America/Argentina/Buenos_Aires',
-  diaPrimero: true              // fechas día/mes/año
+  diaPrimero: true,             // fechas día/mes/año
+  // URL pública del tablero para deep-links en el correo (sin datos de planilla).
+  urlTablero: 'https://tablero-iner.vercel.app'
 };
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -1057,6 +1059,17 @@ function enviarResumen() {
       html += '<li style="margin-bottom:4px">Fila ' + (e[0] || '?') + ': ' + e[3] + '</li>';
     });
     html += '</ul>';
+  }
+
+  if (CFG.urlTablero) {
+    const base = String(CFG.urlTablero).replace(/\/$/, '');
+    html += '<p style="margin:18px 0 0;padding:12px 14px;background:#f0f4f8;border-radius:3px;font-size:13px">' +
+            '<b>Abrir en el tablero</b> (sin subir datos: cargá la planilla allí o usá la demo):<br>' +
+            '<a href="' + base + '/?tab=jornada" style="color:#0b5fcc">Jornada y traslados</a> · ' +
+            '<a href="' + base + '/?tab=avance" style="color:#0b5fcc">Avance</a> · ' +
+            '<a href="' + base + '/?tab=subidas" style="color:#0b5fcc">Subidas</a> · ' +
+            '<a href="' + base + '/?demo&tab=jornada" style="color:#0b5fcc">Demo con jornada</a>' +
+            '</p>';
   }
 
   html += '<p style="color:#9aa5b1;font-size:12px;margin-top:24px;border-top:1px solid #e4e7eb;padding-top:12px">' +

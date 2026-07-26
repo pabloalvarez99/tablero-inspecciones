@@ -283,6 +283,10 @@ eq("el correo marca jornadas contaminadas", /jornada\(s\) contaminadas/.test(COR
 eq("el correo da % del total", /% del total/.test(CORREOS[0].htmlBody), true);
 eq("el correo lista días contaminados", /Días:/.test(CORREOS[0].htmlBody), true);
 eq("el correo da entrada real", /Entrada real/.test(CORREOS[0].htmlBody), true);
+eq("el correo tiene deep-link al tablero", /Abrir en el tablero/.test(CORREOS[0].htmlBody), true);
+eq("link jornada", /tab=jornada/.test(CORREOS[0].htmlBody), true);
+eq("link demo jornada", /demo&tab=jornada/.test(CORREOS[0].htmlBody), true);
+eq("CFG.urlTablero definida", !!G.CFG.urlTablero, true);
 
 // Restaurar la hoja original para las pruebas de salida
 HOJAS["Detalle WTG"] = hojaFalsa("Detalle WTG", [

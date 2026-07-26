@@ -66,6 +66,7 @@ globalThis.__T = {
   serializarReglasCausa, parsearReglasCausa, diffReglasCausa, chispa, estimarCampana,
   calendarioContaminadas, heatmapContaminadas, sitiosDesdePlanilla, csvSospechosas, CONSULTAS,
   isoDia, rangoFechasJornadas, urlArchivoClima, agregarClimaPorDia, cruzarContaminadasClima,
+  compararAlturasViento,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
@@ -536,9 +537,8 @@ console.log("— cruce clima histórico × contaminadas —");
   const url = T.urlArchivoClima(-33.45, -70.66, "2026-06-01", "2026-06-30");
   eq("url archive", /archive-api\.open-meteo\.com/.test(url), true);
   eq("url con fechas", /start_date=2026-06-01/.test(url) && /end_date=2026-06-30/.test(url), true);
-  eq("url 10m por defecto", /wind_speed_10m/.test(url), true);
-  const url100 = T.urlArchivoClima(-33.45, -70.66, "2026-06-01", "2026-06-30", true);
-  eq("url 100m opcional", /wind_speed_100m/.test(url100), true);
+  eq("url pide 10m", /wind_speed_10m/.test(url), true);
+  eq("url pide 100m siempre", /wind_speed_100m/.test(url), true);
 
   // 07–18: 12 horas. Día rojo: viento alto todas. Día verde: ok.
   const hourly = { time: [], wind_speed_10m: [], wind_gusts_10m: [],
@@ -563,6 +563,10 @@ console.log("— cruce clima histórico × contaminadas —");
   eq("22 es verde a 10m", porDia.get("2026-06-22").estado, "o");
   const por100 = T.agregarClimaPorDia(hourly, { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 }, true);
   eq("22 es rojo a 100m", por100.get("2026-06-22").estado, "a");
+  const dual = T.compararAlturasViento(hourly, { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 });
+  eq("dual 3 días", dual.length, 3);
+  eq("dual 22: 100m peor", dual.find(d => d.fecha === "2026-06-22").dif, "100m_peor");
+  eq("dual 17: igual", dual.find(d => d.fecha === "2026-06-17").dif, "igual");
 
   const cr = T.cruzarContaminadasClima(js, porDia);
   eq("1 limpia", cr.limpia, 1);

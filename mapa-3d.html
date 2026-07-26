@@ -193,7 +193,8 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   </div>
   <div class="row">
     <button class="b" id="btnOsm" title="Consulta OpenStreetMap por generadores eólicos públicos cerca del parque. Solo sale el recuadro geográfico, no datos de inspección." aria-pressed="false">Turbinas OSM</button>
-    <button class="b" id="btnReanclar" hidden title="Desplaza el layout demo para que su centro coincida con el centroide de los generadores OSM. No cambia estados de inspección.">Re-anclar a OSM</button>
+    <button class="b" id="btnReanclar" hidden title="Desplaza el layout demo para que su centro coincida con el centroide de los generadores OSM. No cambia estados de inspección. Se guarda en este navegador.">Re-anclar a OSM</button>
+    <button class="b" id="btnQuitarOffset" hidden title="Quita el re-anclaje guardado de este parque y vuelve al ancla de catálogo">Quitar ancla</button>
   </div>
   <div class="row">
     <button class="b" id="btnPais" title="Un pin por parque en todo Chile, coloreado por el peor estado de subida" aria-pressed="false">Vista país</button>
@@ -674,6 +675,68 @@ function reanclarLayout(turbinas, destino) {
     lon: t.lon + dLon
   }));
   return { ok: true, turbinas: out, dLat, dLon, metros, origen: c, destino };
+}
+
+/** Aplica un offset {dLat,dLon} a un array de turbinas (sin mutar el original). */
+function aplicarOffsetTurbinas(turbinas, off) {
+  if (!turbinas || !turbinas.length || !off) return turbinas || [];
+  const dLat = +off.dLat || 0, dLon = +off.dLon || 0;
+  if (!dLat && !dLon) return turbinas;
+  return turbinas.map(t => Object.assign({}, t, {
+    lat: t.lat + dLat,
+    lon: t.lon + dLon
+  }));
+}
+
+const KEY_OFFSETS_OSM = "mapa3d-osm-offsets";
+
+function cargarOffsetsOsm() {
+  try {
+    const g = JSON.parse(localStorage.getItem(KEY_OFFSETS_OSM) || "{}");
+    return g && typeof g === "object" ? g : {};
+  } catch (e) { return {}; }
+}
+
+function guardarOffsetOsm(nombreParque, dLat, dLon, metros) {
+  if (!nombreParque) return false;
+  try {
+    const all = cargarOffsetsOsm();
+    all[nombreParque] = {
+      dLat: +dLat, dLon: +dLon,
+      metros: metros != null ? +metros : null,
+      cuando: new Date().toISOString().slice(0, 10)
+    };
+    localStorage.setItem(KEY_OFFSETS_OSM, JSON.stringify(all));
+    return true;
+  } catch (e) { return false; }
+}
+
+function borrarOffsetOsm(nombreParque) {
+  try {
+    const all = cargarOffsetsOsm();
+    delete all[nombreParque];
+    localStorage.setItem(KEY_OFFSETS_OSM, JSON.stringify(all));
+    return true;
+  } catch (e) { return false; }
+}
+
+/**
+ * Aplica offsets guardados a los parques del catálogo (una sola vez por parque).
+ * El offset es relativo al layout de fábrica: se guarda el delta, no el abs.
+ */
+function aplicarOffsetsGuardados(parques) {
+  const offs = cargarOffsetsOsm();
+  let n = 0;
+  for (const p of parques || []) {
+    const off = offs[p.nombre];
+    if (!off || p._offsetOsm) continue;
+    if (!off.dLat && !off.dLon) continue;
+    p.turbinas = aplicarOffsetTurbinas(p.turbinas, off);
+    p._offsetOsm = true;
+    p.offsetMetros = off.metros;
+    n++;
+  }
+  return n;
 }
 
 /** Parsea la respuesta de Overpass a puntos usables en el mapa. */
@@ -2070,6 +2133,7 @@ $("#selParque").onchange = async e => {
   if (!Number.isFinite(idx) || !DATOS.parques[idx]) return;
   PARQUE = DATOS.parques[idx];
   contar();
+  syncBotonesOffset();
   if ($("#windy").classList.contains("on")) pintarWindy();
   await aplicarMotor();
 };
@@ -2098,6 +2162,13 @@ $("#selMotor").onchange = () => {
 };
 $("#btnPais").onclick = toggleVistaPais;
 $("#btnOsm").onclick = toggleOsm;
+function syncBotonesOffset() {
+  const offs = cargarOffsetsOsm();
+  const tiene = PARQUE && offs[PARQUE.nombre];
+  const btnQ = $("#btnQuitarOffset");
+  if (btnQ) btnQ.hidden = !tiene;
+}
+
 $("#btnReanclar").onclick = async () => {
   if (!PARQUE || !OSM_PUNTOS.length) {
     avisar("Cargá turbinas OSM antes de re-anclar.");
@@ -2108,30 +2179,65 @@ $("#btnReanclar").onclick = async () => {
     avisar("No hay centroide OSM usable.");
     return;
   }
+  // Si ya había offset guardado, el layout actual ya está desplazado: hay que
+  // componer deltas o partir del catálogo. Componemos sobre el actual y
+  // acumulamos en localStorage sumando al offset previo.
+  const prev = cargarOffsetsOsm()[PARQUE.nombre] || { dLat: 0, dLon: 0 };
   const r = reanclarLayout(PARQUE.turbinas, dest);
   if (!r.ok) {
     avisar("No se pudo re-anclar el layout.");
     return;
   }
   PARQUE.turbinas = r.turbinas;
+  PARQUE._offsetOsm = true;
+  const dLatTotal = (+prev.dLat || 0) + r.dLat;
+  const dLonTotal = (+prev.dLon || 0) + r.dLon;
+  // metros del desplazamiento total desde el catálogo (plano local).
+  const mReal = Math.round(Math.sqrt(
+    Math.pow(dLatTotal * 111320, 2) +
+    Math.pow(dLonTotal * 111320 * Math.cos((dest.lat * Math.PI) / 180), 2)
+  ));
+  guardarOffsetOsm(PARQUE.nombre, dLatTotal, dLonTotal, mReal);
   // Persistir en el catálogo en memoria para no perderlo al cambiar de motor.
   if (DATOS && DATOS.parques) {
-    const idx = DATOS.parques.indexOf(PARQUE);
-    if (idx < 0) {
-      const i = DATOS.parques.findIndex(p => p.nombre === PARQUE.nombre);
-      if (i >= 0) DATOS.parques[i].turbinas = r.turbinas;
+    const i = DATOS.parques.findIndex(p => p.nombre === PARQUE.nombre);
+    if (i >= 0) {
+      DATOS.parques[i].turbinas = r.turbinas;
+      DATOS.parques[i]._offsetOsm = true;
     }
   }
   const des2 = desfaseOsmDemo(PARQUE.turbinas, OSM_PUNTOS);
   $("#btnReanclar").hidden = !des2.mediana || des2.mediana < 80;
-  avisar(`Layout re-anclado <b>${r.metros} m</b> hacia el centroide OSM. ` +
+  syncBotonesOffset();
+  avisar(`Layout re-anclado <b>${r.metros} m</b> hacia el centroide OSM (guardado en este navegador). ` +
     `Desfase mediano ahora: <b>${des2.mediana != null ? des2.mediana + " m" : "—"}</b>. ` +
     `Los estados de inspección no cambian (siguen siendo demo).`, 9000);
   $("#pie").innerHTML =
-    `${OSM_PUNTOS.length} OSM · re-anclado ${r.metros} m<br>` +
+    `${OSM_PUNTOS.length} OSM · re-anclado ${r.metros} m (persistido)<br>` +
     `desfase mediano ahora ${des2.mediana != null ? des2.mediana + " m" : "—"}`;
   await aplicarMotor();
   if (OSM_PUNTOS.length) colocarPinsOsm();
+};
+
+$("#btnQuitarOffset").onclick = async () => {
+  if (!PARQUE) return;
+  borrarOffsetOsm(PARQUE.nombre);
+  // Recargar catálogo demo y reaplicar solo los offsets restantes.
+  if (DATOS && DATOS.muestra) {
+    const fresco = muestra(DATOS.motivo);
+    const idx = fresco.parques.findIndex(p => p.nombre === PARQUE.nombre);
+    aplicarOffsetsGuardados(fresco.parques);
+    DATOS.parques = fresco.parques;
+    if (idx >= 0) PARQUE = DATOS.parques[idx];
+    const sel = $("#selParque");
+    if (sel) {
+      const i = DATOS.parques.findIndex(p => p.nombre === PARQUE.nombre);
+      if (i >= 0 && [...sel.options].some(o => o.value === String(i))) sel.value = String(i);
+    }
+  }
+  syncBotonesOffset();
+  avisar("Ancla OSM quitada. Vuelve el layout de catálogo para este parque.");
+  await aplicarMotor();
 };
 $("#btnCentrar").onclick = () => {
   if (VISTA_PAIS && MAPA && !$("#mapa").hidden) {
@@ -2197,9 +2303,19 @@ $("#inMapId").addEventListener("keydown", e => {
 /* ── Inicio ────────────────────────────────────────────────── */
 (async () => {
   DATOS = cargarDatos();
+  // Re-anclajes OSM guardados en este navegador (solo layout, no inspección).
+  const nOff = aplicarOffsetsGuardados(DATOS.parques);
   PARQUE = DATOS.parques[0];
   pintarSelectParques("");
   contar();
+  syncBotonesOffset();
+  if (nOff) {
+    // Aviso breve: el usuario ve parques ya desplazados sin sorpresa.
+    setTimeout(() => avisar(
+      `<b>${nOff}</b> parque(s) con ancla OSM guardada en este navegador. «Quitar ancla» restaura el catálogo.`,
+      7000
+    ), 800);
+  }
 
   try {
     const r = await fetch("/api/config");

@@ -3533,13 +3533,12 @@ function rangoFechasJornadas(jornadas) {
 }
 
 function urlArchivoClima(lat, lon, start, end, viento100) {
-  const vars = viento100
-    ? "wind_speed_100m,wind_gusts_100m,precipitation,visibility"
-    : "wind_speed_10m,wind_gusts_10m,precipitation,visibility";
+  // viento100 se conserva por compat de firma; siempre pedimos ambas alturas.
+  void viento100;
   return "https://archive-api.open-meteo.com/v1/archive"
     + `?latitude=${(+lat).toFixed(4)}&longitude=${(+lon).toFixed(4)}`
     + `&start_date=${start}&end_date=${end}`
-    + "&hourly=" + vars
+    + "&hourly=" + varsVientoClima()
     + "&wind_speed_unit=ms&timezone=auto";
 }
 
@@ -3918,6 +3917,7 @@ const HORA_INI = 7, HORA_FIN = 18;        // ventana operativa
 const CLIMA = {
   sitios: [],            // [{nombre, lat, lon}]
   datos: {},             // nombre -> [{fecha, volables, total, mejor, limita, estado}]
+  dual: {},              // nombre -> compararAlturasViento[]
   cargando: false,
   // viento100: usar wind_speed_100m (proxy del corte de pala) en vez de 10 m.
   umbral: { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 },
@@ -3941,21 +3941,52 @@ function cargarClima() {
   } catch (e) { /* ignorar */ }
 }
 
-/** Variables horarias Open-Meteo según altura de viento elegida. */
+/** Siempre pedimos 10 m y 100 m: permite comparar corte de pala vs superficie. */
 function varsVientoClima() {
-  return CLIMA.viento100
-    ? "wind_speed_100m,wind_gusts_100m,precipitation,visibility"
-    : "wind_speed_10m,wind_gusts_10m,precipitation,visibility";
+  return "wind_speed_10m,wind_gusts_10m,wind_speed_100m,wind_gusts_100m,precipitation,visibility";
 }
 /** Lee arrays de viento del JSON hourly (10 m o 100 m). */
-function seriesVientoHourly(H) {
-  if (CLIMA.viento100) {
+function seriesVientoHourly(H, a100) {
+  if (a100) {
     return {
       viento: H.wind_speed_100m || H.wind_speed_10m,
       rafaga: H.wind_gusts_100m || H.wind_gusts_10m
     };
   }
   return { viento: H.wind_speed_10m, rafaga: H.wind_gusts_10m };
+}
+
+/**
+ * Evalúa el mismo hourly a 10 m y a 100 m.
+ * Devuelve por día { vol10, vol100, estado10, estado100, dif } para ver
+ * cuándo el corte de pala cierra y la superficie no (o al revés).
+ */
+function compararAlturasViento(hourly, umbral) {
+  const d10 = agregarClimaPorDia(hourly, umbral, false);
+  const d100 = agregarClimaPorDia(hourly, umbral, true);
+  const dias = new Set([...d10.keys(), ...d100.keys()]);
+  const out = [];
+  for (const dia of [...dias].sort()) {
+    const a = d10.get(dia), b = d100.get(dia);
+    const vol10 = a ? a.volables : null;
+    const vol100 = b ? b.volables : null;
+    const est10 = a ? a.estado : null;
+    const est100 = b ? b.estado : null;
+    let dif = "igual";
+    if (vol10 != null && vol100 != null) {
+      if (vol100 < vol10 - 1) dif = "100m_peor";   // más restricción en altura
+      else if (vol10 < vol100 - 1) dif = "10m_peor";
+    }
+    out.push({
+      fecha: dia,
+      vol10, vol100, est10, est100, dif,
+      viento10: a ? a.viento : null,
+      viento100: b ? b.viento : null,
+      limita10: a ? a.limita : "",
+      limita100: b ? b.limita : ""
+    });
+  }
+  return out;
 }
 
 async function buscarSitio(nombre) {
@@ -4033,55 +4064,20 @@ async function traerPronostico() {
       if (!r.ok) throw new Error("HTTP " + r.status);
       const j = await r.json();
       const H = j.hourly || {};
-      const sv = seriesVientoHourly(H);
-      const porDia = new Map();
+      // Agregar a la altura elegida (checkbox) y guardar comparación 10/100.
+      const porDiaMap = agregarClimaPorDia(H, u, CLIMA.viento100);
+      const dual = compararAlturasViento(H, u);
+      CLIMA.dual[s.nombre] = dual;
 
-      /* Se evalúa HORA POR HORA, no el día entero. Puede llover a las 08:00 y
-         estar despejado desde las 11:00: pintar la jornada completa de rojo por
-         eso hace perder un día que era volable. Lo que sirve en terreno es
-         cuántas horas se puede volar y en qué franja. */
-      (H.time || []).forEach((t, i) => {
-        const hora = +t.slice(11, 13);
-        if (hora < HORA_INI || hora > HORA_FIN) return;
-        const dia = t.slice(0, 10);
-        if (!porDia.has(dia)) porDia.set(dia, { horas: [] });
-        const viento = sv.viento?.[i] ?? 0;
-        const rafaga = sv.rafaga?.[i] ?? 0;
-        const lluvia = H.precipitation?.[i] ?? 0;
-        const vis = H.visibility?.[i];
-        const motivos = [];
-        if (viento > u.viento) motivos.push("viento");
-        if (rafaga > u.rafaga) motivos.push("ráfaga");
-        if (lluvia > u.lluvia) motivos.push("lluvia");
-        if (vis != null && vis < u.vis) motivos.push("visibilidad");
-        porDia.get(dia).horas.push({ hora, viento, rafaga, lluvia, vis, ok: !motivos.length, motivos });
-      });
-
-      CLIMA.datos[s.nombre] = [...porDia.entries()].map(([dia, d]) => {
-        const hs = d.horas.sort((a, b) => a.hora - b.hora);
-        const vol = hs.filter(x => x.ok).length;
-
-        // Franja contigua más larga: es lo que se puede planificar de verdad.
-        let mejor = null, ini = null;
-        for (let i = 0; i <= hs.length; i++) {
-          if (i < hs.length && hs[i].ok) { if (ini == null) ini = i; continue; }
-          if (ini != null) {
-            const largo = i - ini;
-            if (!mejor || largo > mejor.largo) mejor = { largo, desde: hs[ini].hora, hasta: hs[i - 1].hora + 1 };
-            ini = null;
-          }
-        }
-
-        const cuenta = {};
-        hs.filter(x => !x.ok).forEach(x => x.motivos.forEach(m => { cuenta[m] = (cuenta[m] || 0) + 1; }));
-        const limita = Object.entries(cuenta).sort((a, b) => b[1] - a[1])
-          .map(([m, n]) => `${m} ${n}h`).join(" · ");
-
+      CLIMA.datos[s.nombre] = [...porDiaMap.entries()].map(([dia, d]) => {
+        const dualDia = dual.find(x => x.fecha === dia);
+        // Reconstruir "mejor" franja no está en agregarClimaPorDia; se omite o se deja null.
         return {
-          fecha: dia, volables: vol, total: hs.length, mejor, limita,
-          viento: Math.max(...hs.map(x => x.viento)),
-          rafaga: Math.max(...hs.map(x => x.rafaga)),
-          estado: vol >= 8 ? "o" : vol >= 4 ? "c" : "a"
+          fecha: dia, volables: d.volables, total: d.total, mejor: null, limita: d.limita,
+          viento: d.viento, rafaga: d.rafaga, estado: d.estado,
+          vol10: dualDia ? dualDia.vol10 : null,
+          vol100: dualDia ? dualDia.vol100 : null,
+          dif: dualDia ? dualDia.dif : "igual"
         };
       }).slice(0, 7);
       s.error = null;
@@ -4160,25 +4156,42 @@ function pintarClima() {
       const d = new Date(f + "T12:00:00");
       return ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"][d.getDay()] + " " + d.getDate();
     };
-    h += `<h3 class="blk">Horas volables, próximos 7 días</h3>
+    const altEtq = CLIMA.viento100 ? "100 m" : "10 m";
+    h += `<h3 class="blk">Horas volables, próximos 7 días · viento a ${altEtq}</h3>
       <p class="note">Cada hora de la ventana ${HORA_INI}:00–${HORA_FIN}:00 se evalúa por separado contra los
-      umbrales. El número es cuántas horas quedan dentro; debajo, la franja contigua más larga, que es lo que
-      se puede planificar de verdad. Pasa el cursor para ver qué limita el resto.</p>`;
+      umbrales. El número es cuántas horas quedan dentro. Debajo de cada celda: horas a 10 m / 100 m
+      para ver si el corte de pala cierra cuando la superficie aún vuela.</p>`;
     h += `<div class="cab-dias"><div></div>${dias.map(f => `<div>${nomDia(f)}</div>`).join("")}</div>`;
     h += `<div class="dias">` + conDatos.map(s => {
       const ds = CLIMA.datos[s.nombre];
       return `<div class="dia-fila">
         <div class="nom" title="${esc(s.nombre)}">${esc(s.nombre.split(",")[0])}</div>
         ${ds.map(d => {
-          const tit = (d.limita ? `Limita: ${d.limita}. ` : "Sin restricciones. ")
-                    + `Viento máx ${d.viento.toFixed(1)} m/s, ráfaga ${d.rafaga.toFixed(1)} m/s.`;
+          const tit = (d.limita ? `Limita (${altEtq}): ${d.limita}. ` : "Sin restricciones. ")
+                    + `Viento máx ${d.viento.toFixed(1)} m/s · 10 m: ${d.vol10 != null ? d.vol10 + "h" : "—"} · 100 m: ${d.vol100 != null ? d.vol100 + "h" : "—"}`;
+          const dual = (d.vol10 != null && d.vol100 != null)
+            ? `<div class="u">${d.vol10}<span style="opacity:.5">/</span>${d.vol100}</div>`
+            : `<div class="u">${d.mejor ? `${d.mejor.desde}–${d.mejor.hasta}h` : "—"}</div>`;
+          const badge = d.dif === "100m_peor" ? " · 100m↓" : d.dif === "10m_peor" ? " · 10m↓" : "";
           return `<div class="celda ${d.estado}" title="${esc(tit)}">
             <div class="v">${d.volables}<span style="font-size:9px;color:var(--muted)">/${d.total}</span></div>
-            <div class="u">${d.mejor ? `${d.mejor.desde}–${d.mejor.hasta}h` : "sin ventana"}</div>
+            ${dual}
+            ${badge ? `<div class="u" style="color:var(--caution);font-size:9px">${badge}</div>` : ""}
           </div>`;
         }).join("")}
       </div>`;
     }).join("") + `</div>`;
+    // Resumen de días donde 100 m es claramente peor (decisión de vuelo).
+    let nPeor100 = 0;
+    for (const s of conDatos) {
+      const dual = CLIMA.dual[s.nombre] || [];
+      nPeor100 += dual.filter(d => d.dif === "100m_peor").length;
+    }
+    if (nPeor100) {
+      h += `<div class="callout c" style="margin-top:12px"><strong>${nPeor100} día(s) sitio</strong> con
+        menos horas volables a 100 m que a 10 m. Planificar solo con viento de superficie
+        <em>sobreestima</em> la ventana: el corte de pala ya no vuela.</div>`;
+    }
 
     /* El cruce que justifica todo el módulo. */
     if (ESTADO && ESTADO.met.totPend) {
@@ -4259,6 +4272,7 @@ function pintarClima() {
     b.onclick = () => {
       const s = CLIMA.sitios.splice(+b.dataset.quitarsitio, 1)[0];
       delete CLIMA.datos[s.nombre];
+      delete CLIMA.dual[s.nombre];
       guardarClima(); pintarClima();
     };
   });

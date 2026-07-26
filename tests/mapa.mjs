@@ -16,17 +16,26 @@ if (start < 0 || end < 0) {
   console.error("no se localizaron las funciones de resumen de parque");
   process.exit(1);
 }
-// coordOk se define más arriba; se reinyecta aquí para el harness.
+// coordOk + localStorage se reinyectan; los offsets OSM leen localStorage al llamarse.
 let src = `
 const coordOk = (la, lo) =>
   Number.isFinite(la) && Number.isFinite(lo) &&
   Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(la === 0 && lo === 0);
+const _store = Object.create(null);
+const localStorage = {
+  getItem: k => (k in _store ? _store[k] : null),
+  setItem: (k, v) => { _store[k] = String(v); },
+  removeItem: k => { delete _store[k]; }
+};
 ` + bloque.slice(start, end);
 src += `
 globalThis.__M = {
   centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS,
   consultaOverpassViento, parsearOverpass, OVERPASS_URLS,
-  haversineM, desfaseOsmDemo, centroidePts, reanclarLayout
+  haversineM, desfaseOsmDemo, centroidePts, reanclarLayout,
+  aplicarOffsetTurbinas, aplicarOffsetsGuardados,
+  cargarOffsetsOsm, guardarOffsetOsm, borrarOffsetOsm,
+  KEY_OFFSETS_OSM, _store
 };
 `;
 
@@ -204,6 +213,36 @@ console.log("— re-anclar layout a centroide OSM —");
 }
 function coordOkish(p) {
   return p && Number.isFinite(p.lat) && Number.isFinite(p.lon);
+}
+
+console.log("— offsets OSM en localStorage —");
+{
+  // limpiar store del harness
+  Object.keys(M._store || {}).forEach(k => delete M._store[k]);
+  const turbs = [
+    { lat: -22.50, lon: -68.70, estado: "ok" },
+    { lat: -22.51, lon: -68.71, estado: "pend" }
+  ];
+  const shifted = M.aplicarOffsetTurbinas(turbs, { dLat: 0.01, dLon: -0.02 });
+  eq("offset mueve lat", Math.abs(shifted[0].lat - (-22.49)) < 1e-12, true);
+  eq("original intacto", turbs[0].lat, -22.50);
+  eq("guardar offset", M.guardarOffsetOsm("PE Test", 0.01, -0.02, 1500), true);
+  const loaded = M.cargarOffsetsOsm();
+  eq("cargar offset", !!loaded["PE Test"], true);
+  eq("dLat guardado", loaded["PE Test"].dLat, 0.01);
+  const parques = [
+    { nombre: "PE Test", turbinas: turbs.map(t => Object.assign({}, t)) },
+    { nombre: "PE Otro", turbinas: turbs.map(t => Object.assign({}, t)) }
+  ];
+  const n = M.aplicarOffsetsGuardados(parques);
+  eq("aplica a 1 parque", n, 1);
+  eq("marcado _offsetOsm", parques[0]._offsetOsm, true);
+  eq("no re-aplica", M.aplicarOffsetsGuardados(parques), 0);
+  eq("lat desplazada", Math.abs(parques[0].turbinas[0].lat - (-22.49)) < 1e-12, true);
+  eq("otro parque sin tocar", parques[1].turbinas[0].lat, -22.50);
+  M.borrarOffsetOsm("PE Test");
+  eq("borrar offset", !M.cargarOffsetsOsm()["PE Test"], true);
+  eq("botón quitar ancla en HTML", /id="btnQuitarOffset"/.test(HTML), true);
 }
 
 console.log(`\n${ok} pruebas ok, ${fail} fallas`);

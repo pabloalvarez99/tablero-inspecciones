@@ -136,6 +136,13 @@ button.go { background: var(--beam); border-color: var(--beam); color: #04070B; 
         No sale a ningún servidor. Sirve para comparar dos capturas o dos turnos.</p>
       <code id="huellaTxt">—</code>
       <button type="button" class="no-print" id="btnCopiarHuella" style="margin-left:8px;padding:4px 10px;font-size:12px">Copiar</button>
+      <div class="verif no-print" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+        <input type="text" id="huellaPegar" placeholder="Pegar huella a verificar…" maxlength="16"
+          autocomplete="off" spellcheck="false"
+          style="width:11em;font-family:var(--data);font-size:13px;padding:5px 8px;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:3px">
+        <button type="button" id="btnVerificarHuella" style="padding:5px 10px;font-size:12px">Verificar</button>
+        <span id="huellaMatch" style="font-size:12.5px;color:var(--muted)"></span>
+      </div>
     </div>
     <canvas id="huellaCanvas" width="120" height="120" aria-label="Patrón visual de la huella"></canvas>
   </div>
@@ -316,6 +323,15 @@ function canonChecklist() {
 
 function huellaChecklist() {
   return fnv1a(canonChecklist());
+}
+
+/** Normaliza y compara dos huellas (ignora mayúsculas y espacios). */
+function compararHuella(a, b) {
+  const n = s => String(s == null ? "" : s).toLowerCase().replace(/[^0-9a-f]/g, "");
+  const x = n(a), y = n(b);
+  if (!x || !y) return { ok: false, motivo: "falta huella" };
+  if (x.length !== 8 || y.length !== 8) return { ok: false, motivo: "formato (se esperan 8 hex)" };
+  return { ok: x === y, motivo: x === y ? "coincide" : "no coincide" };
 }
 
 /** Patrón 12×12 a partir del hash: huella visual, no es un QR ISO. */
@@ -556,6 +572,32 @@ if ($("#btnCopiarHuella")) {
       $("#btnCopiarHuella").textContent = h;
     }
   };
+}
+if ($("#btnVerificarHuella")) {
+  $("#btnVerificarHuella").onclick = () => {
+    const pegada = ($("#huellaPegar") || {}).value || "";
+    const actual = huellaChecklist();
+    const r = compararHuella(pegada, actual);
+    const el = $("#huellaMatch");
+    if (!el) return;
+    if (!r.ok && r.motivo !== "no coincide") {
+      el.style.color = "var(--muted)";
+      el.textContent = r.motivo;
+      return;
+    }
+    if (r.ok) {
+      el.style.color = "var(--nominal)";
+      el.textContent = "Coincide con el estado actual (" + actual + ").";
+    } else {
+      el.style.color = "#c0392b";
+      el.textContent = "No coincide. Actual: " + actual + " · pegada distinta.";
+    }
+  };
+  if ($("#huellaPegar")) {
+    $("#huellaPegar").addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); $("#btnVerificarHuella").click(); }
+    });
+  }
 }
 pintar();
 actualizarHuella();
