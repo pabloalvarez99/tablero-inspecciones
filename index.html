@@ -1861,11 +1861,19 @@ function metricas(filas, opt) {
       .filter(([k]) => k.slice(0, k.lastIndexOf("|")) === p.clave)
       .reduce((a, [, v]) => a + v, 0);
 
+    // Días de espera de las atrapadas t2 (mediana): prioriza qué parque desatascar primero.
+    const diasAtrap = ts
+      .filter(t => estacionCadena(t, { tieneWorker }) === "atrapada_t2" && t.fecha)
+      .map(t => diffDias(t.fecha, H))
+      .sort((a, b) => a - b);
+    const medDiasT2 = diasAtrap.length ? mediana(diasAtrap) : null;
+
     resumen.push({
       parque: p.parque, clave: p.clave, tipo: p.tipo, total: ts.length, zoom, pend,
       atrapadaT2: hueco.atrapada,
       sinCaptura: hueco.sinCaptura,
       capturadas: hueco.capturadas,
+      medDiasT2,
       pct: ts.length ? zoom / ts.length : 0,
       standbyMin: opt.standbyDia ? sbParque
         : filas.filter(f => f.clave === p.clave).reduce((a, f) => a + f.standbyMin, 0),
@@ -2666,18 +2674,25 @@ function render() {
     const atr = met.totAtrapadaT2 || 0;
     const sc = met.totSinCaptura || 0;
     if (atr > 0 || sc > 0) {
+      const pctAtr = met.totWtg ? Math.round(atr / met.totWtg * 100) : 0;
       h += `<div class="callout a" style="margin-bottom:14px"><strong>Hueco entre captura y plataforma (t2).</strong>
-        <strong>${atr}</strong> turbina(s) atrapada(s) entre la app de captura (Worker) y Zoomable` +
+        <strong>${atr}</strong> turbina(s) atrapada(s) (${pctAtr}% del parque) entre la app de captura (Worker) y Zoomable` +
         (met.tieneWorker
           ? " — con columna Worker en la planilla."
           : " — sin columna Worker: se usa la fecha de inspección como proxy de captura.") +
         (sc > 0
           ? ` Además <strong>${sc}</strong> inspeccionada(s) sin rastro en la app.`
           : "") +
+        (pctAtr >= 15
+          ? ` <em>Umbral de atención (15 %): el atasco ya es sistémico, no un retraso puntual.</em>`
+          : "") +
         ` Eso no se resuelve volando otra vez: hay que <em>subir</em> lo capturado.
         Por parque (top): ` +
-        met.resumen.filter(r => r.atrapadaT2 > 0).slice(0, 6)
-          .map(r => `<b>${esc(r.parque)}</b> ${r.atrapadaT2}`)
+        met.resumen.filter(r => r.atrapadaT2 > 0)
+          .sort((a, b) => (b.atrapadaT2 - a.atrapadaT2) || ((b.medDiasT2 || 0) - (a.medDiasT2 || 0)))
+          .slice(0, 6)
+          .map(r => `<b>${esc(r.parque)}</b> ${r.atrapadaT2}` +
+            (r.medDiasT2 != null ? ` <span style="color:var(--faint)">(med. ${r.medDiasT2} d)</span>` : ""))
           .join(" · ") +
         (met.resumen.filter(r => r.atrapadaT2 > 0).length > 6 ? "…" : "") +
         `.</div>`;

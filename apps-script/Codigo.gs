@@ -29,7 +29,9 @@ const CFG = {
   // URL pública del tablero para deep-links en el correo (sin datos de planilla).
   urlTablero: 'https://tablero-iner.vercel.app',
   // % de jornadas contaminadas del mes a partir del cual el correo marca alerta.
-  umbralContamMes: 25
+  umbralContamMes: 25,
+  // % de atrapadas t2 sobre turbinas totales que dispara prefijo [Subida] en el asunto.
+  umbralAtrapadaT2: 15
 };
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -1182,6 +1184,15 @@ function enviarResumen() {
     const pctMes = nMes ? Math.round(contMes / nMes * 100) : 0;
     const umbral = CFG.umbralContamMes != null ? CFG.umbralContamMes : 25;
     if (nMes && pctMes >= umbral) prefijoAsunto = '[Calidad dato] ';
+  }
+  // Prefijo [Subida] si el hueco t2 supera el umbral (prioridad operativa).
+  if (m.totAtrapadaT2 > 0 && m.totWtg > 0) {
+    const pctT2 = Math.round(m.totAtrapadaT2 / m.totWtg * 100);
+    const uT2 = CFG.umbralAtrapadaT2 != null ? CFG.umbralAtrapadaT2 : 15;
+    if (pctT2 >= uT2 && !prefijoAsunto) prefijoAsunto = '[Subida] ';
+    else if (pctT2 >= uT2 && prefijoAsunto.indexOf('[Subida]') < 0) {
+      prefijoAsunto = '[Subida] ' + prefijoAsunto;
+    }
   }
 
   let asunto = prefijoAsunto + 'Inspecciones · ' + m.totPend + ' pendientes, ' + venc + ' vencidas';

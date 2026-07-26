@@ -331,6 +331,9 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   eq("correo hueco t2", /Hueco captura → plataforma/.test(CORREOS[0].htmlBody), true);
   eq("correo 4 atrapadas", /t2\): 4 turbina/.test(CORREOS[0].htmlBody), true);
   eq("asunto menciona atrapadas t2", /atrapadas t2/.test(CORREOS[0].subject), true);
+  // 4/5 = 80% ≥ umbral 15% → prefijo [Subida]
+  eq("asunto prefijo Subida", /\[Subida\]/.test(CORREOS[0].subject), true);
+  eq("CFG.umbralAtrapadaT2", G.CFG.umbralAtrapadaT2 >= 1, true);
 }
 
 // Restaurar la hoja original para las pruebas de salida

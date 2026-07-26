@@ -742,6 +742,7 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("tot zoom 1", mT2.totZoom, 1);
   eq("tieneWorker true", mT2.tieneWorker, true);
   eq("resumen parque atrapada", mT2.resumen[0].atrapadaT2, 4);
+  eq("mediana días t2 definida", mT2.resumen[0].medDiasT2 != null, true);
   T.setEstado({ filas: bT2.filas, errs: [], met: mT2, opt });
   const mdT2 = T.informe();
   eq("md menciona atrapadas t2", /Atrapadas en t2/.test(mdT2), true);
