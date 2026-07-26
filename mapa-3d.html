@@ -1902,16 +1902,25 @@ async function traerElevacion(bbox) {
     } catch (e) { /* se cae a Open-Meteo */ }
   }
 
-  const url = "https://api.open-meteo.com/v1/elevation"
-            + "?latitude=" + pts.map(p => p[0].toFixed(5)).join(",")
-            + "&longitude=" + pts.map(p => p[1].toFixed(5)).join(",");
-  const r = await fetch(url);
-  if (!r.ok) throw new Error("elevación HTTP " + r.status);
-  const j = await r.json();
-  if (!Array.isArray(j.elevation) || j.elevation.length !== pts.length) {
-    throw new Error("respuesta inesperada de la API de elevación");
+  /* Open-Meteo acepta 100 coordenadas por llamada y la malla de 12×12 son 144:
+     sin trocear devuelve HTTP 400. El fallo no se veía porque con la clave de
+     Google esta rama nunca se ejecuta — solo aparecía sin ella. */
+  const LOTE = 100;
+  const alturas = [];
+  for (let i = 0; i < pts.length; i += LOTE) {
+    const trozo = pts.slice(i, i + LOTE);
+    const url = "https://api.open-meteo.com/v1/elevation"
+              + "?latitude=" + trozo.map(p => p[0].toFixed(5)).join(",")
+              + "&longitude=" + trozo.map(p => p[1].toFixed(5)).join(",");
+    const r = await fetch(url);
+    if (!r.ok) throw new Error("elevación HTTP " + r.status);
+    const j = await r.json();
+    if (!Array.isArray(j.elevation) || j.elevation.length !== trozo.length) {
+      throw new Error("respuesta inesperada de la API de elevación");
+    }
+    alturas.push(...j.elevation);
   }
-  return { bbox, n: MALLA, h: j.elevation, fuente: "Open-Meteo" };
+  return { bbox, n: MALLA, h: alturas, fuente: "Open-Meteo" };
 }
 
 /** Interpolación bilineal sobre la malla de elevación. */
@@ -1992,18 +2001,26 @@ void main(){
   vec3 V = normalize(uCam - vWPos);
   vec3 H = normalize(L + V);
 
-  // Luz hemisferio: cielo frío arriba, suelo cálido abajo.
+  // Luz hemisferio: cielo frío arriba, rebote cálido del suelo abajo.
   float hemi = n.y * 0.5 + 0.5;
-  vec3 amb = mix(vec3(0.10, 0.09, 0.08), vec3(0.22, 0.28, 0.38), hemi);
+  vec3 amb = mix(vec3(0.20, 0.18, 0.16), vec3(0.40, 0.46, 0.56), hemi);
 
   float ndl = max(dot(n, L), 0.0);
-  // Relleno suave del lado en sombra (evita siluetas planas).
-  float wrap = max(dot(n, L) * 0.5 + 0.5, 0.0);
-  vec3 dif = vec3(1.0, 0.96, 0.88) * (ndl * 0.72 + wrap * 0.18);
+  /* Half-Lambert al cuadrado. Sin esto la cara en sombra de una torre blanca
+     cae a casi negro azulado, y una torre blanca de verdad rebota tanta luz
+     de cielo que sigue leyéndose clara a contraluz. */
+  float lam = dot(n, L) * 0.5 + 0.5;     // "half" es palabra reservada en GLSL
+  float wrap = lam * lam;
+  vec3 dif = vec3(1.0, 0.96, 0.88) * (ndl * 0.62 + wrap * 0.46);
 
   float spec = pow(max(dot(n, H), 0.0), 48.0) * uSpec;
+  // Luz de borde: separa la silueta del cielo cuando el objeto está a contraluz.
+  float rim = pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.30;
+
   vec3 base = vCol * uTint;
-  vec3 c = base * (amb + dif) + vec3(1.0, 0.97, 0.92) * spec;
+  vec3 c = base * (amb + dif)
+         + vec3(1.0, 0.97, 0.92) * spec
+         + vec3(0.55, 0.66, 0.82) * rim * uSpec;
 
   // Niebla de distancia + tinte de horizonte (cielo crepuscular).
   float dist = length(uCam - vWPos);
@@ -2017,6 +2034,49 @@ void main(){
   c = pow(max(c, 0.0), vec3(0.92));
   gl_FragColor = vec4(c, 1.0);
 }`;
+
+/* ── Cielo ─────────────────────────────────────────────────────
+   Un quad a pantalla completa dibujado antes que todo, sin test de
+   profundidad. Un degradado de horizonte cambia la escena más que
+   cualquier detalle de geometría: sin él el terreno flota en negro. */
+const VS_SKY = `
+attribute vec2 p; varying vec2 vUv;
+void main(){ vUv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }`;
+
+const FS_SKY = `
+precision mediump float;
+varying vec2 vUv;
+uniform vec3 uAlto, uHorizonte, uSuelo;
+uniform float uY;        // altura del horizonte en pantalla, 0..1
+uniform vec2  uSol;      // posición del sol en pantalla
+void main(){
+  float d = vUv.y - uY;
+  vec3 c = d > 0.0
+    ? mix(uHorizonte, uAlto,  smoothstep(0.0, 0.62, d))
+    : mix(uHorizonte, uSuelo, smoothstep(0.0, 0.42, -d));
+  // Resplandor del sol, más ancho cerca del horizonte.
+  float r = distance(vUv * vec2(1.0, 0.62), uSol * vec2(1.0, 0.62));
+  c += vec3(1.0, 0.86, 0.66) * (0.30 * exp(-r * 5.2) + 0.10 * exp(-r * 1.7));
+  // Bandeado: en degradados largos se ve escalonado sin esto.
+  float n = fract(sin(dot(vUv, vec2(12.9898, 78.233))) * 43758.5453);
+  gl_FragColor = vec4(c + (n - 0.5) * 0.012, 1.0);
+}`;
+
+/* ── Sombra ────────────────────────────────────────────────────
+   Programa mínimo aparte: el shader principal no tiene canal alfa, y
+   una mancha suave necesita degradado de opacidad. El vértice trae la
+   opacidad en el canal rojo del color. */
+const VS_SOM = `
+attribute vec3 pos; attribute vec3 col;
+uniform mat4 uVP; uniform mat4 uM;
+varying float vA;
+void main(){ vA = col.r; gl_Position = uVP * uM * vec4(pos, 1.0); }`;
+
+const FS_SOM = `
+precision mediump float;
+varying float vA;
+uniform float uFuerza;
+void main(){ gl_FragColor = vec4(0.0, 0.0, 0.0, vA * uFuerza); }`;
 
 const G = { gl:null, prog:null, buf:{}, listo:false, turbinas:[], giro:0, raf:0,
             cam:{ az:0.7, el:0.42, dist:2.6 }, t0: performance.now() };
@@ -2058,7 +2118,126 @@ function iniciarGL() {
   gl.uniform3f(G.loc.uTint, 1, 1, 1);
   gl.uniform1f(G.loc.uSpec, 0);
   gl.uniform3f(G.loc.uFogCol, 0.055, 0.085, 0.12);
+
+  // Programa aparte para el cielo: usa su propio quad de pantalla completa.
+  const ps = gl.createProgram();
+  gl.attachShader(ps, compilar(gl, gl.VERTEX_SHADER, VS_SKY));
+  gl.attachShader(ps, compilar(gl, gl.FRAGMENT_SHADER, FS_SKY));
+  gl.linkProgram(ps);
+  if (!gl.getProgramParameter(ps, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(ps));
+  G.progSky = ps;
+  G.locSky = {
+    p: gl.getAttribLocation(ps, "p"),
+    uAlto: gl.getUniformLocation(ps, "uAlto"),
+    uHorizonte: gl.getUniformLocation(ps, "uHorizonte"),
+    uSuelo: gl.getUniformLocation(ps, "uSuelo"),
+    uY: gl.getUniformLocation(ps, "uY"),
+    uSol: gl.getUniformLocation(ps, "uSol")
+  };
+  G.quad = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, G.quad);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+
+  // Programa de sombra
+  const pm = gl.createProgram();
+  gl.attachShader(pm, compilar(gl, gl.VERTEX_SHADER, VS_SOM));
+  gl.attachShader(pm, compilar(gl, gl.FRAGMENT_SHADER, FS_SOM));
+  gl.linkProgram(pm);
+  if (!gl.getProgramParameter(pm, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pm));
+  G.progSom = pm;
+  G.locSom = {
+    pos: gl.getAttribLocation(pm, "pos"), col: gl.getAttribLocation(pm, "col"),
+    uVP: gl.getUniformLocation(pm, "uVP"), uM: gl.getUniformLocation(pm, "uM"),
+    uFuerza: gl.getUniformLocation(pm, "uFuerza")
+  };
+
+  gl.useProgram(p);
   G.listo = true;
+}
+
+/** Mancha radial: opaca en el centro, transparente en el borde. El sol de
+    tarde la alarga en la dirección contraria a la luz. */
+function construirSombra() {
+  const pos = [], nor = [], col = [], idx = [];
+  const lados = 20, rx = 0.16, rz = 0.11;
+  pos.push(0, 0, 0); nor.push(0, 1, 0); col.push(1, 1, 1);       // centro opaco
+  for (let i = 0; i <= lados; i++) {
+    const a = (i / lados) * Math.PI * 2;
+    pos.push(Math.cos(a) * rx, 0, Math.sin(a) * rz);
+    nor.push(0, 1, 0);
+    col.push(0, 0, 0);                                           // borde transparente
+  }
+  for (let i = 1; i <= lados; i++) idx.push(0, i, i + 1);
+  G.sombra = subir("sombra", pos, nor, col, idx);
+}
+
+function dibujarSombras() {
+  const gl = G.gl;
+  if (!G.sombra || !G.turbinas.length) return;
+  const solo = $("#chkSolo").checked;
+
+  gl.useProgram(G.progSom);
+  gl.uniformMatrix4fv(G.locSom.uVP, false, G.vpCache);
+  gl.uniform1f(G.locSom.uFuerza, 0.52);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.depthMask(false);
+
+  const b = G.sombra;
+  gl.bindBuffer(gl.ARRAY_BUFFER, b.pos);
+  gl.enableVertexAttribArray(G.locSom.pos);
+  gl.vertexAttribPointer(G.locSom.pos, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, b.col);
+  gl.enableVertexAttribArray(G.locSom.col);
+  gl.vertexAttribPointer(G.locSom.col, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b.idx);
+
+  /* Desplazada en contra del sol (0.55, 0.78, 0.32) y elevada lo justo para
+     no pelearse con el relieve por precisión de profundidad. */
+  const dx = -0.55 / 0.78 * ESC * 0.9, dz = -0.32 / 0.78 * ESC * 0.9;
+  for (const t of G.turbinas) {
+    if (solo && t.estado === "ok") continue;
+    gl.uniformMatrix4fv(G.locSom.uM, false,
+      mTRS(t.x + dx, t.y + 0.006, t.z + dz, ESC * 2.6));
+    gl.drawElements(gl.TRIANGLES, b.n, b.u32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
+  }
+
+  gl.depthMask(true);
+  gl.disable(gl.BLEND);
+  gl.useProgram(G.prog);
+}
+
+/** El horizonte sube y baja con la elevación de la cámara: mirando desde
+    arriba se ve más suelo, y desde el ras casi todo cielo. */
+function pintarCielo() {
+  const gl = G.gl;
+  if (!G.progSky) return;
+  gl.useProgram(G.progSky);
+  gl.disable(gl.DEPTH_TEST);
+  gl.disable(gl.CULL_FACE);
+
+  const el = G.cam.el;                                   // 0.10 .. 1.45
+  const yHor = Math.min(0.92, Math.max(0.32, 0.5 + (el - 0.42) * 0.55));
+  // El sol acompaña al acimut, para que el resplandor caiga donde toca.
+  const sx = 0.5 + Math.cos(G.cam.az + 2.1) * 0.42;
+  const sy = yHor + 0.16;
+
+  gl.uniform3f(G.locSky.uAlto,      0.045, 0.075, 0.125);
+  gl.uniform3f(G.locSky.uHorizonte, 0.20,  0.24,  0.29);
+  gl.uniform3f(G.locSky.uSuelo,     0.035, 0.045, 0.055);
+  gl.uniform1f(G.locSky.uY, yHor);
+  gl.uniform2f(G.locSky.uSol, sx, sy);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, G.quad);
+  gl.enableVertexAttribArray(G.locSky.p);
+  gl.vertexAttribPointer(G.locSky.p, 2, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.CULL_FACE);
+  gl.useProgram(G.prog);
+  // El color de niebla sigue al horizonte para que fundan sin costura.
+  gl.uniform3f(G.loc.uFogCol, 0.20, 0.24, 0.29);
 }
 
 function subir(nombre, pos, nor, col, idx) {
@@ -2110,8 +2289,52 @@ function construirTerreno() {
   if (!ELEV) return;
   const n = (MALLA - 1) * SUB + 1, hs = [], { bbox } = ELEV;
   let hMin = Infinity, hMax = -Infinity;
+
+  /* La API entrega 12×12 muestras reales; subdividir a 78×78 las interpola y el
+     terreno queda vidrioso, como una sábana. Se le suma ruido fractal
+     determinístico: no inventa relieve donde no lo hay —la amplitud se escala
+     con la pendiente local— pero rompe la suavidad artificial. */
+  const val = (x, z) => {
+    const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  const suave = (x, z) => {
+    const xi = Math.floor(x), zi = Math.floor(z);
+    const xf = x - xi, zf = z - zi;
+    const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+    return (val(xi, zi) * (1-u) + val(xi+1, zi) * u) * (1-v)
+         + (val(xi, zi+1) * (1-u) + val(xi+1, zi+1) * u) * v;
+  };
+  const fbm = (x, z) => {
+    let a = 0.5, f = 1, s = 0;
+    for (let o = 0; o < 4; o++) { s += a * suave(x * f, z * f); a *= 0.5; f *= 2.07; }
+    return s - 0.5;
+  };
+
+  const crudo = [];
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-    const h = alturaEn(bbox.s + (bbox.n-bbox.s)*(i/(n-1)), bbox.w + (bbox.e-bbox.w)*(j/(n-1)));
+    crudo.push(alturaEn(bbox.s + (bbox.n-bbox.s)*(i/(n-1)), bbox.w + (bbox.e-bbox.w)*(j/(n-1))));
+  }
+  let hR0 = Infinity, hR1 = -Infinity;
+  for (const h of crudo) { if (h < hR0) hR0 = h; if (h > hR1) hR1 = h; }
+  const amplitud = Math.max(1.5, (hR1 - hR0) * 0.055);   // metros de detalle
+
+  /* El mismo ruido tiene que aplicarse al colocar las turbinas, o se hunden en
+     el relieve: el terreno dibujado deja de coincidir con la altura consultada.
+     Se guarda como función para que colocar() use exactamente la misma. */
+  G.detalle = (lat, lon) => {
+    const u = (lon - bbox.w) / (bbox.e - bbox.w) * (n - 1);
+    const v = (lat - bbox.s) / (bbox.n - bbox.s) * (n - 1);
+    return fbm(u * 0.19, v * 0.19) * amplitud * 0.75;
+  };
+
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const k = i*n+j;
+    // Más detalle donde hay pendiente: los llanos de verdad son llanos.
+    const dxr = crudo[i*n+Math.min(n-1,j+1)] - crudo[i*n+Math.max(0,j-1)];
+    const dzr = crudo[Math.min(n-1,i+1)*n+j] - crudo[Math.max(0,i-1)*n+j];
+    const pendR = Math.min(1, Math.hypot(dxr, dzr) / Math.max(1, amplitud * 2));
+    const h = crudo[k] + fbm(j * 0.19, i * 0.19) * amplitud * (0.35 + pendR * 0.9);
     hs.push(h); if (h < hMin) hMin = h; if (h > hMax) hMax = h;
   }
   G.hMin = hMin; G.hMax = hMax;
@@ -2314,7 +2537,9 @@ function construirTurbina() {
 }
 
 const COLOR = { ok:[0.22,0.86,0.62], pend:[0.98,0.72,0.22], venc:[1.0,0.38,0.32] };
-const ESC = 0.092;
+// A escala estricta la torre es un pelo sobre el terreno y no se lee. Se
+// exagera igual que el relieve: la escena comunica estado, no topografía.
+const ESC = 0.125;
 const BLANCO = [1, 1, 1];
 
 function colocar() {
@@ -2322,10 +2547,12 @@ function colocar() {
   const { bbox } = ELEV;
   G.turbinas = PARQUE.turbinas.map((t, i) => {
     const h = alturaEn(t.lat, t.lon);
+    // Mismo ruido que el terreno dibujado, o la torre se hunde en la ladera.
+    const hMalla = h + (G.detalle ? G.detalle(t.lat, t.lon) : 0);
     return Object.assign({}, t, {
       x: ((t.lon - bbox.w) / (bbox.e - bbox.w) - 0.5) * 2,
       z: ((t.lat - bbox.s) / (bbox.n - bbox.s) - 0.5) * 2,
-      y: (h - G.hMin) * G.exa,
+      y: (hMalla - G.hMin) * G.exa,
       elev: h, fase: (i * 1.37) % (Math.PI * 2)
     });
   });
@@ -2354,15 +2581,20 @@ function pintar() {
   gl.viewport(0, 0, w, h);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
+  pintarCielo();                                   // antes que nada, sin profundidad
+
   const ojo = ojoCam();
-  gl.uniformMatrix4fv(G.loc.uVP, false, vpActual(w, h));
+  G.vpCache = vpActual(w, h);                      // lo reusa el programa de sombra
+  gl.uniformMatrix4fv(G.loc.uVP, false, G.vpCache);
   gl.uniform3f(G.loc.uCam, ojo[0], ojo[1], ojo[2]);
   // Sol de tarde: calienta el relieve y marca laderas.
   gl.uniform3f(G.loc.uLuz, 0.55, 0.78, 0.32);
-  gl.uniform3f(G.loc.uFogCol, 0.055, 0.085, 0.12);
 
   // Terreno: sin brillo metálico
   dibujar(G.terreno, mIdent(), BLANCO, 0.04);
+
+  // Sombras al pie de cada turbina: sin ellas las máquinas flotan.
+  dibujarSombras();
 
   const solo = $("#chkSolo").checked, girar = $("#chkGirar").checked;
   const sla = DATOS.sla || 14;
@@ -3350,7 +3582,7 @@ async function arrancarPropio() {
   $("#modo").textContent = "terreno propio";
   cargando(true);
   try {
-    if (!G.listo) { iniciarGL(); construirTurbina(); armarCamara(); }
+    if (!G.listo) { iniciarGL(); construirTurbina(); construirSombra(); armarCamara(); }
     ELEV = await traerElevacion(bboxDe(PARQUE.turbinas));
     construirTerreno();
     colocar();
