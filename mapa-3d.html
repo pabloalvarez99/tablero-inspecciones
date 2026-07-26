@@ -193,6 +193,7 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   </div>
   <div class="row">
     <button class="b" id="btnOsm" title="Consulta OpenStreetMap por generadores eólicos públicos cerca del parque. Solo sale el recuadro geográfico, no datos de inspección." aria-pressed="false">Turbinas OSM</button>
+    <button class="b" id="btnReanclar" hidden title="Desplaza el layout demo para que su centro coincida con el centroide de los generadores OSM. No cambia estados de inspección.">Re-anclar a OSM</button>
   </div>
   <div class="row">
     <button class="b" id="btnPais" title="Un pin por parque en todo Chile, coloreado por el peor estado de subida" aria-pressed="false">Vista país</button>
@@ -638,6 +639,41 @@ function desfaseOsmDemo(turbinas, osm) {
     max: Math.round(sorted[sorted.length - 1]),
     distancias
   };
+}
+
+/** Centroide simple de puntos {lat,lon}. */
+function centroidePts(pts) {
+  if (!pts || !pts.length) return null;
+  let la = 0, lo = 0, n = 0;
+  for (let i = 0; i < pts.length; i++) {
+    if (!coordOk(pts[i].lat, pts[i].lon)) continue;
+    la += pts[i].lat; lo += pts[i].lon; n++;
+  }
+  if (!n) return null;
+  return { lat: la / n, lon: lo / n };
+}
+
+/**
+ * Traslada el layout demo para que su centroide coincida con `destino`
+ * (típicamente el centroide OSM). Conserva la forma relativa y todos los
+ * estados de inspección: solo mueve el ancla geográfica.
+ */
+function reanclarLayout(turbinas, destino) {
+  if (!turbinas || !turbinas.length || !destino || !coordOk(destino.lat, destino.lon)) {
+    return { ok: false, turbinas: turbinas || [], dLat: 0, dLon: 0, metros: 0 };
+  }
+  const c = centroDe(turbinas);
+  if (!coordOk(c.lat, c.lon)) {
+    return { ok: false, turbinas, dLat: 0, dLon: 0, metros: 0 };
+  }
+  const dLat = destino.lat - c.lat;
+  const dLon = destino.lon - c.lon;
+  const metros = Math.round(haversineM(c.lat, c.lon, destino.lat, destino.lon));
+  const out = turbinas.map(t => Object.assign({}, t, {
+    lat: t.lat + dLat,
+    lon: t.lon + dLon
+  }));
+  return { ok: true, turbinas: out, dLat, dLon, metros, origen: c, destino };
 }
 
 /** Parsea la respuesta de Overpass a puntos usables en el mapa. */
@@ -1865,6 +1901,8 @@ async function toggleOsm() {
     colocarPinsOsm();
     if (!pts.length) {
       avisar("Overpass no encontró generadores eólicos públicos en 8 km. El mapa OSM de la zona puede estar incompleto.", 8000);
+      const btnR = $("#btnReanclar");
+      if (btnR) btnR.hidden = true;
     } else {
       const des = desfaseOsmDemo(PARQUE.turbinas, pts);
       let extra = "";
@@ -1876,6 +1914,8 @@ async function toggleOsm() {
         $("#pie").innerHTML =
           `${pts.length} OSM · desfase mediano ${des.mediana} m<br>` +
           `min ${des.min} m · máx ${des.max} m · ${esc(cual)}`;
+        const btnR = $("#btnReanclar");
+        if (btnR) btnR.hidden = des.mediana < 80; // solo si vale la pena mover
       }
       avisar(`<b>${pts.length}</b> generador(es) públicos de OpenStreetMap. Anillos celestes = OSM; rellenos = estado de subida (demo).${extra}`, 9000);
     }
@@ -2058,6 +2098,41 @@ $("#selMotor").onchange = () => {
 };
 $("#btnPais").onclick = toggleVistaPais;
 $("#btnOsm").onclick = toggleOsm;
+$("#btnReanclar").onclick = async () => {
+  if (!PARQUE || !OSM_PUNTOS.length) {
+    avisar("Cargá turbinas OSM antes de re-anclar.");
+    return;
+  }
+  const dest = centroidePts(OSM_PUNTOS);
+  if (!dest) {
+    avisar("No hay centroide OSM usable.");
+    return;
+  }
+  const r = reanclarLayout(PARQUE.turbinas, dest);
+  if (!r.ok) {
+    avisar("No se pudo re-anclar el layout.");
+    return;
+  }
+  PARQUE.turbinas = r.turbinas;
+  // Persistir en el catálogo en memoria para no perderlo al cambiar de motor.
+  if (DATOS && DATOS.parques) {
+    const idx = DATOS.parques.indexOf(PARQUE);
+    if (idx < 0) {
+      const i = DATOS.parques.findIndex(p => p.nombre === PARQUE.nombre);
+      if (i >= 0) DATOS.parques[i].turbinas = r.turbinas;
+    }
+  }
+  const des2 = desfaseOsmDemo(PARQUE.turbinas, OSM_PUNTOS);
+  $("#btnReanclar").hidden = !des2.mediana || des2.mediana < 80;
+  avisar(`Layout re-anclado <b>${r.metros} m</b> hacia el centroide OSM. ` +
+    `Desfase mediano ahora: <b>${des2.mediana != null ? des2.mediana + " m" : "—"}</b>. ` +
+    `Los estados de inspección no cambian (siguen siendo demo).`, 9000);
+  $("#pie").innerHTML =
+    `${OSM_PUNTOS.length} OSM · re-anclado ${r.metros} m<br>` +
+    `desfase mediano ahora ${des2.mediana != null ? des2.mediana + " m" : "—"}`;
+  await aplicarMotor();
+  if (OSM_PUNTOS.length) colocarPinsOsm();
+};
 $("#btnCentrar").onclick = () => {
   if (VISTA_PAIS && MAPA && !$("#mapa").hidden) {
     colocarPinsPais();

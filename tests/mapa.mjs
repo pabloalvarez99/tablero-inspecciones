@@ -26,7 +26,7 @@ src += `
 globalThis.__M = {
   centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS,
   consultaOverpassViento, parsearOverpass, OVERPASS_URLS,
-  haversineM, desfaseOsmDemo
+  haversineM, desfaseOsmDemo, centroidePts, reanclarLayout
 };
 `;
 
@@ -174,6 +174,36 @@ console.log("— desfase OSM vs demo —");
   eq("min ≤ mediana ≤ max", des.min <= des.mediana && des.mediana <= des.max, true);
   eq("vacío sin osm", M.desfaseOsmDemo(demo, []).n, 0);
   eq("vacío sin demo", M.desfaseOsmDemo([], osm).mediana, null);
+}
+
+console.log("— re-anclar layout a centroide OSM —");
+{
+  const demo = [
+    { lat: -22.50, lon: -68.70, estado: "ok", wtg: "WTG-01" },
+    { lat: -22.51, lon: -68.71, estado: "pend", wtg: "WTG-02" },
+  ];
+  const osm = [
+    { lat: -22.60, lon: -68.80 },
+    { lat: -22.61, lon: -68.81 },
+  ];
+  const dest = M.centroidePts(osm);
+  eq("centroide OSM finito", coordOkish(dest), true);
+  const r = M.reanclarLayout(demo, dest);
+  eq("reanclar ok", r.ok, true);
+  eq("metros > 0", r.metros > 1000, true);
+  // Centro del layout debe coincidir con destino
+  const c2 = M.centroDe(r.turbinas);
+  eq("centro ≈ destino lat", Math.abs(c2.lat - dest.lat) < 1e-9, true);
+  eq("centro ≈ destino lon", Math.abs(c2.lon - dest.lon) < 1e-9, true);
+  // Estados intactos
+  eq("estados conservados", r.turbinas.map(t => t.estado).join(","), "ok,pend");
+  eq("forma relativa lat", Math.abs((r.turbinas[1].lat - r.turbinas[0].lat) - (demo[1].lat - demo[0].lat)) < 1e-12, true);
+  const desAntes = M.desfaseOsmDemo(demo, osm);
+  const desDesp = M.desfaseOsmDemo(r.turbinas, osm);
+  eq("desfase baja o igual", desDesp.mediana <= desAntes.mediana, true);
+}
+function coordOkish(p) {
+  return p && Number.isFinite(p.lat) && Number.isFinite(p.lon);
 }
 
 console.log(`\n${ok} pruebas ok, ${fail} fallas`);
