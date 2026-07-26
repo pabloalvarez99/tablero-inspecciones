@@ -4,46 +4,49 @@
 
 | URL | Qué |
 |-----|-----|
-| https://tablero-iner.vercel.app | Tablero (redeploy si el cupo free lo permite) |
-| `?demo&tab=subidas` | PE Echo · Compartir t2 / informe HTML |
-| `?demo` + Guardar/Comparar instantánea | **v2** con scoreT2 y prioridad |
-| mapa-3d | Halo celeste = viento regional alto/muy alto |
+| https://tablero-iner.vercel.app | Tablero (**#53–54 en `main`**; free tier bloquea deploy) |
+| `?demo&tab=avance` | Ranking t2 · copiar · **TSV** |
+| `?demo&tab=subidas` | Compartir t2 / informe HTML |
+| Instantánea | **v2** scoreT2 + top prioridad |
+| mapa-3d ficha | **Viento región** · halo pin alto/muy alto |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 552 ok (277 tablero + 117 sheets + 87 mapa + 17 checklist + 33 xlsx + 21 clima)
+→ 556 ok (281 tablero + 117 sheets + 87 mapa + 17 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- Free Vercel intermitente (`api-deployments-free-per-day`).
-- **Copiar `Codigo.gs`**: bloque «Prioridad de subida (t2)» en hoja resumen.
+- Vercel free: `api-deployments-free-per-day` otra vez.
+- Commits: `f0fa7ff` (#53) · `2d3f862` (#54).
+- **Copiar `Codigo.gs`**: bloque Prioridad de subida (t2).
 
-## Entregado (#48–53)
+## Entregado (#53–54)
 
 | # | Mejora |
 |---|--------|
-| 48–52 | Ranking t2, coropleto pin, HTML t2, copiar, filtro, diff Δt2, GWA proxy, optgroup región |
-| 53 | **Instantánea v2** (scoreT2 + top prioridad) · **Compartir t2** · halo viento pin · bloque GS prioridad |
+| 53 | Instantánea **v2** · Compartir t2 · halo viento · GS prioridad |
+| 54 | **TSV ranking t2** · viento regional en ficha turbina |
 
 ## Siguiente cola
 
-1. GWA punto a punto (tiles/API)  
-2. Instantánea exportada también desde Avance (botón)  
+1. Redeploy cuando haya cupo  
+2. GWA punto a punto  
 3. Filtro mapa por clase de viento  
+4. Delta score t2 en asunto correo GS  
 
 ### Ideas nuevas
 
-1. Delta de score t2 en asunto del correo GS (`sc 40→15`).  
-2. Badge «viento alto» en ficha de parque 3D.  
-3. Export ranking t2 a `.tsv` para pegar en Sheets.
+1. Instantánea desde botón en Avance (no solo Informe).  
+2. Comparar dos TSV de ranking (diff de prioridad).  
+3. Capa Windy auto-centrada al pin con viento alto.
 
 ### API / fuente
 
-- Open-Meteo · Overpass · proxy GWA regional estático.  
-- Siguiente: **Global Wind Atlas** tiles o DTU.
+- Open-Meteo · Overpass · proxy GWA regional.  
+- Siguiente: **Global Wind Atlas** tiles/API.
 
 ```bash
 cd C:\Users\Administrator\Desktop\tablero-iner
