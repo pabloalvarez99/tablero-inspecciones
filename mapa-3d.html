@@ -206,6 +206,8 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   <div class="row">
     <button class="b" id="btnClave">Claves</button>
     <button class="b" id="btnExportViento" title="Descarga las medias de viento histórico guardadas en este navegador (solo lat/lon y m/s; sin planilla).">Exportar vientos</button>
+    <label class="b" for="fileImportViento" tabindex="0" style="cursor:pointer" title="Importa un JSON de vientos históricos (solo lat/lon y m/s). Se fusiona con la caché local.">Importar vientos</label>
+    <input type="file" id="fileImportViento" accept=".json,application/json" style="display:none">
   </div>
 
   <div class="sep"></div>
@@ -2980,6 +2982,34 @@ if ($("#btnExportViento")) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     avisar("Exportados <b>" + pack.n + "</b> punto(s) de viento (solo lat/lon y m/s).", 5000);
+  };
+}
+if ($("#fileImportViento")) {
+  $("#fileImportViento").onchange = e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      const res = importarVientosCache(String(r.result || ""));
+      if (!res.ok) {
+        avisar(res.mensaje || "No se pudo importar.", 6000);
+        return;
+      }
+      let nCat = 0;
+      if (DATOS && DATOS.parques) {
+        nCat = aplicarCacheVientoACatalogo(DATOS.parques);
+        if (PARQUE) {
+          const i = DATOS.parques.findIndex(p => p.nombre === PARQUE.nombre);
+          if (i >= 0) PARQUE = DATOS.parques[i];
+        }
+      }
+      if (VISTA_PAIS) colocarPinsPais();
+      avisar(`Importados <b>${res.n}</b> punto(s)` +
+        (nCat ? ` · aplicados a <b>${nCat}</b> parque(s) del catálogo` : "") + ".", 7000);
+    };
+    r.onerror = () => avisar("No se pudo leer el archivo.", 5000);
+    r.readAsText(f, "utf-8");
   };
 }
 $("#btnCerrarAj").onclick = () => { $("#ajustes").hidden = true; };

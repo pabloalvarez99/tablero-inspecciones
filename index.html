@@ -1811,6 +1811,92 @@ function diffRankingT2(antes, ahora) {
 }
 
 /**
+ * Cruza standby clasificado como viento (alto/bajo) con el hueco t2 por parque.
+ * Revela el caso invisible: cola de subida en un sitio que además pierde días
+ * por viento — la decisión no es solo «volar más» ni solo «subir más».
+ * CAUSAS_VIENTO = VIENTO_ALTO | VIENTO_BAJO.
+ */
+function cruzarVientoStandbyHuecoT2(filas, resumen, opts) {
+  const o = opts || {};
+  const cods = o.causasViento || ["VIENTO_ALTO", "VIENTO_BAJO"];
+  const set = new Set(cods);
+  const porParque = new Map();
+  for (const f of filas || []) {
+    if (!f || !f.parque) continue;
+    const cod = f.causa && f.causa.cod;
+    if (!cod || !set.has(cod)) continue;
+    const min = Math.max(0, +f.standbyMin || 0);
+    if (min <= 0) continue;
+    const k = f.clave || String(f.parque).toLowerCase();
+    if (!porParque.has(k)) {
+      porParque.set(k, {
+        parque: f.parque, clave: k,
+        standbyVientoMin: 0, eventos: 0, porCod: {}
+      });
+    }
+    const e = porParque.get(k);
+    e.standbyVientoMin += min;
+    e.eventos++;
+    e.porCod[cod] = (e.porCod[cod] || 0) + min;
+  }
+  const atrMap = new Map();
+  for (const r of resumen || []) {
+    const k = r.clave || String(r.parque || "").toLowerCase();
+    atrMap.set(k, {
+      parque: r.parque,
+      atrapadaT2: r.atrapadaT2 || 0,
+      scoreT2: r.scoreT2 != null ? r.scoreT2 : 0,
+      medDiasT2: r.medDiasT2
+    });
+  }
+  const filasOut = [];
+  const claves = new Set([...porParque.keys(), ...atrMap.keys()]);
+  for (const k of claves) {
+    const v = porParque.get(k);
+    const a = atrMap.get(k);
+    const atr = a ? a.atrapadaT2 : 0;
+    const sb = v ? v.standbyVientoMin : 0;
+    if (atr <= 0 && sb <= 0) continue;
+    filasOut.push({
+      parque: (a && a.parque) || (v && v.parque) || k,
+      clave: k,
+      atrapadaT2: atr,
+      scoreT2: a ? a.scoreT2 : 0,
+      medDiasT2: a ? a.medDiasT2 : null,
+      standbyVientoMin: sb,
+      eventosViento: v ? v.eventos : 0,
+      // Doble presión: hay cola de subida Y se pierde tiempo por viento.
+      doble: atr > 0 && sb > 0
+    });
+  }
+  filasOut.sort((x, y) => {
+    if (x.doble !== y.doble) return x.doble ? -1 : 1;
+    return (y.scoreT2 || 0) - (x.scoreT2 || 0) ||
+      (y.standbyVientoMin || 0) - (x.standbyVientoMin || 0);
+  });
+  const dobles = filasOut.filter(r => r.doble);
+  const totSbViento = filasOut.reduce((s, r) => s + r.standbyVientoMin, 0);
+  const totAtrDobles = dobles.reduce((s, r) => s + r.atrapadaT2, 0);
+  let lectura = "Sin cruce entre standby por viento y hueco t2.";
+  if (dobles.length) {
+    lectura = dobles.length + " parque(s) con atrapadas t2 y standby por viento: " +
+      "ahí la cola de subida compite con ventanas de vuelo perdidas.";
+  } else if (totSbViento > 0) {
+    lectura = "Hay standby por viento pero no coincide con parques que tengan hueco t2.";
+  } else if (filasOut.some(r => r.atrapadaT2 > 0)) {
+    lectura = "Hay hueco t2 sin standby clasificado como viento en esos parques.";
+  }
+  return {
+    filas: filasOut,
+    dobles,
+    nDobles: dobles.length,
+    totSbVientoMin: totSbViento,
+    totAtrDobles,
+    lectura
+  };
+}
+
+/**
  * Diff directo entre dos textos TSV (p. ej. el del correo GS de dos semanas).
  * No requiere planilla cargada: solo conteos exportados.
  */
@@ -3068,6 +3154,25 @@ function render() {
           : String(r.score)
       ])
     );
+    // Cruce viento × t2: no está en la planilla ni en el ranking solo.
+    const crV = cruzarVientoStandbyHuecoT2(filas, met.resumen, {});
+    if (crV.nDobles > 0) {
+      h += `<div class="callout c" style="margin-top:12px"><strong>Viento y hueco t2 a la vez.</strong>
+        ${esc(crV.lectura)}
+        Standby por viento en esos parques: <strong>${fmtHoras(crV.dobles.reduce((s, r) => s + r.standbyVientoMin, 0))}</strong> h ·
+        atrapadas t2: <strong>${crV.totAtrDobles}</strong>.</div>`;
+      h += tabla(
+        [{ t: "Parque" }, { t: "Atrap. t2", num: true }, { t: "Score t2", num: true },
+         { t: "Standby viento", num: true }, { t: "Eventos", num: true }],
+        crV.dobles.slice(0, 8).map(r => [
+          esc(r.parque),
+          r.atrapadaT2,
+          r.scoreT2 || "—",
+          fmtHoras(r.standbyVientoMin),
+          r.eventosViento
+        ])
+      );
+    }
   }
 
   h += `<h3 class="blk">Por parque</h3>`;

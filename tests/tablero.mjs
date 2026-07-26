@@ -76,7 +76,7 @@ globalThis.__T = {
   parseWorker, enAppCaptura, estacionCadena, resumenHuecoT2, csvHuecoT2,
   scoreDesatascarT2, rankingDesatascarT2, textoRankingT2, tsvRankingT2, informeHuecoT2Html,
   parseTsvRankingT2, filasDesdeRankingT2, diffRankingT2, diffTsvRankingT2Textos,
-  textoDiffRankingT2, htmlDiffRankingT2, bloqueDiffRankingInforme,
+  textoDiffRankingT2, htmlDiffRankingT2, bloqueDiffRankingInforme, cruzarVientoStandbyHuecoT2,
   packRankingT2Local, parseRankingT2Local, guardarRankingT2Local, cargarRankingT2Local,
   autoGuardarRankingAlSalir,
   diffInstantaneas, scoreTotalT2,
@@ -923,6 +923,24 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("bloque sin prev", T.bloqueDiffRankingInforme({
     resumen: [{ parque: "X", atrapadaT2: 1, medDiasT2: 1, scoreT2: 1 }]
   }, { sla: 14 }).ok, false);
+
+  // Cruce standby viento × hueco t2
+  const crV = T.cruzarVientoStandbyHuecoT2([
+    { parque: "PE Echo", clave: "echo", standbyMin: 200, causa: { cod: "VIENTO_ALTO" } },
+    { parque: "PE Echo", clave: "echo", standbyMin: 60, causa: { cod: "VIENTO_BAJO" } },
+    { parque: "PE Costa", clave: "costa", standbyMin: 90, causa: { cod: "VIENTO_ALTO" } },
+    { parque: "PE Sur", clave: "sur", standbyMin: 30, causa: { cod: "NIEBLA" } }
+  ], [
+    { parque: "PE Echo", clave: "echo", atrapadaT2: 19, scoreT2: 46 },
+    { parque: "PE Costa", clave: "costa", atrapadaT2: 0, scoreT2: 0 },
+    { parque: "PE Norte", clave: "norte", atrapadaT2: 3, scoreT2: 5 }
+  ]);
+  eq("cruce n dobles 1", crV.nDobles, 1);
+  eq("cruce Echo doble", crV.dobles[0].parque, "PE Echo");
+  eq("cruce sb Echo 260", crV.dobles[0].standbyVientoMin, 260);
+  eq("cruce Costa no doble (0 t2)", crV.filas.find(r => r.parque === "PE Costa").doble, false);
+  eq("cruce lectura atrapadas", /atrapadas t2 y standby/i.test(crV.lectura), true);
+  eq("cruce vacío", T.cruzarVientoStandbyHuecoT2([], []).nDobles, 0);
 
   const htmlT2 = T.informeHuecoT2Html(bT2.filas, mT2, opt);
   eq("html t2 doctype", /<!doctype html>/i.test(htmlT2), true);

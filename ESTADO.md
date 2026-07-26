@@ -4,52 +4,49 @@
 
 | URL | Qué |
 |-----|-----|
-| https://tablero-iner.vercel.app | Tablero (prod #55; `main` adelante; free tier sin cupo deploy) |
-| Entrada | Diff dos TSV ranking |
-| `?demo&tab=avance` | Ranking · auto al salir · vs última |
-| Informe | **Diff ranking vs última** en MD y HTML |
-| mapa-3d | Caché viento 7d · leyenda m/s · **export vientos** · halo continuo |
+| https://tablero-iner.vercel.app | Tablero (prod #55; `main` adelante; free tier sin cupo) |
+| `?demo&tab=avance` | Ranking t2 · **cruce viento×t2** · auto-rank · vs última |
+| Informe | Diff ranking vs última (MD/HTML) |
+| mapa-3d | Caché 7d · leyenda m/s · **export/import vientos** |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 697 ok (330 tablero + 136 sheets + 160 mapa + 17 checklist + 33 xlsx + 21 clima)
+→ 703 ok (336 tablero + 136 sheets + 160 mapa + 17 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- `main` actualizado esta ronda.  
-- **Vercel free:** redeploy cuando haya cupo.  
-- **Re-copiar `Codigo.gs`** si falta (asunto + TSV).
+- `main` con #65–67. Redeploy cuando Vercel free permita.  
+- Re-copiar `Codigo.gs` si aún no (asunto + TSV correo).
 
-## Entregado (#65–66)
+## Entregado (#65–67)
 
 | # | Mejora |
 |---|--------|
-| 65 | **Caché viento histórico** (TTL 7 d) + aplicar al catálogo + discrepancia proxy/hist |
-| 65 | **Leyenda halo m/s** en pie de vista país |
-| 65 | **Diff ranking en informe** MD/HTML vs ranking local |
-| 66 | **Export/import JSON** de vientos históricos (solo lat/lon + m/s) |
+| 65 | Caché viento histórico TTL 7d + leyenda + diff ranking en informe |
+| 66 | Export/import JSON de vientos (lat/lon + m/s) |
+| 67 | **Cruce standby viento × hueco t2** en Avance + import UI mapa |
 
 ## Siguiente cola
 
-1. UI importar vientos (file input) en mapa  
-2. Batch Overpass vista país (n OSM por parque)  
-3. Cruzar viento histórico con standby «viento» en planilla  
-4. Cache multi-año climate normals  
+1. Batch Overpass vista país (n OSM por parque)  
+2. Diff ranking en correo GS (PropertiesService)  
+3. Badge m/s en lista de parques del mapa  
+4. Rate-limited refresh de vientos del catálogo  
 
 ### Ideas nuevas
 
-1. Botón «refrescar vientos del catálogo» (N consultas rate-limited).  
-2. Badge en lista de parques: m/s histórico si hay caché.  
-3. Incluir diff ranking en el correo GS (vs snapshot en PropertiesService).  
+1. Score combinado t2 + h viento (prioridad «ventana + subida»).  
+2. Alerta si doble presión supera umbral configurable.  
+3. Incluir cruce viento×t2 en informe HTML.  
 
 ### API / fuente
 
-- Open-Meteo archive (caché local).  
-- Open-Meteo Climate normals 1991–2020.  
-- Overpass batch con delay para vista país.
+- Open-Meteo archive + caché local.  
+- Overpass batch con delay.  
+- Climate normals 1991–2020.
 
 ```bash
 cd C:\Users\Administrator\Desktop\tablero-iner
