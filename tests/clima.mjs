@@ -85,4 +85,6 @@ eq("viento en rango plausible", filas.every(f => f.viento >= 0 && f.viento < 60)
 eq("ráfaga nunca menor que viento", filas.every(f => f.rafaga >= f.viento - 0.01), true);
 
 console.log(`\n${ok} pruebas ok, ${fail} fallas`);
-process.exit(fail ? 1 : 0);
+// process.exit() cortaría las conexiones keep-alive que deja fetch y Node
+// aborta con una aserción de libuv. Marcar el código deja que drene solo.
+process.exitCode = fail ? 1 : 0;
