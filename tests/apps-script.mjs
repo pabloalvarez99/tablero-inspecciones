@@ -69,7 +69,7 @@ const ScriptApp = {
 
 src += `
 globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, aMinutosONull_,
-                   aHora_, mediana_, clasificar_,
+                   aHora_, mediana_, estimarCampana_, clasificar_,
                    claveParque_, normalizarWtg_, mapearColumnas_, minutosDelTexto_,
                    validarAhora, construirResumen, enviarResumen, CFG };`;
 
@@ -210,10 +210,29 @@ eq("ritmo calculado", !!m3.ritmo, true);
 eq("tres jornadas productivas mínimas", m3.ritmo.jornadas >= 3, true);
 eq("hay pendientes", m3.totPend, 6);
 eq("estima días de cola", m3.ritmo.diasCola != null && m3.ritmo.diasCola > 0, true);
+// Orden cronológico (no por conteo). Primera mitad temporal = arranque.
+eq("arranque definido", m3.ritmo.inicial > 0, true);
+eq("régimen definido", m3.ritmo.regimen > 0, true);
+eq("mejor día ≥ 4 (jornada del 10/06)", m3.ritmo.mejor >= 4, true);
+// Contra-ejemplo del bug viejo: ordenar por conteo haría "arranque" = días de 1 WTG.
+eq("arranque no es el mínimo (bug cronológico)", m3.ritmo.inicial > 1.01, true);
+eq("estimación de campaña presente", !!m3.ritmo.estimacion, true);
+eq("estimación productivas > 0", m3.ritmo.estimacion.productivas > 0, true);
+eq("pesimista ≥ optimista", m3.ritmo.estimacion.pesimista >= m3.ritmo.estimacion.optimista, true);
+
+const est = G.estimarCampana_(20, {
+  inicial: 2, regimen: 4, mejor: 5, tasaPerdida: 0.2, global: 3
+});
+eq("estimarCampana_ productivas", est.productivas > 0, true);
+eq("estimarCampana_ calendario ≥ productivas", est.calendario >= est.productivas, true);
+eq("estimarCampana_ sin n", G.estimarCampana_(0, { inicial: 2, regimen: 4, mejor: 5 }), null);
+
 CORREOS.length = 0;
 G.enviarResumen();
 eq("el correo muestra ritmo y cola", /Ritmo y cola pendiente/.test(CORREOS[0].htmlBody), true);
 eq("el correo da WTG por día", /WTG\/día/.test(CORREOS[0].htmlBody), true);
+eq("el correo estima cuánto falta", /Cuánto falta para vaciar la cola/.test(CORREOS[0].htmlBody), true);
+eq("el correo da mejor y peor caso", /Mejor caso/.test(CORREOS[0].htmlBody) && /Peor caso/.test(CORREOS[0].htmlBody), true);
 
 console.log("— paridad: entrada al parque y traslado contaminado —");
 // Día clásico H5: traslado 4:41 + standby 4:25 → entrada real ~0:16, contaminada.

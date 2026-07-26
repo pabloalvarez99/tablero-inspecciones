@@ -192,6 +192,38 @@ function mediana_(arr) {
   return a.length % 2 ? a[m] : Math.round((a[m - 1] + a[m]) / 2);
 }
 
+/**
+ * Duración de campaña residual a partir del ritmo observado.
+ * Misma fórmula que el tablero: arranque lento + régimen + tasa de jornadas
+ * perdidas. Devuelve un rango (optimista / productivas / calendario / pesimista).
+ */
+function estimarCampana_(n, ritmo) {
+  if (!ritmo || !n || n <= 0) return null;
+  const ramp = 3;
+  let hechas = 0, dias = 0;
+  const ini = Math.max(0.25, ritmo.inicial || ritmo.global || 1);
+  const reg = Math.max(0.25, ritmo.regimen || ritmo.global || 1);
+  while (hechas < n && dias < 400) {
+    hechas += (dias < ramp) ? ini : reg;
+    dias++;
+  }
+  const productivas = dias;
+  const tasa = (ritmo.tasaPerdida != null && ritmo.tasaPerdida < 0.9)
+    ? ritmo.tasaPerdida : 0;
+  const calendario = tasa > 0
+    ? Math.ceil(productivas / (1 - tasa))
+    : productivas;
+  const mejor = Math.max(0.25, ritmo.mejor || reg);
+  const optimista = Math.ceil(n / mejor);
+  const pesimista = Math.ceil(n / ini / Math.max(0.1, 1 - tasa));
+  return {
+    productivas: productivas,
+    calendario: calendario,
+    optimista: optimista,
+    pesimista: pesimista
+  };
+}
+
 function dias_(a, b) { return Math.round((b - a) / DIA_MS); }
 
 function fFecha_(d) {
@@ -547,40 +579,6 @@ function calcular_(d) {
     reinspecciones += Object.keys(fechasPorTurbina[k]).length - 1;
   });
 
-  /* Ritmo observado: turbinas por jornada productiva.
-     Sirve para estimar cuántos días de calendario faltan para vaciar la cola
-     pendiente, sin inventar una productividad de manual. */
-  const porDia = {};
-  d.filas.forEach(function (f) {
-    if (!f.fecha || !f.wtg || !f.parque) return;
-    const k = f.claveParque + '|' + f.fecha.getTime();
-    if (!porDia[k]) porDia[k] = {};
-    porDia[k][f.wtg] = true;
-  });
-  const diasProd = Object.keys(porDia).map(function (k) {
-    return Object.keys(porDia[k]).length;
-  }).sort(function (a, b) { return a - b; });
-  let ritmo = null;
-  if (diasProd.length >= 3) {
-    const mitad = Math.floor(diasProd.length / 2);
-    let sumIni = 0, sumFin = 0, sum = 0, mejor = 0;
-    for (let i = 0; i < diasProd.length; i++) {
-      sum += diasProd[i];
-      if (diasProd[i] > mejor) mejor = diasProd[i];
-      if (i < mitad) sumIni += diasProd[i]; else sumFin += diasProd[i];
-    }
-    const regimen = (diasProd.length - mitad) ? sumFin / (diasProd.length - mitad) : sum / diasProd.length;
-    const global = sum / diasProd.length;
-    ritmo = {
-      jornadas: diasProd.length,
-      global: global,
-      regimen: regimen,
-      mejor: mejor,
-      // Días productivos para vaciar la cola al ritmo de régimen.
-      diasCola: (totPend > 0 && regimen > 0) ? Math.ceil(totPend / regimen) : null
-    };
-  }
-
   /* Descomposición de jornada (paridad con el tablero, H4/H5).
      La planilla calcula Traslado = llegada − inicio, así que el standby previo
      queda anotado como desplazamiento. El primer traslado del día es la entrada
@@ -672,6 +670,65 @@ function calcular_(d) {
       sumSaltos: sumSaltos,
       nSaltos: nSaltos
     };
+  }
+
+  /* Ritmo observado en orden CRONOLÓGICO (no por productividad).
+     Antes se partía la lista ordenada por conteo: el "arranque" salía
+     artificialmente bajo. La mitad temporal del historial es la curva real. */
+  const porDia = {};
+  d.filas.forEach(function (f) {
+    if (!f.fecha || !f.wtg || !f.parque) return;
+    const k = f.claveParque + '|' + f.fecha.getTime();
+    if (!porDia[k]) porDia[k] = { t: f.fecha.getTime(), wtg: {} };
+    porDia[k].wtg[f.wtg] = true;
+  });
+  const jProd = Object.keys(porDia).map(function (k) {
+    return { t: porDia[k].t, n: Object.keys(porDia[k].wtg).length };
+  }).sort(function (a, b) { return a.t - b.t; });
+
+  // Jornadas perdidas: standby del día sin ninguna turbina volada.
+  const diasConVuelo = {};
+  jProd.forEach(function (j) { diasConVuelo[j.t] = true; });
+  const diasPerdidos = {};
+  d.filas.forEach(function (f) {
+    if (!f.fecha || !f.parque || !(f.standbyMin > 0)) return;
+    const t = f.fecha.getTime();
+    if (diasConVuelo[t]) return;
+    // Sin WTG o con WTG pero el día no entró a jProd (sin wtg útil).
+    if (!f.wtg) diasPerdidos[f.claveParque + '|' + t] = true;
+  });
+  // También: días del calendario entre primera y última jornada productiva
+  // del mismo parque que no tienen vuelo y sí tienen standby anotado en filas
+  // con WTG (espera total del día anotada en cada máquina — ya contada en jProd).
+  // Nos quedamos con las jornadas sin vuelo explícitas.
+  const nPerdidas = Object.keys(diasPerdidos).length;
+
+  let ritmo = null;
+  if (jProd.length >= 3) {
+    const mitad = Math.floor(jProd.length / 2);
+    let sumIni = 0, sumFin = 0, sum = 0, mejor = 0;
+    for (let i = 0; i < jProd.length; i++) {
+      sum += jProd[i].n;
+      if (jProd[i].n > mejor) mejor = jProd[i].n;
+      if (i < mitad) sumIni += jProd[i].n; else sumFin += jProd[i].n;
+    }
+    const regimen = (jProd.length - mitad) ? sumFin / (jProd.length - mitad) : sum / jProd.length;
+    const inicial = mitad ? sumIni / mitad : regimen;
+    const global = sum / jProd.length;
+    const totalJ = jProd.length + nPerdidas;
+    const tasaPerdida = totalJ ? nPerdidas / totalJ : 0;
+    ritmo = {
+      jornadas: jProd.length,
+      perdidas: nPerdidas,
+      global: global,
+      inicial: inicial,
+      regimen: regimen,
+      mejor: mejor,
+      tasaPerdida: tasaPerdida,
+      // Días productivos para vaciar la cola al ritmo de régimen.
+      diasCola: (totPend > 0 && regimen > 0) ? Math.ceil(totPend / regimen) : null
+    };
+    ritmo.estimacion = totPend > 0 ? estimarCampana_(totPend, ritmo) : null;
   }
 
   resumen.sort(function (a, b) { return b.pend - a.pend; });
@@ -885,21 +942,49 @@ function enviarResumen() {
   if (m.ritmo && m.ritmo.diasCola != null) {
     html += '<h3 style="font-size:14px;margin:0 0 4px">Ritmo y cola pendiente</h3>';
     html += '<p style="margin:0 0 8px;color:#616e7c;font-size:12px">' +
-            'Turbinas por jornada productiva, medidas sobre el historial de esta planilla. ' +
-            'No es un supuesto de manual.</p>';
-    html += '<table style="border-collapse:collapse;width:100%;margin-bottom:20px"><tr>' +
-      ['Jornadas con vuelo', 'Ritmo global', 'Ritmo de régimen', 'Mejor día', 'Días p/ vaciar cola']
+            'Turbinas por jornada productiva en orden cronológico (primera mitad = arranque, ' +
+            'segunda = régimen). No es un supuesto de manual.</p>';
+    html += '<table style="border-collapse:collapse;width:100%;margin-bottom:12px"><tr>' +
+      ['Jornadas', 'Arranque', 'Régimen', 'Mejor día', 'Cola (régimen)']
         .map(function (t) { return '<th ' + th + '>' + t + '</th>'; }).join('') + '</tr>';
     html += '<tr>' +
-      '<td ' + td + '>' + m.ritmo.jornadas + '</td>' +
-      '<td ' + td + '>' + m.ritmo.global.toFixed(1) + ' WTG/día</td>' +
+      '<td ' + td + '>' + m.ritmo.jornadas +
+        (m.ritmo.perdidas ? ' <span style="color:#9aa5b1">(+' + m.ritmo.perdidas + ' perd.)</span>' : '') +
+      '</td>' +
+      '<td ' + td + '>' + m.ritmo.inicial.toFixed(1) + ' WTG/día</td>' +
       '<td ' + td + '>' + m.ritmo.regimen.toFixed(1) + ' WTG/día</td>' +
       '<td ' + td + '>' + m.ritmo.mejor + '</td>' +
       '<td ' + td + ' style="padding:6px 10px;font-weight:600">' +
         (m.totPend ? ('~' + m.ritmo.diasCola + ' d productivos (' + m.totPend + ' pend.)') : '—') +
       '</td></tr></table>';
-    html += '<p style="margin:0 0 18px;color:#9aa5b1;font-size:12px">' +
-            'Son días productivos, no de calendario: falta sumar clima y jornadas de capacitación.</p>';
+
+    if (m.ritmo.estimacion && m.totPend) {
+      const e = m.ritmo.estimacion;
+      html += '<h3 style="font-size:14px;margin:0 0 4px">Cuánto falta para vaciar la cola</h3>';
+      html += '<p style="margin:0 0 8px;color:#616e7c;font-size:12px">' +
+              'Estimación con el ritmo que este equipo ya demostró: arranque lento los primeros días, ' +
+              'luego régimen' +
+              (m.ritmo.tasaPerdida > 0
+                ? (', y ' + Math.round(m.ritmo.tasaPerdida * 100) + '% de jornadas perdidas históricas')
+                : '') +
+              '. Es un rango, no una promesa.</p>';
+      html += '<table style="border-collapse:collapse;width:100%;margin-bottom:12px"><tr>' +
+        ['Mejor caso', 'Días productivos', 'Con clima/pérdidas', 'Peor caso']
+          .map(function (t) { return '<th ' + th + '>' + t + '</th>'; }).join('') + '</tr>';
+      html += '<tr>' +
+        '<td ' + td + '>' + e.optimista + ' d</td>' +
+        '<td ' + td + ' style="padding:6px 10px;font-weight:600">' + e.productivas + ' d</td>' +
+        '<td ' + td + ' style="padding:6px 10px;font-weight:600">' + e.calendario + ' d</td>' +
+        '<td ' + td + '>' + e.pesimista + ' d</td>' +
+        '</tr></table>';
+      html += '<p style="margin:0 0 18px;color:#9aa5b1;font-size:12px">' +
+              'Mejor caso = todo al ritmo del mejor día. Peor caso = todo al ritmo de arranque' +
+              (m.ritmo.tasaPerdida > 0 ? ' con la tasa de pérdida histórica' : '') +
+              '. Los ' + e.calendario + ' d de calendario ya meten jornadas no productivas.</p>';
+    } else {
+      html += '<p style="margin:0 0 18px;color:#9aa5b1;font-size:12px">' +
+              'Son días productivos, no de calendario: falta sumar clima y jornadas de capacitación.</p>';
+    }
   }
 
   /* Entrada al parque vs saltos. El primer traslado del día concentra el acceso;

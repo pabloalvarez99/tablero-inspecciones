@@ -2701,6 +2701,19 @@ function render() {
         cualquier análisis de eficiencia logística sale contaminado.</div>`;
     }
 
+    const calCont = calendarioContaminadas(met.jornadas);
+    if (calCont.length) {
+      const totC = calCont.reduce((a, m) => a + m.nCont, 0);
+      const totL = calCont.reduce((a, m) => a + m.nLimp, 0);
+      h += `<h3 class="blk">Calendario de contaminación</h3>
+        <p class="note">Cada celda es un día con jornada descompuesta.
+          <span style="color:var(--nominal)">■</span> limpia ·
+          <span style="color:var(--caution)">■</span> traslado ≈ standby (±30 min) ·
+          <span style="color:var(--faint)">■</span> sin dato.
+          ${totC + totL} día(s) con actividad · <strong>${totC}</strong> contaminado(s).</p>
+        <div style="overflow-x:auto;margin:0 0 16px">${heatmapContaminadas(calCont)}</div>`;
+    }
+
     h += `<h3 class="blk">Composición de cada jornada</h3>
       <p class="note">La entrada real descuenta el standby del traslado declarado. El tiempo en turbina es
       la suma de las duraciones derivadas de ingreso y salida.</p>`;
@@ -3168,6 +3181,73 @@ function lineaTiempoCampana(filas, met, opt) {
   }
   html += `</div>`;
   return html;
+}
+
+/**
+ * Agrupa jornadas por mes calendario para el heatmap de contaminación.
+ * Cada celda: 0 = sin datos, 1 = limpia, 2 = contaminada (traslado ≈ standby).
+ * Si el mismo día tiene varias filas de parque, gana contaminada.
+ */
+function calendarioContaminadas(jornadas) {
+  const porMes = new Map();
+  for (const j of jornadas || []) {
+    if (!j || !j.fecha) continue;
+    const d = j.fecha instanceof Date ? j.fecha : new Date(j.fecha);
+    if (isNaN(d)) continue;
+    const y = d.getFullYear(), m = d.getMonth(); // 0-11
+    const key = y + "-" + String(m + 1).padStart(2, "0");
+    if (!porMes.has(key)) {
+      const diasEnMes = new Date(y, m + 1, 0).getDate();
+      porMes.set(key, {
+        key, y, m, etq: ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"][m] + " " + y,
+        dias: Array(diasEnMes).fill(0), // 0 vacío, 1 limpia, 2 contaminada
+        nCont: 0, nLimp: 0
+      });
+    }
+    const cell = porMes.get(key);
+    const dia = d.getDate() - 1;
+    const val = j.contaminada ? 2 : 1;
+    if (val > cell.dias[dia]) cell.dias[dia] = val;
+  }
+  for (const cell of porMes.values()) {
+    cell.nCont = cell.dias.filter(v => v === 2).length;
+    cell.nLimp = cell.dias.filter(v => v === 1).length;
+  }
+  return [...porMes.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+/** SVG heatmap mensual: filas = meses, columnas = días 1–31. */
+function heatmapContaminadas(meses, ancho) {
+  ancho = ancho || 520;
+  if (!meses || !meses.length) return "";
+  const cel = 14, gap = 2, labelW = 64, topH = 18;
+  const maxDias = Math.max(...meses.map(m => m.dias.length));
+  const W = labelW + maxDias * (cel + gap);
+  const H = topH + meses.length * (cel + gap) + 4;
+  let svg = `<svg width="${Math.min(ancho, W)}" height="${H}" viewBox="0 0 ${W} ${H}"
+    role="img" aria-label="Calendario de jornadas con traslado contaminado">`;
+  // cabecera días 1, 5, 10...
+  for (let d = 1; d <= maxDias; d += d === 1 ? 4 : 5) {
+    const x = labelW + (d - 1) * (cel + gap);
+    svg += `<text x="${x + cel / 2}" y="11" text-anchor="middle"
+      fill="var(--faint)" font-size="9" font-family="var(--data)">${d}</text>`;
+  }
+  meses.forEach((mes, mi) => {
+    const y = topH + mi * (cel + gap);
+    svg += `<text x="0" y="${y + cel - 3}" fill="var(--muted)" font-size="10"
+      font-family="var(--data)">${mes.etq}</text>`;
+    mes.dias.forEach((v, di) => {
+      const x = labelW + di * (cel + gap);
+      const fill = v === 2 ? "var(--caution)" : v === 1 ? "var(--nominal)" : "var(--rule)";
+      const op = v === 0 ? "0.35" : "0.95";
+      svg += `<rect x="${x}" y="${y}" width="${cel}" height="${cel}" rx="2"
+        fill="${fill}" opacity="${op}">
+        <title>${mes.etq} día ${di + 1}: ${v === 2 ? "contaminada" : v === 1 ? "limpia" : "sin dato"}</title>
+      </rect>`;
+    });
+  });
+  svg += `</svg>`;
+  return svg;
 }
 
 /** Micrográfico de antigüedad: una marca por turbina pendiente sobre la escala

@@ -64,6 +64,7 @@ globalThis.__T = {
   parseDelimited, sniffDelim, autoMap, construir, validar, metricas,
   parseFecha, parseDur, clasificar, minutosDelTexto, normWtg, expandirListaWtg, informe, informeHtml, tabla, huellaDe,
   serializarReglasCausa, parsearReglasCausa, chispa, estimarCampana,
+  calendarioContaminadas, heatmapContaminadas,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
@@ -436,6 +437,28 @@ console.log("— estimador de campaña —");
   eq("estima productivas", e && e.productivas > 0, true);
   eq("calendario ≥ productivas", e && e.calendario >= e.productivas, true);
   eq("sin n no estima", T.estimarCampana(0, r), null);
+}
+
+console.log("— heatmap de jornadas contaminadas —");
+{
+  const js = [
+    { fecha: new Date(2026, 5, 17), contaminada: false }, // 17 jun
+    { fecha: new Date(2026, 5, 20), contaminada: true },  // 20 jun
+    { fecha: new Date(2026, 5, 20), contaminada: false }, // mismo día, gana contam
+    { fecha: new Date(2026, 6, 2), contaminada: true },   // 2 jul
+  ];
+  const cal = T.calendarioContaminadas(js);
+  eq("dos meses", cal.length, 2);
+  eq("junio tiene 1 contaminada", cal[0].nCont, 1);
+  eq("junio tiene 1 limpia", cal[0].nLimp, 1);
+  eq("día 20 es contaminado", cal[0].dias[19], 2);
+  eq("día 17 es limpio", cal[0].dias[16], 1);
+  eq("julio 1 contam", cal[1].nCont, 1);
+  const svg = T.heatmapContaminadas(cal);
+  eq("svg del heatmap", /<svg/.test(svg), true);
+  eq("título de celda contaminada", /contaminada/.test(svg), true);
+  eq("vacío seguro", T.calendarioContaminadas([]).length, 0);
+  eq("null seguro", T.calendarioContaminadas(null).length, 0);
 }
 
 console.log("— informe en markdown —");
