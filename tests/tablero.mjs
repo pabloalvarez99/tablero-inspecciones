@@ -536,24 +536,33 @@ console.log("— cruce clima histórico × contaminadas —");
   const url = T.urlArchivoClima(-33.45, -70.66, "2026-06-01", "2026-06-30");
   eq("url archive", /archive-api\.open-meteo\.com/.test(url), true);
   eq("url con fechas", /start_date=2026-06-01/.test(url) && /end_date=2026-06-30/.test(url), true);
+  eq("url 10m por defecto", /wind_speed_10m/.test(url), true);
+  const url100 = T.urlArchivoClima(-33.45, -70.66, "2026-06-01", "2026-06-30", true);
+  eq("url 100m opcional", /wind_speed_100m/.test(url100), true);
 
   // 07–18: 12 horas. Día rojo: viento alto todas. Día verde: ok.
-  const hourly = { time: [], wind_speed_10m: [], wind_gusts_10m: [], precipitation: [], visibility: [] };
+  const hourly = { time: [], wind_speed_10m: [], wind_gusts_10m: [],
+    wind_speed_100m: [], wind_gusts_100m: [], precipitation: [], visibility: [] };
   for (const dia of ["2026-06-17", "2026-06-20", "2026-06-22"]) {
     for (let h = 7; h <= 18; h++) {
       hourly.time.push(`${dia}T${String(h).padStart(2, "0")}:00`);
       const malo = dia === "2026-06-20";
       hourly.wind_speed_10m.push(malo ? 15 : 4);
       hourly.wind_gusts_10m.push(malo ? 18 : 5);
+      // A 100 m el día 22 también es malo (caso de corte de pala).
+      hourly.wind_speed_100m.push(dia === "2026-06-22" || malo ? 16 : 5);
+      hourly.wind_gusts_100m.push(dia === "2026-06-22" || malo ? 20 : 6);
       hourly.precipitation.push(0);
       hourly.visibility.push(10000);
     }
   }
-  const porDia = T.agregarClimaPorDia(hourly, { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 });
+  const porDia = T.agregarClimaPorDia(hourly, { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 }, false);
   eq("tres días agregados", porDia.size, 3);
   eq("20 es rojo", porDia.get("2026-06-20").estado, "a");
   eq("17 es verde", porDia.get("2026-06-17").estado, "o");
-  eq("22 es verde", porDia.get("2026-06-22").estado, "o");
+  eq("22 es verde a 10m", porDia.get("2026-06-22").estado, "o");
+  const por100 = T.agregarClimaPorDia(hourly, { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 }, true);
+  eq("22 es rojo a 100m", por100.get("2026-06-22").estado, "a");
 
   const cr = T.cruzarContaminadasClima(js, porDia);
   eq("1 limpia", cr.limpia, 1);

@@ -3532,11 +3532,14 @@ function rangoFechasJornadas(jornadas) {
   return { start: isoDia(new Date(min)), end: isoDia(new Date(max)) };
 }
 
-function urlArchivoClima(lat, lon, start, end) {
+function urlArchivoClima(lat, lon, start, end, viento100) {
+  const vars = viento100
+    ? "wind_speed_100m,wind_gusts_100m,precipitation,visibility"
+    : "wind_speed_10m,wind_gusts_10m,precipitation,visibility";
   return "https://archive-api.open-meteo.com/v1/archive"
     + `?latitude=${(+lat).toFixed(4)}&longitude=${(+lon).toFixed(4)}`
     + `&start_date=${start}&end_date=${end}`
-    + "&hourly=wind_speed_10m,wind_gusts_10m,precipitation,visibility"
+    + "&hourly=" + vars
     + "&wind_speed_unit=ms&timezone=auto";
 }
 
@@ -3544,17 +3547,20 @@ function urlArchivoClima(lat, lon, start, end) {
  * Agrega hourly Open-Meteo a un mapa día → métricas de ventana de vuelo.
  * Misma lógica que el pronóstico: hora por hora, 07–18.
  */
-function agregarClimaPorDia(hourly, umbral) {
+function agregarClimaPorDia(hourly, umbral, viento100) {
   const u = umbral || { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 };
   const H = hourly || {};
+  const sv = viento100
+    ? { viento: H.wind_speed_100m || H.wind_speed_10m, rafaga: H.wind_gusts_100m || H.wind_gusts_10m }
+    : { viento: H.wind_speed_10m, rafaga: H.wind_gusts_10m };
   const porDia = new Map();
   (H.time || []).forEach((t, i) => {
     const hora = +String(t).slice(11, 13);
     if (hora < HORA_INI || hora > HORA_FIN) return;
     const dia = String(t).slice(0, 10);
     if (!porDia.has(dia)) porDia.set(dia, { horas: [] });
-    const viento = H.wind_speed_10m?.[i] ?? 0;
-    const rafaga = H.wind_gusts_10m?.[i] ?? 0;
+    const viento = sv.viento?.[i] ?? 0;
+    const rafaga = sv.rafaga?.[i] ?? 0;
     const lluvia = H.precipitation?.[i] ?? 0;
     const vis = H.visibility?.[i];
     const motivos = [];
@@ -3913,13 +3919,15 @@ const CLIMA = {
   sitios: [],            // [{nombre, lat, lon}]
   datos: {},             // nombre -> [{fecha, volables, total, mejor, limita, estado}]
   cargando: false,
-  umbral: { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 }
+  // viento100: usar wind_speed_100m (proxy del corte de pala) en vez de 10 m.
+  umbral: { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 },
+  viento100: false
 };
 
 function guardarClima() {
   try {
     localStorage.setItem("tablero-clima",
-      JSON.stringify({ sitios: CLIMA.sitios, umbral: CLIMA.umbral }));
+      JSON.stringify({ sitios: CLIMA.sitios, umbral: CLIMA.umbral, viento100: !!CLIMA.viento100 }));
   } catch (e) { /* modo privado */ }
 }
 function cargarClima() {
@@ -3928,8 +3936,26 @@ function cargarClima() {
     if (g && Array.isArray(g.sitios)) {
       CLIMA.sitios = g.sitios.slice(0, 12);
       if (g.umbral) Object.assign(CLIMA.umbral, g.umbral);
+      if (g.viento100 != null) CLIMA.viento100 = !!g.viento100;
     }
   } catch (e) { /* ignorar */ }
+}
+
+/** Variables horarias Open-Meteo según altura de viento elegida. */
+function varsVientoClima() {
+  return CLIMA.viento100
+    ? "wind_speed_100m,wind_gusts_100m,precipitation,visibility"
+    : "wind_speed_10m,wind_gusts_10m,precipitation,visibility";
+}
+/** Lee arrays de viento del JSON hourly (10 m o 100 m). */
+function seriesVientoHourly(H) {
+  if (CLIMA.viento100) {
+    return {
+      viento: H.wind_speed_100m || H.wind_speed_10m,
+      rafaga: H.wind_gusts_100m || H.wind_gusts_10m
+    };
+  }
+  return { viento: H.wind_speed_10m, rafaga: H.wind_gusts_10m };
 }
 
 async function buscarSitio(nombre) {
@@ -3969,11 +3995,11 @@ async function contrastarClimaHistorico() {
   const s = CLIMA.sitios[0];
   msg(`Consultando archivo en ${s.nombre}…`);
   try {
-    const url = urlArchivoClima(s.lat, s.lon, rango.start, rango.end);
+    const url = urlArchivoClima(s.lat, s.lon, rango.start, rango.end, CLIMA.viento100);
     const r = await fetch(url);
     if (!r.ok) throw new Error("HTTP " + r.status);
     const j = await r.json();
-    const porDia = agregarClimaPorDia(j.hourly, CLIMA.umbral);
+    const porDia = agregarClimaPorDia(j.hourly, CLIMA.umbral, CLIMA.viento100);
     const cruce = cruzarContaminadasClima(ESTADO.met.jornadas, porDia);
     CRUCE_CLIMA = {
       sitio: s.nombre,
@@ -4001,12 +4027,13 @@ async function traerPronostico() {
     try {
       const url = "https://api.open-meteo.com/v1/forecast"
         + `?latitude=${s.lat.toFixed(4)}&longitude=${s.lon.toFixed(4)}`
-        + "&hourly=wind_speed_10m,wind_gusts_10m,precipitation,visibility"
+        + "&hourly=" + varsVientoClima()
         + "&wind_speed_unit=ms&forecast_days=7&timezone=auto";
       const r = await fetch(url);
       if (!r.ok) throw new Error("HTTP " + r.status);
       const j = await r.json();
       const H = j.hourly || {};
+      const sv = seriesVientoHourly(H);
       const porDia = new Map();
 
       /* Se evalúa HORA POR HORA, no el día entero. Puede llover a las 08:00 y
@@ -4018,8 +4045,8 @@ async function traerPronostico() {
         if (hora < HORA_INI || hora > HORA_FIN) return;
         const dia = t.slice(0, 10);
         if (!porDia.has(dia)) porDia.set(dia, { horas: [] });
-        const viento = H.wind_speed_10m?.[i] ?? 0;
-        const rafaga = H.wind_gusts_10m?.[i] ?? 0;
+        const viento = sv.viento?.[i] ?? 0;
+        const rafaga = sv.rafaga?.[i] ?? 0;
         const lluvia = H.precipitation?.[i] ?? 0;
         const vis = H.visibility?.[i];
         const motivos = [];
@@ -4113,12 +4140,17 @@ function pintarClima() {
 
   h += `<h3 class="blk">Umbrales de vuelo</h3>
     <p class="note">El semáforo se calcula con estos límites sobre la ventana de 07:00 a 18:00.
-    Ajústalos a lo que el equipo realmente aplica en terreno.</p>
+    Ajústalos a lo que el equipo realmente aplica en terreno.
+    A <strong>100 m</strong> el viento se parece más al corte de pala que a 10 m (más bajo y ruidoso).</p>
     <div class="opts" style="border-top:none;padding-top:0;margin-top:0">
       <label>Viento máx <input type="number" id="umViento" value="${u.viento}" min="1" max="30" step="0.5"> m/s</label>
       <label>Ráfaga máx <input type="number" id="umRafaga" value="${u.rafaga}" min="1" max="40" step="0.5"> m/s</label>
       <label>Lluvia máx <input type="number" id="umLluvia" value="${u.lluvia}" min="0" max="20" step="0.1"> mm</label>
       <label>Visibilidad mín <input type="number" id="umVis" value="${u.vis}" min="0" max="20000" step="100"> m</label>
+      <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+        <input type="checkbox" id="umViento100" ${CLIMA.viento100 ? "checked" : ""}>
+        Viento a 100 m (corte de pala)
+      </label>
     </div>`;
 
   const conDatos = CLIMA.sitios.filter(s => CLIMA.datos[s.nombre]);
@@ -4241,6 +4273,14 @@ function pintarClima() {
       if (Object.keys(CLIMA.datos).length) traerPronostico(); else pintarClima();
     };
   });
+  if ($("#umViento100")) {
+    $("#umViento100").onchange = () => {
+      CLIMA.viento100 = !!$("#umViento100").checked;
+      guardarClima();
+      if (CLIMA.sitios.length) traerPronostico();
+      else pintarClima();
+    };
+  }
 }
 
 async function agregarSitio() {
