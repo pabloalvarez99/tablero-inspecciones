@@ -196,7 +196,71 @@ const SECCIONES = [
 
 const $ = s => document.querySelector(s);
 const KEY = "checklist-prevuelo-v1";
+const KEY_CONTEO_OSM = "tablero-conteo-osm";
 const FIRMAS = ["firmaPiloto", "firmaObs"];
+
+/** Normaliza nombre de parque para cruzar con conteo OSM del mapa. */
+function normalizarNombreParqueChk(s) {
+  return String(s == null ? "" : s)
+    .toLowerCase().trim()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/** Lee pack de conteo OSM guardado por mapa-3d (mismo origen). */
+function cargarConteoOsmChecklist() {
+  try {
+    const raw = localStorage.getItem(KEY_CONTEO_OSM);
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    if (!o || o.tipo !== "tablero-conteo-osm" || !Array.isArray(o.filas)) return null;
+    return o;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * nOsm del parque en el pack; null si no hay match o no hay pack.
+ * Query ?osm=0 fuerza sin cobertura (deep-link desde el mapa).
+ */
+function nOsmDeParqueChecklist(nombre, pack, forzarOsm) {
+  if (forzarOsm != null && forzarOsm !== "" && Number.isFinite(+forzarOsm)) {
+    return Math.max(0, Math.floor(+forzarOsm));
+  }
+  if (!nombre || !pack || !Array.isArray(pack.filas)) return null;
+  const k = normalizarNombreParqueChk(nombre);
+  if (!k) return null;
+  for (let i = 0; i < pack.filas.length; i++) {
+    const f = pack.filas[i];
+    if (normalizarNombreParqueChk(f.nombre) === k) {
+      return f.nOsm != null ? Math.max(0, +f.nOsm || 0) : 0;
+    }
+  }
+  return null;
+}
+
+/**
+ * Texto del ítem extra si el parque no tiene generadores OSM cerca.
+ * Cambia decisión: antes de volar, verificar ancla / coords del sitio.
+ */
+function textoItemSinOsm(nOsm) {
+  if (nOsm == null) return null;
+  if (nOsm > 0) return null;
+  return "Ancla del parque sin generadores OSM cerca (verificar coords o re-anclar en mapa 3D)";
+}
+
+/** Secciones base + bloque Cobertura mapa si aplica. */
+function seccionesConCobertura(secciones, itemSinOsm) {
+  const base = (secciones || SECCIONES).map(s => ({ t: s.t, items: s.items.slice() }));
+  if (!itemSinOsm) return base;
+  // Insertar antes de «Cierre pre-despegue» si existe; si no, al final.
+  const bloque = { t: "Cobertura mapa (OSM)", items: [itemSinOsm] };
+  const idx = base.findIndex(s => /cierre/i.test(s.t));
+  if (idx >= 0) base.splice(idx, 0, bloque);
+  else base.push(bloque);
+  return base;
+}
 
 /* ── Canvas de firma: trazo libre, sin librerías ───────────── */
 function setupFirma(id) {
@@ -258,9 +322,28 @@ function firmaVacia(id) {
   return true;
 }
 
+function forzarOsmDesdeUrl() {
+  try {
+    const q = new URLSearchParams(location.search || "");
+    if (!q.has("osm")) return null;
+    const v = q.get("osm");
+    return v === "" ? 0 : +v;
+  } catch (e) {
+    return null;
+  }
+}
+
+function itemSinOsmActual() {
+  const parque = ($("#parque") && $("#parque").value) || "";
+  const pack = cargarConteoOsmChecklist();
+  const n = nOsmDeParqueChecklist(parque, pack, forzarOsmDesdeUrl());
+  return textoItemSinOsm(n);
+}
+
 function pintar() {
   let n = 0, html = "";
-  SECCIONES.forEach((sec, si) => {
+  const secs = seccionesConCobertura(SECCIONES, itemSinOsmActual());
+  secs.forEach((sec, si) => {
     html += `<div class="sec"><h2>${sec.t}</h2>`;
     sec.items.forEach((txt, ii) => {
       const id = `c-${si}-${ii}`;
@@ -279,6 +362,42 @@ function pintar() {
   document.querySelectorAll("[data-clear]").forEach(b => {
     b.onclick = () => limpiarFirma(b.getAttribute("data-clear"));
   });
+  if ($("#parque") && !$("#parque")._osmBound) {
+    $("#parque")._osmBound = true;
+    $("#parque").addEventListener("change", () => {
+      // Re-pintar solo la lista de casillas preservando meta; recargar checks guardados.
+      const boxesPrev = {};
+      document.querySelectorAll("#listas input[type=checkbox]").forEach(b => {
+        boxesPrev[b.dataset.k] = b.checked;
+      });
+      // Reconstruir secciones (puede aparecer/desaparecer ítem OSM)
+      let n2 = 0, html2 = "";
+      const secs2 = seccionesConCobertura(SECCIONES, itemSinOsmActual());
+      secs2.forEach((sec, si) => {
+        html2 += `<div class="sec"><h2>${sec.t}</h2>`;
+        sec.items.forEach((txt, ii) => {
+          const id = `c-${si}-${ii}`;
+          n2++;
+          html2 += `<div class="item">
+            <input type="checkbox" id="${id}" data-k="${id}"${boxesPrev[id] ? " checked" : ""}>
+            <label for="${id}">${txt}</label>
+          </div>`;
+        });
+        html2 += `</div>`;
+      });
+      $("#listas").innerHTML = html2;
+      $("#tot").textContent = String(n2);
+      contar();
+      persistir();
+    });
+  }
+  // Prefill parque desde ?parque=
+  try {
+    const q = new URLSearchParams(location.search || "");
+    if (q.get("parque") && $("#parque") && !$("#parque").value) {
+      $("#parque").value = q.get("parque");
+    }
+  } catch (e) { /* */ }
   cargar();
   contar();
 }

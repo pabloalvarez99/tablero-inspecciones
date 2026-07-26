@@ -54,6 +54,40 @@ eq("función canonChecklist", /function canonChecklist/.test(HTML), true);
 eq("huella en PNG", /Huella:/.test(HTML), true);
 eq("botón verificar", /id="btnVerificarHuella"/.test(HTML), true);
 eq("input pegar", /id="huellaPegar"/.test(HTML), true);
+eq("item sin OSM", /textoItemSinOsm|sin generadores OSM/.test(HTML), true);
+eq("secciones cobertura", /seccionesConCobertura/.test(HTML), true);
+
+// Lógica pura de cobertura OSM (extraída del HTML)
+const mOsm = HTML.match(/function textoItemSinOsm\(nOsm\) \{[\s\S]*?return "Ancla del parque[\s\S]*?\n\}/);
+const mSec = HTML.match(/function seccionesConCobertura\(secciones, itemSinOsm\) \{[\s\S]*?return base;\n\}/);
+const mN = HTML.match(/function nOsmDeParqueChecklist\(nombre, pack, forzarOsm\) \{[\s\S]*?return null;\n\}/);
+const mNorm = HTML.match(/function normalizarNombreParqueChk\(s\) \{[\s\S]*?\.trim\(\);\n\}/);
+if (mOsm && mSec && mN && mNorm) {
+  const textoItemSinOsm = new Function(mOsm[0] + "; return textoItemSinOsm;")();
+  const seccionesConCobertura = new Function(
+    "const SECCIONES = [{ t: 'A', items: ['x'] }, { t: 'Cierre pre-despegue', items: ['y'] }];\n" +
+    mSec[0] + "; return seccionesConCobertura;"
+  )();
+  const nOsmDeParqueChecklist = new Function(
+    mNorm[0] + "\n" + mN[0] + "; return nOsmDeParqueChecklist;"
+  )();
+  console.log("— cobertura OSM en checklist —");
+  eq("item null si osm>0", textoItemSinOsm(3), null);
+  eq("item si osm 0", /OSM/.test(textoItemSinOsm(0) || ""), true);
+  eq("item null si null", textoItemSinOsm(null), null);
+  eq("nOsm forzar 0", nOsmDeParqueChecklist("X", null, 0), 0);
+  eq("nOsm match", nOsmDeParqueChecklist("PE Alfa", {
+    filas: [{ nombre: "PE Alfa", nOsm: 0 }]
+  }, null), 0);
+  eq("nOsm no match", nOsmDeParqueChecklist("ZZ", {
+    filas: [{ nombre: "PE Alfa", nOsm: 2 }]
+  }, null), null);
+  const secs = seccionesConCobertura(null, textoItemSinOsm(0));
+  eq("secciones +1 bloque", secs.length, 3);
+  eq("bloque Cobertura", /Cobertura mapa/.test(secs[1].t), true);
+} else {
+  eq("helpers OSM extraídos", false, true);
+}
 
 console.log(`\n${ok} pruebas ok, ${fail} fallas`);
 process.exit(fail ? 1 : 0);

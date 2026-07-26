@@ -1367,9 +1367,18 @@ function htmlTablaConteoOsm(res, maxFilas) {
   res.filas.slice(0, n).forEach(r => {
     const d = r.delta != null ? r.delta : 0;
     const col = d > 0 ? "var(--caution)" : (d < 0 ? "var(--alarm)" : "var(--muted)");
-    const nom = String(r.nombre == null ? "" : r.nombre)
+    const nomRaw = String(r.nombre == null ? "" : r.nombre);
+    const nom = nomRaw
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    h += `<tr><td style="padding:2px 0">${nom}</td>` +
+    // Sin OSM: atajo al checklist pre-vuelo con ítem de ancla forzado.
+    let celdaNom = nom;
+    if (r.nOsm === 0 && nomRaw) {
+      const href = "checklist-prevuelo.html?parque=" +
+        encodeURIComponent(nomRaw) + "&osm=0";
+      celdaNom = `<a href="${href}" style="color:var(--text);text-decoration:underline dotted" title="Abrir checklist pre-vuelo con ítem de cobertura OSM">` +
+        nom + `</a> <span style="color:var(--caution);font-size:10px">· chk</span>`;
+    }
+    h += `<tr><td style="padding:2px 0">${celdaNom}</td>` +
       `<td align="right" style="font-family:var(--data)">${r.nDemo}</td>` +
       `<td align="right" style="font-family:var(--data)">${r.nOsm}</td>` +
       `<td align="right" style="font-family:var(--data);color:${col}">${d > 0 ? "+" : ""}${d}</td></tr>`;
