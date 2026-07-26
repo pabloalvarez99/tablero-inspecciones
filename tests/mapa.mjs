@@ -39,7 +39,8 @@ globalThis.__M = {
   packExportVientosCache, importarVientosCache,
   KEY_VIENTO_HIST, TTL_VIENTO_HIST_MS,
   consultaOverpassViento, parsearOverpass, OVERPASS_URLS,
-  haversineM, desfaseOsmDemo, compararDensidadOsm, centroidePts, reanclarLayout,
+  haversineM, desfaseOsmDemo, compararDensidadOsm, conteoOsmPorParque, tsvConteoOsmPorParque,
+  centroidePts, reanclarLayout,
   aplicarOffsetTurbinas, aplicarOffsetsGuardados,
   cargarOffsetsOsm, guardarOffsetOsm, borrarOffsetOsm,
   KEY_OFFSETS_OSM, _store
@@ -384,6 +385,30 @@ console.log("— desfase OSM vs demo —");
   eq("densidad OSM < demo", denPocoOsm.delta < 0, true);
   eq("densidad sin osm", M.compararDensidadOsm(demo, []).nOsm, 0);
   eq("densidad vacía lectura", /Sin/.test(M.compararDensidadOsm([], []).lectura), true);
+
+  // Conteo OSM por parque (batch / vista país)
+  const parquesBatch = [
+    {
+      nombre: "PE A",
+      turbinas: [{ lat: -22.547, lon: -68.718 }, { lat: -22.548, lon: -68.719 }]
+    },
+    {
+      nombre: "PE B",
+      turbinas: [{ lat: -33.0, lon: -71.0 }]
+    }
+  ];
+  const osmBatch = [
+    { lat: -22.5471, lon: -68.7181 },
+    { lat: -22.5475, lon: -68.7185 },
+    { lat: -33.0, lon: -71.0 }
+  ];
+  const batch = M.conteoOsmPorParque(parquesBatch, osmBatch, 2500);
+  eq("batch n parques", batch.nParques, 2);
+  eq("batch A tiene OSM", batch.filas.find(r => r.nombre === "PE A").nOsm >= 1, true);
+  eq("batch conOsm", batch.conOsm >= 1, true);
+  const tsvB = M.tsvConteoOsmPorParque(batch);
+  eq("tsv batch cab", tsvB.startsWith("parque\tn_demo"), true);
+  eq("tsv batch PE A", /PE A/.test(tsvB), true);
 }
 
 console.log("— re-anclar layout a centroide OSM —");

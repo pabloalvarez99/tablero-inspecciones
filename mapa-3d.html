@@ -1159,6 +1159,64 @@ function compararDensidadOsm(turbinasDemo, osmPts) {
   };
 }
 
+/**
+ * Cuenta generadores OSM cerca del centroide de cada parque (vista país / batch).
+ * radioM por defecto 2500 m. No llama a la red: opera sobre un set de puntos OSM
+ * ya cargados (p. ej. respuesta Overpass multi-bbox o país).
+ */
+function conteoOsmPorParque(parques, osmPts, radioM) {
+  const R = radioM != null && Number.isFinite(+radioM) ? +radioM : 2500;
+  const osm = (osmPts || []).filter(p => p && coordOk(+p.lat, +p.lon));
+  const out = [];
+  for (const p of parques || []) {
+    const ts = (p && p.turbinas) || [];
+    const demo = ts.filter(t => t && coordOk(+t.lat, +t.lon));
+    if (!demo.length) {
+      out.push({
+        nombre: p && p.nombre || "—",
+        nDemo: 0, nOsm: 0, ratio: null, radioM: R, lat: null, lon: null
+      });
+      continue;
+    }
+    const c = centroDe(demo);
+    let nOsm = 0;
+    for (let i = 0; i < osm.length; i++) {
+      if (haversineM(c.lat, c.lon, osm[i].lat, osm[i].lon) <= R) nOsm++;
+    }
+    out.push({
+      nombre: p.nombre || "—",
+      nDemo: demo.length,
+      nOsm,
+      ratio: demo.length ? Math.round((nOsm / demo.length) * 100) / 100 : null,
+      radioM: R,
+      lat: c.lat,
+      lon: c.lon,
+      delta: nOsm - demo.length
+    });
+  }
+  out.sort((a, b) => Math.abs(b.delta || 0) - Math.abs(a.delta || 0));
+  const conOsm = out.filter(r => r.nOsm > 0).length;
+  const sinOsm = out.filter(r => r.nDemo > 0 && r.nOsm === 0).length;
+  return {
+    filas: out,
+    nParques: out.length,
+    conOsm,
+    sinOsm,
+    radioM: R,
+    nOsmTotal: osm.length
+  };
+}
+
+/** TSV del conteo OSM por parque (para pegar en Sheets). */
+function tsvConteoOsmPorParque(res) {
+  const cab = "parque\tn_demo\tn_osm\tdelta\tratio\tradio_m";
+  if (!res || !res.filas || !res.filas.length) return cab + "\n";
+  return cab + "\n" + res.filas.map(r =>
+    [r.nombre, r.nDemo, r.nOsm, r.delta != null ? r.delta : "",
+      r.ratio != null ? r.ratio : "", r.radioM || ""].join("\t")
+  ).join("\n");
+}
+
 /** Centroide simple de puntos {lat,lon}. */
 function centroidePts(pts) {
   if (!pts || !pts.length) return null;

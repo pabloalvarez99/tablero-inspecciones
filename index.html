@@ -1953,6 +1953,16 @@ function htmlCruceVientoT2(cr) {
     `<tbody>${filas}</tbody></table>`;
 }
 
+/** TSV del ranking de doble presión (viento + t2) para Sheets. */
+function tsvRankingDoble(cr) {
+  const cab = "rank\tparque\tatrapadas\tscore_t2\tstandby_viento_h\tscore_doble\tdoble";
+  if (!cr || !cr.filas || !cr.filas.length) return cab + "\n";
+  return cab + "\n" + cr.filas.map((r, i) => {
+    const h = Math.round((r.standbyVientoMin / 60) * 100) / 100;
+    return [i + 1, r.parque, r.atrapadaT2, r.scoreT2, h, r.scoreDoble, r.doble ? 1 : 0].join("\t");
+  }).join("\n");
+}
+
 /**
  * Diff directo entre dos textos TSV (p. ej. el del correo GS de dos semanas).
  * No requiere planilla cargada: solo conteos exportados.
@@ -3220,6 +3230,9 @@ function render() {
         atrapadas t2: <strong>${crV.totAtrDobles}</strong>.</div>`;
       h += `<p class="note" style="margin-top:8px">Score doble = score t2 + 0,75 × horas de standby por viento.
         Ordena por <em>ventana perdida + cola de subida</em>, no solo por atrapadas.</p>`;
+      h += `<p class="note" style="margin:6px 0">
+        <button type="button" id="btnTsvDoble" style="font-size:12px" title="TSV del ranking doble (viento+t2) para Sheets">Exportar ranking doble .tsv</button>
+        <span class="stat-line" id="tsvDobleMsg"></span></p>`;
       h += tabla(
         [{ t: "Parque" }, { t: "Atrap. t2", num: true }, { t: "Score t2", num: true },
          { t: "Standby viento", num: true }, { t: "Score doble", num: true }, { t: "Eventos", num: true }],
@@ -3234,6 +3247,8 @@ function render() {
           r.eventosViento
         ])
       );
+      // Guardar cruce en closure via data attribute no: wire below after innerHTML
+      window.__cruceVientoT2 = crV;
     }
   }
 
@@ -3357,6 +3372,16 @@ function render() {
           : (g.mensaje || "No se pudo guardar.");
       }
       setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
+    };
+  }
+  if ($("#btnTsvDoble")) {
+    $("#btnTsvDoble").onclick = () => {
+      const cr = window.__cruceVientoT2 || cruzarVientoStandbyHuecoT2(filas, met.resumen, {});
+      const tsv = tsvRankingDoble(cr);
+      bajar(`ranking-doble-${isoDia(new Date()) || "hoy"}.tsv`, "\uFEFF" + tsv, "text/tab-separated-values");
+      const msg = $("#tsvDobleMsg");
+      if (msg) msg.textContent = "TSV doble descargado.";
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
     };
   }
   if ($("#btnRankVsUltima")) {
