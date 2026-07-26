@@ -5,7 +5,7 @@
 | URL | Qué |
 |-----|-----|
 | https://tablero-iner.vercel.app | Tablero (prod #55; `main` adelante; free tier sin cupo diario) |
-| Avance | Contexto+OSM · diff contextos · heatmap nDoble · diff ranking doble |
+| Avance | **Pack diario** · diff contextos · heatmap nDoble · diff ranking doble |
 | mapa-3d | Pausar vientos · **Δ OSM negativa** · TSV auto · link checklist |
 | Checklist | Ítem Cobertura mapa si nOsm=0 |
 | Correo GS | [Acceso] · [Cobertura] · **[Doble↑]** · KPI ent/% zoom |
@@ -14,40 +14,41 @@
 
 ```
 node tests/todas.mjs
-→ 863 ok (397 tablero + 165 sheets + 220 mapa + 27 checklist + 33 xlsx + 21 clima)
+→ 873 ok (407 tablero + 165 sheets + 220 mapa + 27 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- `main` #78–86 en GitHub. Redeploy cuando Vercel free permita (`api-deployments-free-per-day`).
+- `main` #78–87 en GitHub. Redeploy cuando Vercel free permita (`api-deployments-free-per-day`).
 - **Re-copiar `Codigo.gs`** al workbook (asunto + prefijos + NDOBLE_PREV).
 
-## Entregado esta sesión (#78–86)
+## Entregado esta sesión (#78–87)
 
 | # | Mejora |
 |---|--------|
 | 78 | Pausar cola de vientos + contexto del día con OSM + TSV auto OSM país |
-| 79 | GS: KPI entrada/traslado en asunto + prefijo **[Acceso]** |
+| 79 | GS: KPI entrada/traslado + **[Acceso]** |
 | 80 | Diff de contextos del día (nDoble, t2, OSM) |
 | 81 | Checklist pre-vuelo: ítem sin OSM + link desde mapa |
 | 82 | Heatmap calendario nDoble (28 d) |
-| 83 | GS: prefijo **[Cobertura]** + KPI `% zoom` |
+| 83 | GS: **[Cobertura]** + KPI `% zoom` |
 | 84 | Diff ranking doble (TSV / vs última) |
 | 85 | GS: snapshot nDoble + **[Doble↑]** si sube ≥2 |
 | 86 | Mapa: filtro **Solo Δ OSM negativa** |
+| 87 | **Pack diario** (contexto + ranking t2 + doble + hist) |
 
 ## Siguiente cola
 
-1. Estimador de duración de campaña (refinar UI)  
-2. Pack diario único (t2 + nDoble + OSM)  
+1. Diff de dos packs diarios en UI (file inputs)  
+2. Estimador de campaña: export a TSV  
 3. Diff score doble por parque en correo GS  
-4. Vista campaña: filtros / export  
+4. Pronóstico Open-Meteo × parques con atrasadas  
 
 ### Ideas nuevas
 
 1. Badge en lista de parques del mapa con delta nDoble semanal.  
-2. Pronóstico: cruce Open-Meteo forecast × parques con atrasadas.  
-3. Comparar dos TSV de ranking doble en panel libre (como t2).  
+2. Comparar dos packs diarios en panel Avance (como ctx).  
+3. Prefijo [Doble↑] también en resumen de hoja `_Resumen`.  
 
 ### API / fuente
 

@@ -3518,6 +3518,7 @@ function render() {
     Por construcción, un parque repetido en el listado no puede duplicar el total.
     <button type="button" id="btnSnapAvance" style="margin-left:10px;font-size:12px" title="Guarda conteos (incl. score t2 y nDoble) para comparar después. Sin filas ni personas.">Guardar instantánea</button>
     <button type="button" id="btnContextoOp" style="margin-left:6px;font-size:12px" title="Descarga instantánea + conteos (nDoble). Solo números, sin planilla.">Contexto del día</button>
+    <button type="button" id="btnPackDiario" style="margin-left:6px;font-size:12px" title="Un JSON: contexto + ranking t2 + ranking doble + hist nDoble. Sin planilla.">Pack diario</button>
     <label style="margin-left:12px;font-size:12px;cursor:pointer" title="Si está activo, al cerrar o recargar se guarda el ranking t2 en este navegador (solo conteos) para «vs última».">
       <input type="checkbox" id="chkAutoRankSnap"> Auto-guardar ranking al salir
     </label>
@@ -3863,6 +3864,27 @@ function render() {
           (nOsm ? (" + OSM " + nOsm + " parque(s)" +
             (pack.conteoOsm.sinOsm ? ", " + pack.conteoOsm.sinOsm + " sin nodos" : ""))
             : " (sin conteo OSM; corré OSM país en el mapa)") + ".";
+      }
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 5000);
+    };
+  }
+  if ($("#btnPackDiario")) {
+    $("#btnPackDiario").onclick = () => {
+      const s = instantanea();
+      registrarNDobleHist(s.tot.nDoble, s.fecha);
+      const pack = packDiarioOperativo({ snap: s, sla: opt.sla });
+      const msg = $("#snapAvanceMsg");
+      if (!pack.ok) {
+        if (msg) msg.textContent = pack.mensaje || "No se pudo armar el pack.";
+        return;
+      }
+      bajar(`pack-diario-${pack.exportado}.json`, JSON.stringify(pack, null, 1), "application/json");
+      if (msg) {
+        const nT2 = pack.rankingT2 && pack.rankingT2.filas ? pack.rankingT2.filas.length : 0;
+        const nDob = pack.rankingDoble && pack.rankingDoble.filas ? pack.rankingDoble.filas.length : 0;
+        msg.textContent = "Pack diario " + pack.exportado +
+          " (t2:" + nT2 + " · doble:" + nDob +
+          (pack.contexto.conteoOsm ? " · OSM" : "") + ").";
       }
       setTimeout(() => { if (msg) msg.textContent = ""; }, 5000);
     };
@@ -4745,6 +4767,89 @@ function packContextoOperativo(snap, conteoOsm) {
         nombre: f.nombre, nDemo: f.nDemo, nOsm: f.nOsm, delta: f.delta
       }))
     } : null
+  };
+}
+
+/**
+ * Pack diario: contexto + ranking t2 + ranking doble (solo conteos).
+ * Un solo JSON para archivar el día operativo sin planilla.
+ */
+function packDiarioOperativo(opts) {
+  const o = opts || {};
+  const snap = o.snap || (typeof ESTADO !== "undefined" && ESTADO && ESTADO.met ? instantanea() : null);
+  if (!snap) return { ok: false, mensaje: "Sin instantánea (cargá planilla o demo)." };
+  const ctx = packContextoOperativo(snap, o.conteoOsm === undefined ? undefined : o.conteoOsm);
+  if (!ctx.ok) return ctx;
+  const sla = o.sla != null ? o.sla : (snap.sla || 14);
+  let rankT2 = o.rankT2 || null;
+  if (!rankT2 && typeof ESTADO !== "undefined" && ESTADO && ESTADO.met) {
+    rankT2 = filasDesdeRankingT2(rankingDesatascarT2(ESTADO.met.resumen, sla));
+  }
+  let rankDoble = o.rankDoble || null;
+  if (!rankDoble && typeof ESTADO !== "undefined" && ESTADO && ESTADO.filas && ESTADO.met) {
+    const cr = typeof cruzarVientoStandbyHuecoT2 === "function"
+      ? cruzarVientoStandbyHuecoT2(ESTADO.filas, ESTADO.met.resumen, {})
+      : null;
+    if (cr) rankDoble = filasDesdeRankingDoble(cr);
+  }
+  return {
+    ok: true,
+    v: 1,
+    tipo: "tablero-pack-diario",
+    exportado: snap.fecha || new Date().toISOString().slice(0, 10),
+    contexto: ctx,
+    rankingT2: rankT2 ? packRankingT2Local(rankT2, snap.fecha) : null,
+    rankingDoble: rankDoble ? packRankingDobleLocal(rankDoble, snap.fecha) : null,
+    nDobleHist: (o.incluirHist !== false) ? leerNDobleHist() : null
+  };
+}
+
+function parsePackDiario(raw) {
+  try {
+    const o = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!o || o.tipo !== "tablero-pack-diario" || !o.contexto) {
+      return { ok: false, mensaje: "No es un pack diario del tablero." };
+    }
+    return { ok: true, pack: o };
+  } catch (e) {
+    return { ok: false, mensaje: "JSON de pack diario no válido." };
+  }
+}
+
+/**
+ * Diff de dos packs diarios: reutiliza diff de contextos + rankings.
+ */
+function diffPackDiario(a, b) {
+  if (!a || !b || a.tipo !== "tablero-pack-diario" || b.tipo !== "tablero-pack-diario") {
+    return { ok: false, mensaje: "Se esperan dos packs diarios." };
+  }
+  const ctxA = a.contexto && a.contexto.instantanea
+    ? a.contexto
+    : (a.contexto && a.contexto.ok ? a.contexto : null);
+  const ctxB = b.contexto && b.contexto.instantanea
+    ? b.contexto
+    : (b.contexto && b.contexto.ok ? b.contexto : null);
+  const dCtx = (ctxA && ctxB)
+    ? diffContextosOperativos(ctxA, ctxB)
+    : { ok: false, mensaje: "Sin contextos embebidos." };
+  let dT2 = null, dDob = null;
+  if (a.rankingT2 && a.rankingT2.filas && b.rankingT2 && b.rankingT2.filas) {
+    dT2 = diffRankingT2(a.rankingT2.filas, b.rankingT2.filas);
+  }
+  if (a.rankingDoble && a.rankingDoble.filas && b.rankingDoble && b.rankingDoble.filas) {
+    dDob = diffRankingDoble(a.rankingDoble.filas, b.rankingDoble.filas);
+  }
+  let titulo = (dCtx && dCtx.ok) ? dCtx.titulo : "Pack diario comparado.";
+  if (dDob && dDob.ok && dDob.dSc > 0) titulo = dDob.titulo;
+  else if (dT2 && dT2.ok && dT2.dAtr > 0) titulo = dT2.titulo;
+  return {
+    ok: true,
+    titulo: titulo,
+    fechaA: a.exportado,
+    fechaB: b.exportado,
+    contexto: dCtx,
+    rankingT2: dT2,
+    rankingDoble: dDob
   };
 }
 

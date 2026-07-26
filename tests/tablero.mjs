@@ -83,6 +83,7 @@ globalThis.__T = {
   packRankingDobleLocal, guardarRankingDobleLocal, cargarRankingDobleLocal, KEY_RANK_DOBLE,
   alertaDoblePresion, leerUmbralDobleN, leerUmbralScoreDoble, guardarUmbralDoble,
   packContextoOperativo, cargarConteoOsmPreferencias, KEY_CONTEO_OSM,
+  packDiarioOperativo, parsePackDiario, diffPackDiario,
   parseContextoOperativo, diffContextosOperativos, htmlDiffContextos,
   sparkNDoble, registrarNDobleHist, leerNDobleHist, tsvNDobleHist,
   serieNDoblePorDia, celdasHeatmapNDoble, htmlHeatmapNDoble,
@@ -1145,6 +1146,33 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("heatmap hoy", cUlt.f, "2026-07-26");
   eq("heatmap nivel hoy", cUlt.nivel >= 1, true);
   eq("html heatmap", /Heatmap nDoble|Calendario nDoble/.test(T.htmlHeatmapNDoble(ser, 14, "2026-07-02")), true);
+
+  // Pack diario
+  const pdA = T.packDiarioOperativo({
+    snap: snapV3a,
+    rankT2: [{ rank: 1, parque: "A", atrapadas: 6, score: 40 }],
+    rankDoble: [{ rank: 1, parque: "A", atrapadas: 6, scoreDoble: 12, doble: true }],
+    conteoOsm: { fecha: "2026-07-01", filas: [{ nombre: "A", nOsm: 0, nDemo: 10, delta: -10 }] },
+    incluirHist: false
+  });
+  eq("pack diario ok", pdA.ok, true);
+  eq("pack diario tipo", pdA.tipo, "tablero-pack-diario");
+  eq("pack diario t2", pdA.rankingT2.filas.length, 1);
+  eq("pack diario doble", pdA.rankingDoble.filas.length, 1);
+  eq("pack diario osm", pdA.contexto.conteoOsm.n, 1);
+  const pdB = T.packDiarioOperativo({
+    snap: snapV3b,
+    rankT2: [{ rank: 1, parque: "A", atrapadas: 3, score: 15 }],
+    rankDoble: [{ rank: 1, parque: "A", atrapadas: 3, scoreDoble: 20, doble: true }],
+    conteoOsm: null,
+    incluirHist: false
+  });
+  const dPd = T.diffPackDiario(pdA, pdB);
+  eq("diff pack ok", dPd.ok, true);
+  eq("diff pack t2", dPd.rankingT2 && dPd.rankingT2.ok, true);
+  eq("diff pack doble", dPd.rankingDoble && dPd.rankingDoble.ok, true);
+  eq("parse pack", T.parsePackDiario(JSON.stringify(pdA)).ok, true);
+  eq("parse pack basura", T.parsePackDiario("{}").ok, false);
 }
 
 console.log("— informe en markdown y HTML con heatmap —");
