@@ -4,48 +4,54 @@
 
 | URL | Qué |
 |-----|-----|
-| https://tablero-iner.vercel.app | Tablero (prod #55; `main` adelante; free tier sin cupo) |
-| Avance | Instantánea v3 · contexto · **spark + TSV nDoble** |
-| mapa-3d | Diff OSM · leyenda borde OSM · vientos resume · prioriza atrasadas |
-| Informe | KPI doble presión |
+| https://tablero-iner.vercel.app | Tablero (prod #55; `main` adelante; free tier sin cupo diario) |
+| Avance | Contexto+OSM · **diff contextos** · **heatmap nDoble** · spark/TSV |
+| mapa-3d | Pausar vientos · TSV auto OSM · link checklist sin OSM |
+| Checklist | Ítem **Cobertura mapa** si nOsm=0 |
+| Correo GS | KPI entrada · **[Acceso]** · **[Cobertura]** · % zoom |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 787 ok (363 tablero + 148 sheets + 205 mapa + 17 checklist + 33 xlsx + 21 clima)
+→ 840 ok (386 tablero + 157 sheets + 216 mapa + 27 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- `main` #76–77. Redeploy cuando Vercel free permita.  
-- **Re-copiar `Codigo.gs`** si falta.
+- `main` #78–83 en GitHub. Redeploy cuando Vercel free permita (límite `api-deployments-free-per-day`).
+- **Re-copiar `Codigo.gs`** al workbook del equipo (asunto + prefijos nuevos).
 
-## Entregado (#76–77)
+## Entregado esta sesión (#78–83)
 
 | # | Mejora |
 |---|--------|
-| 76 | Diff OSM UI · cola vientos reanudable · contexto + spark nDoble |
-| 77 | Leyenda borde OSM · **TSV histórico nDoble** |
+| 78 | **Pausar cola de vientos** + contexto del día con OSM de localStorage + TSV auto OSM país |
+| 79 | GS: KPI entrada/traslado en asunto + prefijo **[Acceso]** (umbral 90 min) |
+| 80 | **Diff de contextos** del día (nDoble, t2, OSM) en Avance |
+| 81 | Checklist pre-vuelo: ítem sin OSM + link desde tabla OSM país |
+| 82 | **Heatmap calendario nDoble** (28 d) en Avance |
+| 83 | GS: prefijo **[Cobertura]** si % Zoomable &lt; 50 % (≥10 WTG) + KPI `% zoom` en asunto |
 
 ## Siguiente cola
 
-1. Pausar cola vientos con botón  
-2. Empaquetar contexto + conteo OSM desde mapa  
-3. Prefijo [Cobertura] en GS si aplica  
-4. Checklist item sin OSM  
+1. Diff ranking doble presión (TSV) como el de t2  
+2. Vista campaña: línea de tiempo por parque  
+3. Micrográficos de antigüedad en tabla por parque  
+4. Estimador de duración de campaña (curva de aprendizaje)  
 
 ### Ideas nuevas
 
-1. Diff nDoble entre dos contextos del día.  
-2. Heatmap calendario de nDoble.  
-3. Auto-export TSV OSM al terminar OSM país.  
+1. Alertar en el correo si el delta de nDoble vs snapshot anterior sube ≥2.  
+2. Botón «solo parques con Δ OSM negativa» en vista país.  
+3. Empaquetar ranking t2 + nDoble + OSM en un solo JSON «pack diario».  
 
 ### API / fuente
 
-- Open-Meteo archive.  
+- **CNE / Coordinador Eléctrico** (capacidad instalada eólica Chile) para validar MW del catálogo.  
+- Open-Meteo archive (vientos).  
 - Overpass + diff cobertura.  
-- PropertiesService.
+- PropertiesService (snapshots GS).
 
 ```bash
 cd C:\Users\Administrator\Desktop\tablero-iner
