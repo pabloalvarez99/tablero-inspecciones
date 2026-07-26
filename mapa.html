@@ -3963,15 +3963,21 @@ const COLOR_CESIO = {
   venc: () => Cesium.Color.fromCssColorString("#FF5C50")
 };
 
-/** Torre, góndola y tres palas a escala real sobre el terreno. */
-function dibujarTurbinaCesium(v, t) {
+/**
+ * Torre, góndola y anillo de estado a escala real.
+ *
+ * `suelo` es la elevación del terreno en metros: las posiciones de Cesium son
+ * absolutas sobre el elipsoide, así que sin sumarla las turbinas quedan
+ * enterradas en cualquier parque de altura.
+ */
+function dibujarTurbinaCesium(v, t, suelo) {
   const c = (COLOR_CESIO[t.estado] || COLOR_CESIO.pend)();
   const ALTO = 100, PALA = 45;                    // metros, turbina típica
-  const pos = Cesium.Cartesian3.fromDegrees(t.lon, t.lat, 0);
+  const base = suelo || 0;
 
   v.entities.add({
     name: t.wtg,
-    position: Cesium.Cartesian3.fromDegrees(t.lon, t.lat, ALTO / 2),
+    position: Cesium.Cartesian3.fromDegrees(t.lon, t.lat, base + ALTO / 2),
     cylinder: {
       length: ALTO, topRadius: 1.4, bottomRadius: 2.6,
       material: Cesium.Color.WHITE.withAlpha(0.95),
@@ -3982,22 +3988,23 @@ function dibujarTurbinaCesium(v, t) {
 
   // Góndola y rotor: una esfera achatada basta para leer la silueta a distancia.
   v.entities.add({
-    position: Cesium.Cartesian3.fromDegrees(t.lon, t.lat, ALTO),
+    position: Cesium.Cartesian3.fromDegrees(t.lon, t.lat, base + ALTO),
     ellipsoid: {
       radii: new Cesium.Cartesian3(PALA, PALA, 4),
-      material: c.withAlpha(0.55), outline: true, outlineColor: c
+      material: c.withAlpha(0.6), outline: true, outlineColor: c
     },
     properties: { wtg: t.wtg }
   });
 
-  // Anillo en el suelo con el color del estado: se ve desde arriba.
+  /* Anillo de estado, visible desde arriba. Se dibuja unos metros sobre el
+     suelo en vez de pegado al terreno: Cesium ignora el contorno cuando la
+     geometría va pegada, y sin contorno el anillo no se lee. */
   v.entities.add({
-    position: pos,
+    position: Cesium.Cartesian3.fromDegrees(t.lon, t.lat, base + 3),
     ellipse: {
-      semiMinorAxis: 34, semiMajorAxis: 34,
-      material: c.withAlpha(0.22),
-      outline: true, outlineColor: c, outlineWidth: 2,
-      heightReference: Cesium.HeightReference.CLAMP_TO_GROUND
+      semiMinorAxis: 42, semiMajorAxis: 42, height: base + 3,
+      material: c.withAlpha(0.28),
+      outline: true, outlineColor: c, outlineWidth: 3
     },
     properties: { wtg: t.wtg }
   });
@@ -4031,14 +4038,52 @@ async function arrancarCesium() {
     CESIO.scene.skyAtmosphere.show = true;
     CESIO.cesiumWidget.creditContainer.style.display = "none";
 
-    for (const t of PARQUE.turbinas) dibujarTurbinaCesium(CESIO, t);
-
+    /* La altura de Cartesian3.fromDegrees es ABSOLUTA sobre el elipsoide, no
+       sobre el suelo. Con un valor fijo, tanto la cámara como las turbinas
+       quedan enterradas en cualquier parque de altura: Calama está a 2.500 m.
+       Se muestrea el terreno una vez y todo se apoya en esa cota. */
     const c = centroDe(PARQUE.turbinas);
-    CESIO.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(c.lon, c.lat - 0.016, 1900),
-      orientation: { heading: Cesium.Math.toRadians(18), pitch: Cesium.Math.toRadians(-32) },
-      duration: REDUCIR ? 0 : 2.2
+
+    /* La cota se pide a la API de elevación, no a Cesium. sampleTerrainMostDetailed
+       exige que el proveedor de terreno esté resuelto, y si aún no lo está
+       devuelve nada: entonces `suelo` quedaba en 0 y la cámara volvía a
+       enterrarse, porque Calama está a 2.500 m. */
+    let suelo = await elevacionDe({ lat: c.lat, lon: c.lon });
+    if (!Number.isFinite(suelo)) suelo = Number.isFinite(G.hMax) ? G.hMax : 0;
+
+    for (const t of PARQUE.turbinas) dibujarTurbinaCesium(CESIO, t, suelo);
+
+    // Afinado por turbina, ya con el terreno cargado y sin bloquear el arranque.
+    Cesium.sampleTerrainMostDetailed(
+      CESIO.terrainProvider,
+      PARQUE.turbinas.map(t => Cesium.Cartographic.fromDegrees(t.lon, t.lat))
+    ).then(alturas => {
+      if (!alturas || !alturas.length) return;
+      CESIO.entities.removeAll();
+      PARQUE.turbinas.forEach((t, i) => {
+        const h = alturas[i] && Number.isFinite(alturas[i].height) ? alturas[i].height : suelo;
+        dibujarTurbinaCesium(CESIO, t, h);
+      });
+    }).catch(() => { /* la cota del centro ya es suficiente */ });
+
+    /* Encuadre inmediato con la cota real del terreno. No se espera al vuelo:
+       viewer.flyTo() sobre entidades devuelve una promesa que puede no
+       resolver nunca si la geometría aún no está lista, y con await eso deja
+       la carga colgada para siempre. */
+    const rapido = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    CESIO.camera.setView({
+      destination: Cesium.Cartesian3.fromDegrees(c.lon, c.lat - 0.024, suelo + 2400),
+      orientation: { heading: Cesium.Math.toRadians(18), pitch: Cesium.Math.toRadians(-34) }
     });
+
+    // Y después, sin bloquear, el ajuste fino que Cesium calcula solo.
+    if (!rapido) {
+      CESIO.flyTo(CESIO.entities, {
+        duration: 2.2,
+        offset: new Cesium.HeadingPitchRange(
+          Cesium.Math.toRadians(18), Cesium.Math.toRadians(-34), 2600)
+      }).catch(() => { /* el encuadre inmediato ya es válido */ });
+    }
 
     // Clic sobre una turbina: abre su ficha.
     const manejador = new Cesium.ScreenSpaceEventHandler(CESIO.scene.canvas);
@@ -4052,6 +4097,8 @@ async function arrancarCesium() {
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
     $("#modo").textContent = "Cesium · terreno mundial";
+    // Referencia para depurar desde la consola del navegador.
+    window.__cesio = CESIO;
     return true;
   } catch (e) {
     avisar("Cesium falló: " + esc(e.message) + ". Se usa el terreno propio.");
@@ -4671,7 +4718,7 @@ addEventListener("keydown", e => {
 
   // Google fotorrealista si está disponible; si no, el motor propio.
   // Arranca con el mejor motor disponible; el propio siempre está.
-  $("#selMotor").value = ["cesium", "mapbox", "google3d", "satelite", "propio"]
+  $("#selMotor").value = ["mapbox", "google3d", "satelite", "cesium", "propio"]
     .find(m => disponible[m]) || "propio";
   await aplicarMotor();
 
