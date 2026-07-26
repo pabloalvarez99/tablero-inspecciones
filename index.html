@@ -1249,9 +1249,40 @@ const CAUSAS = [
   { cod: "CANCELADA",          etq: "Inspección cancelada", nota: "", re: /se\s*cancelo|cancelad|suspendid/i }
 ];
 
+/* Reglas extra del usuario: solo patrones y etiquetas, en localStorage.
+   No son datos de planilla. Van delante de las reglas de fábrica. */
+let CAUSAS_USER = [];
+function cargarCausasUser() {
+  try {
+    const g = JSON.parse(localStorage.getItem("tablero-causas-user") || "[]");
+    if (!Array.isArray(g)) { CAUSAS_USER = []; return; }
+    CAUSAS_USER = g.filter(x => x && x.patron && x.etq).map(x => {
+      let re = null;
+      try { re = new RegExp(x.patron, "i"); } catch (e) { re = null; }
+      return {
+        cod: String(x.cod || ("USER_" + x.etq)).toUpperCase().replace(/[^A-Z0-9_]/g, "_").slice(0, 32),
+        etq: String(x.etq).slice(0, 40),
+        nota: "regla del usuario",
+        re,
+        patron: String(x.patron),
+        user: true
+      };
+    }).filter(c => c.re);
+  } catch (e) { CAUSAS_USER = []; }
+}
+function guardarCausasUser() {
+  try {
+    localStorage.setItem("tablero-causas-user", JSON.stringify(
+      CAUSAS_USER.map(c => ({ cod: c.cod, etq: c.etq, patron: c.patron }))
+    ));
+  } catch (e) { /* modo privado */ }
+}
+cargarCausasUser();
+
 function clasificar(txt) {
   const s = String(txt || "");
   if (!s.trim()) return null;
+  for (const c of CAUSAS_USER) if (c.re && c.re.test(s)) return c;
   for (const c of CAUSAS) if (c.re.test(s)) return c;
   return { cod: "OTRO", etq: "Sin clasificar", nota: "", re: null };
 }
@@ -2596,7 +2627,27 @@ function render() {
   h += `<div class="callout"><strong>Cómo se obtiene.</strong> Las causas se deducen del texto libre de
     observaciones con reglas de coincidencia, sin cambiar cómo se escribe hoy. Cuando la columna de standby
     viene vacía, se extraen los rangos horarios del propio texto (<code>09:00HS A 11:30HS</code> → 2:30 h).
-    Para dejar de estimar, la solución de fondo es una lista desplegable de causas en la planilla.</div>`;
+    Puedes añadir patrones propios abajo; se guardan solo en este navegador.</div>`;
+
+  h += `<div class="panel" style="margin:0 0 16px;padding:12px 14px">
+    <h3 class="blk" style="margin-top:0">Reglas de causa (este navegador)</h3>
+    <p class="note">Van <em>antes</em> que las de fábrica. Sirve para typos locales
+    (<code>STANBY</code>, <code>por cliente X</code>) sin tocar el código.</p>
+    <div class="row" style="margin:0 0 10px;align-items:flex-end">
+      <label style="flex:1.2">Patrón (regex o texto)
+        <input type="text" id="causaPatron" placeholder="stanby|por\\s*sala" style="width:100%;margin-top:4px;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:var(--r);padding:6px 8px;font-family:var(--data);font-size:12px">
+      </label>
+      <label style="flex:1">Etiqueta
+        <input type="text" id="causaEtq" placeholder="Typo standby" style="width:100%;margin-top:4px;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:var(--r);padding:6px 8px;font-size:12.5px">
+      </label>
+      <button type="button" class="go" id="causaAdd">Añadir y recalcular</button>
+    </div>
+    <div id="causaLista">${CAUSAS_USER.length
+      ? `<ul style="margin:0;padding-left:18px;font-size:13px">${CAUSAS_USER.map((c, i) =>
+          `<li style="margin-bottom:4px"><code>${esc(c.patron)}</code> → <b>${esc(c.etq)}</b>
+           <button type="button" data-causa-del="${i}" style="margin-left:8px;font-size:11px">Quitar</button></li>`).join("")}</ul>`
+      : `<span class="stat-line">Sin reglas propias todavía.</span>`}</div>
+  </div>`;
 
   if (met.sbCrudo !== met.sbPorDia) {
     h += `<div class="callout c"><strong>Doble conteo de horas.</strong> Suma cruda de la columna
@@ -2689,6 +2740,54 @@ function render() {
   $("#btnCsv").onclick = () => bajar("hallazgos.csv", "﻿" + ["fila,severidad,tipo,detalle"]
     .concat(errs.map(e => [e.fila, e.sev, e.cod, `"${String(e.det).replace(/"/g, '""')}"`].join(",")))
     .join("\n"), "text/csv");
+
+  const causaAdd = $("#causaAdd");
+  if (causaAdd) {
+    causaAdd.onclick = () => {
+      const patron = ($("#causaPatron") || {}).value || "";
+      const etq = ($("#causaEtq") || {}).value || "";
+      if (!patron.trim() || !etq.trim()) {
+        if ($("#copyMsg")) $("#copyMsg").textContent = "Falta el patrón o la etiqueta.";
+        return;
+      }
+      try { new RegExp(patron, "i"); }
+      catch (e) {
+        if ($("#copyMsg")) $("#copyMsg").textContent = "Patrón inválido: " + e.message;
+        return;
+      }
+      CAUSAS_USER.push({
+        cod: ("USER_" + etq).toUpperCase().replace(/[^A-Z0-9_]/g, "_").slice(0, 32),
+        etq: etq.trim().slice(0, 40),
+        nota: "regla del usuario",
+        re: new RegExp(patron, "i"),
+        patron: patron.trim(),
+        user: true
+      });
+      guardarCausasUser();
+      // Recalcular causas sobre las filas ya cargadas.
+      if (ESTADO && ESTADO.filas) {
+        ESTADO.filas.forEach(f => { f.causa = clasificar(f.obs); });
+        const opt = ESTADO.opt;
+        ESTADO.met = metricas(ESTADO.filas, opt);
+        ESTADO.errs = validar(ESTADO.filas, ESTADO.excluidas || [], ESTADO.ambiguas || 0, opt);
+        render();
+        activarTab($("#tab-standby"), false);
+      }
+    };
+    document.querySelectorAll("[data-causa-del]").forEach(b => {
+      b.onclick = () => {
+        CAUSAS_USER.splice(+b.dataset.causaDel, 1);
+        guardarCausasUser();
+        if (ESTADO && ESTADO.filas) {
+          ESTADO.filas.forEach(f => { f.causa = clasificar(f.obs); });
+          ESTADO.met = metricas(ESTADO.filas, ESTADO.opt);
+          ESTADO.errs = validar(ESTADO.filas, ESTADO.excluidas || [], ESTADO.ambiguas || 0, ESTADO.opt);
+          render();
+          activarTab($("#tab-standby"), false);
+        }
+      };
+    });
+  }
 
   const cAud = $("#tab-audit .cnt"), cSub = $("#tab-subidas .cnt");
   cAud.textContent = errs.length; cAud.className = "cnt" + (nBad ? " a" : "");

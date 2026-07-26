@@ -16,7 +16,7 @@
 
 ```
 node tests/todas.mjs
-→ 218 ok (107 tablero + 57 sheets + 33 xlsx + 21 clima)
+→ 220 ok (109 tablero + 57 sheets + 33 xlsx + 21 clima)
 ```
 
 ## Entregado en este loop
@@ -32,18 +32,18 @@ node tests/todas.mjs
 | 7 | Informe HTML autocontenido | Descargar .html |
 | 8 | Checklist pre-vuelo | /prevuelo |
 | 9 | Expandir listas WTG en celda | expandirListaWtg + tests |
+| 10 | Causas de standby editables | pestaña Standby + localStorage |
 
 ## Siguiente en la cola (paso 3)
 
-1. Clasificador de causas **editable** (localStorage)  
-2. Vista de campaña / línea de tiempo por parque  
-3. Paridad GS: mapear traslado/horas y entrada al parque en el correo  
-4. Mapa coroplético Chile (un pin por parque)  
-5. Overpass OSM para posiciones públicas de turbinas  
+1. Vista de campaña / línea de tiempo por parque  
+2. Paridad GS: mapear traslado/horas y entrada al parque en el correo  
+3. Mapa coroplético Chile (un pin por parque)  
+4. Overpass OSM para posiciones públicas de turbinas  
 
 ### Ideas nuevas (esta vuelta)
 
-1. En el informe HTML, botón “abrir filas del KPI” no aplica offline — en su lugar, tabla de top-15 vencidas ya embebida.  
+1. Exportar/importar reglas de causa como JSON (entre navegadores del equipo).  
 2. Checklist con firma canvas + export PNG sin librerías.
 
 ### API

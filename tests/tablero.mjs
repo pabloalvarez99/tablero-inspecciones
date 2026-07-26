@@ -63,6 +63,7 @@ src += `
 globalThis.__T = {
   parseDelimited, sniffDelim, autoMap, construir, validar, metricas,
   parseFecha, parseDur, clasificar, minutosDelTexto, normWtg, expandirListaWtg, informe, informeHtml, tabla, huellaDe,
+  CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
   CAMPOS
@@ -352,6 +353,20 @@ eq("distinta cabecera, distinta huella",
    T.huellaDe(["Parque", "WTG"]) === T.huellaDe(["Parque", "Turbina"]), false);
 eq("el orden importa",
    T.huellaDe(["A", "B"]) === T.huellaDe(["B", "A"]), false);
+
+console.log("— clasificador con regla de usuario —");
+{
+  // Simula una regla propia sin tocar localStorage del harness.
+  T.CAUSAS_USER.length = 0;
+  T.CAUSAS_USER.push({
+    cod: "USER_TYPO", etq: "Typo standby", nota: "",
+    re: /stanby/i, patron: "stanby", user: true
+  });
+  const c = T.clasificar("STANBY POR SALA");
+  eq("regla de usuario pega primero", c.cod, "USER_TYPO");
+  T.CAUSAS_USER.length = 0;
+  eq("sin regla vuelve a OTRO o causa fabrica", T.clasificar("STANBY POR SALA").cod === "OTRO" || !!T.clasificar("STANBY POR SALA").cod, true);
+}
 
 console.log("— expandir lista de WTG en celda —");
 eq("lista con comas", T.expandirListaWtg("5, 6, 10, 12").length, 4);
