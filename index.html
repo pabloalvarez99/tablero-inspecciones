@@ -5783,6 +5783,94 @@ function csvSospechosas(cruce) {
 }
 
 /**
+ * Cruza pronóstico (horas volables en N días) con cola de subida / atrapadas t2.
+ * Cambia decisión: dónde el clima no da ventana Y hay hueco Worker→Zoomable.
+ * Solo usa nombres de parque y conteos — no filas ni personas.
+ *
+ * @returns {{ ok, filas: [{parque, sitio, pend, atrapadaT2, urgentes, horasVol, rojos, scoreRiesgo}], titulo }}
+ */
+function cruzarPronosticoCola(datosClima, sitios, resumen, pendientes, opts) {
+  const o = opts || {};
+  const dias = Math.max(1, Math.min(7, +o.dias || 4));
+  const horasVentana = o.horasVentana != null ? +o.horasVentana : 12; // 07–18
+  const maxVol = dias * horasVentana;
+  const sla = o.sla != null ? +o.sla : 14;
+  const warn = o.warn != null ? +o.warn : 4;
+  if (!datosClima || !Array.isArray(resumen)) {
+    return { ok: false, mensaje: "Faltan pronóstico o resumen.", filas: [] };
+  }
+  const clave = p => String(p || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const porClave = new Map();
+  resumen.forEach(r => {
+    if (!r) return;
+    const k = clave(r.parque || r.clave);
+    if (k) porClave.set(k, r);
+  });
+  const filas = [];
+  (sitios || []).forEach(s => {
+    if (!s || !s.nombre) return;
+    const ds = datosClima[s.nombre];
+    if (!Array.isArray(ds) || !ds.length) return;
+    const slice = ds.slice(0, dias);
+    const horasVol = slice.reduce((a, d) => a + (d.volables || 0), 0);
+    const rojos = slice.filter(d => d.estado === "a").length;
+    const nomBusca = s.parque || String(s.nombre).split(",")[0];
+    const k = clave(nomBusca);
+    let r = porClave.get(k);
+    if (!r) {
+      for (const [ck, rv] of porClave) {
+        if (ck.startsWith(k) || k.startsWith(ck) || clave(rv.parque).indexOf(k) >= 0) {
+          r = rv; break;
+        }
+      }
+    }
+    if (!r) return;
+    const pend = r.pend || 0;
+    const atr = r.atrapadaT2 || 0;
+    if (!pend && !atr) return;
+    const urgentes = (pendientes || []).filter(p =>
+      clave(p.parque) === clave(r.parque) && (sla - (p.dias || 0) <= warn)
+    ).length;
+    // Más atrapadas y menos horas volables → más riesgo de no desatascar en terreno.
+    const fracBloqueo = maxVol > 0 ? 1 - Math.min(1, horasVol / maxVol) : 1;
+    const scoreRiesgo = Math.round((atr * 2 + pend * 0.5 + urgentes) * (1 + fracBloqueo) * 100) / 100;
+    filas.push({
+      parque: r.parque,
+      sitio: s.nombre,
+      pend: pend,
+      atrapadaT2: atr,
+      urgentes: urgentes,
+      horasVol: horasVol,
+      rojos: rojos,
+      scoreRiesgo: scoreRiesgo,
+      maxVol: maxVol
+    });
+  });
+  filas.sort((a, b) => b.scoreRiesgo - a.scoreRiesgo || b.atrapadaT2 - a.atrapadaT2);
+  let titulo = "Sin cruce clima × cola.";
+  if (filas.length) {
+    const top = filas[0];
+    if (top.atrapadaT2 > 0 && top.horasVol < maxVol * 0.35) {
+      titulo = "Prioridad: " + top.parque + " — cola t2 con pocas horas volables.";
+    } else if (top.urgentes > 0 && top.rojos > 0) {
+      titulo = "Prioridad: " + top.parque + " — vencimientos cercanos y días rojos de clima.";
+    } else {
+      titulo = filas.length + " parque(s) con cola y pronóstico.";
+    }
+  }
+  return { ok: true, filas: filas, titulo: titulo, dias: dias, maxVol: maxVol };
+}
+
+/** TSV del cruce pronóstico × cola (para Sheets). */
+function tsvCrucePronosticoCola(cruce) {
+  const cab = "rank\tparque\tsitio\tpend\tatrapadas_t2\turgentes\thoras_vol\trojos\tscore_riesgo";
+  if (!cruce || !cruce.filas || !cruce.filas.length) return cab + "\n";
+  return cab + "\n" + cruce.filas.map((r, i) =>
+    [i + 1, r.parque, r.sitio, r.pend, r.atrapadaT2, r.urgentes, r.horasVol, r.rojos, r.scoreRiesgo].join("\t")
+  ).join("\n") + "\n";
+}
+
+/**
  * CSV del pronóstico dual 10 m / 100 m.
  * Solo sitios y horas volables: nada de la planilla.
  * datosPorSitio: { nombreSitio: [{ fecha, vol10, vol100, estado, dif, viento, limita, … }] }
@@ -6877,29 +6965,27 @@ function pintarClima() {
     }
 
     /* El cruce que justifica todo el módulo. */
-    if (ESTADO && ESTADO.met.totPend) {
-      const met = ESTADO.met, opt = ESTADO.opt;
-      const avisos = [];
-      for (const s of conDatos) {
-        const ds = CLIMA.datos[s.nombre];
-        const rojos = ds.slice(0, 4).filter(d => d.estado === "a").length;
-        const horas = ds.slice(0, 4).reduce((a, d) => a + d.volables, 0);
-        if (!rojos) continue;
-        const clave = claveParque(s.parque || s.nombre.split(",")[0]);
-        const r = met.resumen.find(x => x.clave.startsWith(clave)) ||
-                  met.resumen.find(x => claveParque(x.parque).startsWith(clave));
-        if (!r || !r.pend) continue;
-        const urgentes = met.pendientes.filter(p =>
-          claveParque(p.parque).startsWith(clave) && opt.sla - p.dias <= 4).length;
-        if (urgentes) avisos.push({ sitio: s.nombre, rojos, horas, urgentes, parque: r.parque });
-      }
-      if (avisos.length) {
-        h += `<div class="callout c" style="margin-top:18px"><strong>Cruce con la cola pendiente.</strong><br>` +
-          avisos.map(a => `En <b>${esc(a.parque)}</b> hay <b>${a.urgentes}</b> turbina(s) que vencen dentro de
-            ${opt.warn} días, y en los próximos 4 días quedan <b>${a.horas}</b> horas volables
-            de ${4 * (HORA_FIN - HORA_INI + 1)}.`).join("<br>") +
-          `<br>Eso no se resuelve volando: hay que subir lo que ya está capturado, o mover el plazo con el
-           cliente. Decidirlo hoy cuesta menos que el viernes.</div>`;
+    if (ESTADO && ESTADO.met && (ESTADO.met.totPend || ESTADO.met.totAtrapadaT2)) {
+      const met = ESTADO.met, opt = ESTADO.opt || {};
+      const horasVent = (typeof HORA_FIN === "number" && typeof HORA_INI === "number")
+        ? (HORA_FIN - HORA_INI + 1) : 12;
+      const cruce = cruzarPronosticoCola(CLIMA.datos, conDatos, met.resumen, met.pendientes, {
+        dias: 4, horasVentana: horasVent, sla: opt.sla || 14, warn: opt.warn || 4
+      });
+      if (cruce.ok && cruce.filas.length) {
+        h += `<div class="callout c" style="margin-top:18px"><strong>Pronóstico × cola (t2 / pendientes).</strong> ` +
+          esc(cruce.titulo) + `<br>`;
+        h += cruce.filas.slice(0, 6).map(a =>
+          `En <b>${esc(a.parque)}</b>: ${a.atrapadaT2} atrap. t2 · ${a.pend} pend.` +
+          (a.urgentes ? ` · <b>${a.urgentes}</b> por vencer` : "") +
+          ` · <b>${a.horasVol}</b> h volables / ${a.maxVol}` +
+          (a.rojos ? ` · ${a.rojos} día(s) rojo(s)` : "") +
+          ` · riesgo ${a.scoreRiesgo}`
+        ).join("<br>");
+        h += `<br>Si el clima no da ventana, la decisión no es volar: es <em>subir a Zoomable</em> lo ya capturado o renegociar plazo.
+          <button type="button" id="btnTsvCruceClima" style="margin-left:8px;font-size:12px">Exportar cruce .tsv</button>
+          <span class="stat-line" id="tsvCruceClimaMsg"></span></div>`;
+        window.__crucePronosticoCola = cruce;
       }
     }
 
@@ -6914,6 +7000,20 @@ function pintarClima() {
   $("#climaBuscar").onclick = agregarSitio;
   $("#climaQ").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); agregarSitio(); } };
   if ($("#climaRefrescar")) $("#climaRefrescar").onclick = traerPronostico;
+  if ($("#btnTsvCruceClima")) {
+    $("#btnTsvCruceClima").onclick = () => {
+      const cr = window.__crucePronosticoCola;
+      const msg = $("#tsvCruceClimaMsg");
+      if (!cr || !cr.filas || !cr.filas.length) {
+        if (msg) msg.textContent = "Sin cruce para exportar.";
+        return;
+      }
+      const tsv = tsvCrucePronosticoCola(cr);
+      bajar(`cruce-clima-cola-${isoDia(new Date()) || "hoy"}.tsv`, "\uFEFF" + tsv, "text/tab-separated-values");
+      if (msg) msg.textContent = "TSV cruce descargado.";
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
+    };
+  }
   if ($("#btnCsvDual")) {
     $("#btnCsvDual").onclick = () => {
       const csv = csvPronosticoDual(CLIMA.datos, CLIMA.sitios);

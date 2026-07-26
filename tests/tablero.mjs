@@ -74,6 +74,7 @@ globalThis.__T = {
   isoDia, rangoFechasJornadas, urlArchivoClima, agregarClimaPorDia, cruzarContaminadasClima,
   compararAlturasViento, lecturaContamClima, firmaJornadasClima,
   csvPronosticoDual, instantaneaClima, contrastarInstantaneasClima,
+  cruzarPronosticoCola, tsvCrucePronosticoCola,
   parseWorker, enAppCaptura, estacionCadena, resumenHuecoT2, csvHuecoT2,
   scoreDesatascarT2, rankingDesatascarT2, textoRankingT2, tsvRankingT2, informeHuecoT2Html,
   parseTsvRankingT2, filasDesdeRankingT2, diffRankingT2, diffTsvRankingT2Textos,
@@ -705,6 +706,34 @@ console.log("— cruce clima histórico × contaminadas —");
   eq("cmp clima mejoró", /mejor/i.test(cmp.titulo), true);
   eq("cmp clima lineas", cmp.lineas.length >= 2, true);
   eq("cmp clima basura", T.contrastarInstantaneasClima({ v: 1 }, snap).ok, false);
+
+  // Cruce pronóstico × cola t2
+  const crPc = T.cruzarPronosticoCola(
+    {
+      "PE Echo, Atacama": [
+        { fecha: "2026-07-26", volables: 1, estado: "a" },
+        { fecha: "2026-07-27", volables: 0, estado: "a" },
+        { fecha: "2026-07-28", volables: 2, estado: "c" },
+        { fecha: "2026-07-29", volables: 1, estado: "a" }
+      ]
+    },
+    [{ nombre: "PE Echo, Atacama", parque: "PE Echo", lat: -22, lon: -68 }],
+    [{ parque: "PE Echo", clave: "peecho", pend: 5, atrapadaT2: 8 }],
+    [
+      { parque: "PE Echo", dias: 12 },
+      { parque: "PE Echo", dias: 11 }
+    ],
+    { dias: 4, horasVentana: 12, sla: 14, warn: 4 }
+  );
+  eq("cruce clima ok", crPc.ok, true);
+  eq("cruce clima n", crPc.filas.length, 1);
+  eq("cruce clima atr", crPc.filas[0].atrapadaT2, 8);
+  eq("cruce clima score", crPc.filas[0].scoreRiesgo > 0, true);
+  eq("cruce clima titulo", /PE Echo|Prioridad|cola/i.test(crPc.titulo), true);
+  const tsvPc = T.tsvCrucePronosticoCola(crPc);
+  eq("tsv cruce cab", tsvPc.startsWith("rank\tparque"), true);
+  eq("tsv cruce echo", /PE Echo/.test(tsvPc), true);
+  eq("cruce sin datos", T.cruzarPronosticoCola(null, [], [], []).ok, false);
 }
 
 console.log("— sitios desde planilla + heatmap hex —");
