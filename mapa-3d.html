@@ -187,6 +187,7 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   <label class="chk" title="En vista país: oculta parques al día (0 atrasadas). Ayuda a ver dónde hay cola de subida."><input type="checkbox" id="chkSoloAtrasadas"> Solo con atrasadas</label>
   <label class="chk" title="Solo parques en zonas de viento regional alto o muy alto (proxy ~100 m)."><input type="checkbox" id="chkVientoAlto"> Solo viento alto</label>
   <label class="chk" title="Tras OSM país: solo parques del catálogo sin generadores OSM cerca (mapa público incompleto o ancla errónea)."><input type="checkbox" id="chkSoloSinOsm"> Solo sin OSM</label>
+  <label class="chk" title="Tras OSM país: solo parques donde demo &gt; OSM (Δ negativa: layout demo inflado o mapa público incompleto)."><input type="checkbox" id="chkSoloDeltaOsmNeg"> Solo Δ OSM negativa</label>
   <button type="button" class="b" id="btnPresetAtrasoViento" title="Un clic: solo parques con atrasadas y en zona de viento alto o muy alto. Prioriza dónde el clima puede volver a retrasar la cola.">Atrasadas + viento</button>
   <button type="button" class="b" id="btnPresetAtrasoSinOsm" title="Atrasadas y sin generadores OSM cerca (requiere OSM país). Prioriza cola de subida en sitios con ancla pública dudosa.">Atrasadas sin OSM</button>
   <button type="button" class="b" id="btnRefreshVientos" title="Consulta Open-Meteo archive en hasta 12 parques sin caché (1 req/s). Solo coordenadas. Si hay cola pausada, reanuda.">Vientos catálogo</button>
@@ -1047,6 +1048,12 @@ function debeMostrarPinPais(r, opts) {
   if (o.soloSinOsm) {
     if (r.nOsm == null) return false; // sin conteo aún: no adivinar
     if (r.nOsm > 0) return false;
+  }
+  // Demo >> OSM (delta demo−OSM o nOsm−nDemo negativo según convención del pack).
+  // En conteo: delta = nOsm - nDemo → negativo = menos OSM que demo (layout inflado / OSM flojo).
+  if (o.soloDeltaOsmNeg) {
+    if (r.deltaOsm == null) return false;
+    if (!(r.deltaOsm < 0)) return false;
   }
   return true;
 }
@@ -2926,6 +2933,7 @@ function colocarPinsPais() {
   const soloAtr = !!( $("#chkSoloAtrasadas") && $("#chkSoloAtrasadas").checked );
   const soloViento = !!( $("#chkVientoAlto") && $("#chkVientoAlto").checked );
   const soloSinOsm = !!( $("#chkSoloSinOsm") && $("#chkSoloSinOsm").checked );
+  const soloDeltaNeg = !!( $("#chkSoloDeltaOsmNeg") && $("#chkSoloDeltaOsmNeg").checked );
   const packOsm = cargarConteoOsmLocal().ok ? cargarConteoOsmLocal().pack : null;
   const nosmMap = soloSinOsm ? mapaNosmDesdeConteo(packOsm) : null;
   const deltaMap = mapaDeltaOsmDesdeConteo(packOsm);
@@ -2937,7 +2945,8 @@ function colocarPinsPais() {
     if (dOsm) { r.nOsm = dOsm.nOsm; r.deltaOsm = dOsm.delta; }
     if (!coordOk(r.lat, r.lon)) continue;
     if (!debeMostrarPinPais(r, {
-      soloAtrasadas: soloAtr, soloVientoAlto: soloViento, soloSinOsm: soloSinOsm
+      soloAtrasadas: soloAtr, soloVientoAlto: soloViento, soloSinOsm: soloSinOsm,
+      soloDeltaOsmNeg: soloDeltaNeg
     })) continue;
     const col = colorEstado(r.estado);
     const tam = tamanoPinPais(r.pctAtraso);
@@ -3529,6 +3538,16 @@ if ($("#chkSoloSinOsm")) {
     if (VISTA_PAIS) {
       if ($("#chkSoloSinOsm").checked && !cargarConteoOsmLocal().ok) {
         avisar("Primero ejecutá «OSM país» para tener el conteo. El filtro necesita esa caché.", 6000);
+      }
+      colocarPinsPais();
+    }
+  };
+}
+if ($("#chkSoloDeltaOsmNeg")) {
+  $("#chkSoloDeltaOsmNeg").onchange = () => {
+    if (VISTA_PAIS) {
+      if ($("#chkSoloDeltaOsmNeg").checked && !cargarConteoOsmLocal().ok) {
+        avisar("Primero ejecutá «OSM país». El filtro Δ negativa usa esa caché.", 6000);
       }
       colocarPinsPais();
     }

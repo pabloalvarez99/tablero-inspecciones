@@ -269,6 +269,14 @@ console.log("— viento por coordenadas (proxy punto) —");
     { atrasadas: 1, nOsm: 0 }, { soloSinOsm: true }), true);
   eq("solo sin OSM sin dato oculta", M.debeMostrarPinPais(
     { atrasadas: 1 }, { soloSinOsm: true }), false);
+  eq("delta neg oculta 0", M.debeMostrarPinPais(
+    { atrasadas: 1, deltaOsm: 0 }, { soloDeltaOsmNeg: true }), false);
+  eq("delta neg deja -3", M.debeMostrarPinPais(
+    { atrasadas: 1, deltaOsm: -3 }, { soloDeltaOsmNeg: true }), true);
+  eq("delta neg sin dato", M.debeMostrarPinPais(
+    { atrasadas: 1 }, { soloDeltaOsmNeg: true }), false);
+  eq("delta neg + atrasadas", M.debeMostrarPinPais(
+    { atrasadas: 2, deltaOsm: -1 }, { soloAtrasadas: true, soloDeltaOsmNeg: true }), true);
   eq("mapa nOsm", M.mapaNosmDesdeConteo({ filas: [{ nombre: "A", nOsm: 2 }] }).A, 2);
   eq("borde sin OSM ámbar", M.colorBordeOsmDelta(-5, 0), "#F2B134");
   eq("borde OSM mucho celeste", M.colorBordeOsmDelta(5, 10), "#7dd3fc");

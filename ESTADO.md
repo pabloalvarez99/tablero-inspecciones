@@ -5,55 +5,56 @@
 | URL | Qué |
 |-----|-----|
 | https://tablero-iner.vercel.app | Tablero (prod #55; `main` adelante; free tier sin cupo diario) |
-| Avance | Contexto+OSM · diff contextos · heatmap nDoble · **diff ranking doble** |
-| mapa-3d | Pausar vientos · TSV auto OSM · link checklist sin OSM |
-| Checklist | Ítem **Cobertura mapa** si nOsm=0 |
-| Correo GS | KPI entrada · [Acceso] · [Cobertura] · **[Doble↑]** vs snapshot |
+| Avance | Contexto+OSM · diff contextos · heatmap nDoble · diff ranking doble |
+| mapa-3d | Pausar vientos · **Δ OSM negativa** · TSV auto · link checklist |
+| Checklist | Ítem Cobertura mapa si nOsm=0 |
+| Correo GS | [Acceso] · [Cobertura] · **[Doble↑]** · KPI ent/% zoom |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 859 ok (397 tablero + 165 sheets + 216 mapa + 27 checklist + 33 xlsx + 21 clima)
+→ 863 ok (397 tablero + 165 sheets + 220 mapa + 27 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- `main` #78–85 en GitHub. Redeploy cuando Vercel free permita (`api-deployments-free-per-day`).
-- **Re-copiar `Codigo.gs`** al workbook del equipo (asunto + prefijos + snapshot nDoble).
+- `main` #78–86 en GitHub. Redeploy cuando Vercel free permita (`api-deployments-free-per-day`).
+- **Re-copiar `Codigo.gs`** al workbook (asunto + prefijos + NDOBLE_PREV).
 
-## Entregado esta sesión (#78–85)
+## Entregado esta sesión (#78–86)
 
 | # | Mejora |
 |---|--------|
 | 78 | Pausar cola de vientos + contexto del día con OSM + TSV auto OSM país |
-| 79 | GS: KPI entrada/traslado en asunto + prefijo **[Acceso]** (umbral 90 min) |
-| 80 | Diff de contextos del día (nDoble, t2, OSM) en Avance |
-| 81 | Checklist pre-vuelo: ítem sin OSM + link desde tabla OSM país |
-| 82 | Heatmap calendario nDoble (28 d) en Avance |
-| 83 | GS: prefijo **[Cobertura]** si % Zoomable &lt; 50 % (≥10 WTG) + KPI `% zoom` |
-| 84 | Diff ranking doble (parse TSV, vs última, comparar archivo) |
-| 85 | GS: snapshot nDoble + bloque HTML + prefijo **[Doble↑]** si sube ≥2 |
+| 79 | GS: KPI entrada/traslado en asunto + prefijo **[Acceso]** |
+| 80 | Diff de contextos del día (nDoble, t2, OSM) |
+| 81 | Checklist pre-vuelo: ítem sin OSM + link desde mapa |
+| 82 | Heatmap calendario nDoble (28 d) |
+| 83 | GS: prefijo **[Cobertura]** + KPI `% zoom` |
+| 84 | Diff ranking doble (TSV / vs última) |
+| 85 | GS: snapshot nDoble + **[Doble↑]** si sube ≥2 |
+| 86 | Mapa: filtro **Solo Δ OSM negativa** |
 
 ## Siguiente cola
 
-1. Vista campaña: línea de tiempo por parque (mejoras UX)  
-2. Micrográficos de antigüedad ya en tabla: enriquecer informe  
-3. Estimador de duración de campaña (curva de aprendizaje)  
-4. Botón «solo parques con Δ OSM negativa» en vista país  
+1. Estimador de duración de campaña (refinar UI)  
+2. Pack diario único (t2 + nDoble + OSM)  
+3. Diff score doble por parque en correo GS  
+4. Vista campaña: filtros / export  
 
 ### Ideas nuevas
 
-1. Empaquetar ranking t2 + nDoble + OSM en un solo JSON «pack diario».  
-2. Diff de score doble en el correo GS (snapshot PropertiesService por parque).  
-3. Badge en lista de parques del mapa con delta nDoble semanal.  
+1. Badge en lista de parques del mapa con delta nDoble semanal.  
+2. Pronóstico: cruce Open-Meteo forecast × parques con atrasadas.  
+3. Comparar dos TSV de ranking doble en panel libre (como t2).  
 
 ### API / fuente
 
-- **CNE / Coordinador Eléctrico** (capacidad instalada eólica Chile) para validar MW del catálogo.  
-- Open-Meteo archive (vientos).  
-- Overpass + diff cobertura.  
-- PropertiesService (snapshots GS: RANK_T2_PREV + **NDOBLE_PREV**).
+- **CNE / Coordinador Eléctrico** (MW eólicos Chile).  
+- Open-Meteo archive + forecast.  
+- Overpass.  
+- PropertiesService (`RANK_T2_PREV`, `NDOBLE_PREV`).
 
 ```bash
 cd C:\Users\Administrator\Desktop\tablero-iner
