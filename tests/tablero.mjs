@@ -421,6 +421,28 @@ console.log("— exportar / importar reglas de causa —");
   eq("diff 1 duplicada", diff.duplicadas.length, 1);
   eq("diff 2 inválidas", diff.invalidas.length, 2);
   eq("parsear expone diff", !!ida.diff && ida.diff.nuevas.length === 2, true);
+
+  // Reemplazar: simétrico — muestra qué se elimina.
+  const actuales = [
+    { patron: "stanby", etq: "Typo" },
+    { patron: "vieja", etq: "Vieja" }
+  ];
+  const entrantes = [
+    { patron: "stanby", etq: "Typo" },
+    { patron: "nueva", etq: "Nueva" }
+  ];
+  const dRep = T.diffReglasCausa(actuales, entrantes, { reemplazar: true });
+  eq("reemplazar 1 nueva", dRep.nuevas.length, 1);
+  eq("reemplazar 1 eliminada", dRep.eliminadas.length, 1);
+  eq("reemplazar elimina vieja", dRep.eliminadas[0].patron, "vieja");
+  const rep = T.parsearReglasCausa(
+    { v: 1, tipo: "tablero-causas-user", reglas: entrantes },
+    { actuales, reemplazar: true }
+  );
+  eq("reemplazar ok", rep.ok, true);
+  eq("reemplazar deja 2", rep.reglas.length, 2);
+  eq("reemplazar no conserva vieja", rep.reglas.every(r => r.patron !== "vieja"), true);
+  eq("reemplazar cuenta eliminadas", rep.eliminadas, 1);
 }
 
 console.log("— expandir lista de WTG en celda —");

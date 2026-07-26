@@ -8,7 +8,7 @@
 | https://tablero-iner.vercel.app/demo | Demo con datos sintéticos |
 | https://tablero-iner.vercel.app/de-pantallazos | Artefacto meta |
 | https://tablero-iner.vercel.app/reconstruccion | Memorando H1–H8 |
-| https://tablero-iner.vercel.app/mapa-3d.html | 75 parques · vista país · OSM + desfase |
+| https://tablero-iner.vercel.app/mapa-3d.html | 75 parques · OSM · re-anclar |
 | https://tablero-iner.vercel.app/prevuelo | Checklist pre-vuelo |
 | `?demo&tab=subidas&h=lote` | Hallazgo H1 en vivo |
 
@@ -16,39 +16,37 @@
 
 ```
 node tests/todas.mjs
-→ 339 ok (151 tablero + 91 sheets + 43 mapa + 33 xlsx + 21 clima)
+→ 369 ok (172 tablero + 92 sheets + 51 mapa + 33 xlsx + 21 clima)
 ```
 
 ## Entregado en este loop
 
 | # | Mejora | Evidencia |
 |---|--------|-----------|
-| 1–17 | (checkpoint previo) | ESTADO anterior |
-| 18 | **Estimador de campaña en correo GS** + ritmo cronológico (fix bug) | `estimarCampana_` |
-| 19 | **Heatmap jornadas contaminadas** por mes | pestaña Jornada |
-| 20 | **Diff preview** al importar reglas de causa | `diffReglasCausa` |
-| 21 | **Listar días contaminados** en correo GS | fechas en el mail |
-| 22 | **Desfase mediano OSM↔demo** (m) | `desfaseOsmDemo` |
-| 23 | **Drill-down** plataforma / errores / contam | `CONSULTAS` + KPIs clicables |
+| 1–23 | (checkpoint previo) | ESTADO anterior |
+| 24 | **Clima histórico × contaminadas** (Open-Meteo Archive) | pestaña Jornada · explicable/sospechosa |
+| 25 | **% contaminadas del mes** en correo GS | KPI de calidad de dato |
+| 26 | **Re-anclar layout demo** al centroide OSM | botón en mapa · estados intactos |
+| 27 | **Import reglas: modo reemplazar** + diff simétrico (−) | checkbox + confirm |
 
 ## Siguiente en la cola (paso 3)
 
-1. Open-Meteo histórico × días contaminados  
-2. Re-anclar layout demo al centroide OSM (opcional)  
-3. Modo “reemplazar todo” al importar reglas  
-4. % jornadas contaminadas del mes en correo GS  
+1. Export heatmap contaminación en el informe HTML  
+2. Checklist: QR local (canvas) con hash del pre-vuelo  
+3. Auto-sugerir sitio Clima desde lat/lon de la planilla  
+4. Global Wind Atlas / recurso a largo plazo  
 
 ### Ideas nuevas (esta vuelta)
 
-1. Usar desfase OSM para re-anclar layout demo al centroide público (un clic).  
-2. KPI “% jornadas contaminadas este mes” en el correo Sheets.  
-3. Checklist: QR local (canvas) con hash del estado del pre-vuelo.
+1. Al cruzar clima, ofrecer “exportar sospechosas.csv” (solo nFila + fecha + parque, sin obs).  
+2. Tras re-anclar OSM, guardar offset en localStorage por nombre de parque.  
+3. En el correo GS, enlace deep-link `?tab=jornada` al tablero desplegado (si hay URL de prod).
 
 ### API / fuente
 
-- Overpass + desfase m.  
-- Siguiente: **Open-Meteo Archive** × días `contaminada` (niebla/viento real vs traslado inflado).  
-- Global Wind Atlas si hace falta recurso a largo plazo.
+- **Open-Meteo Archive** integrado (`archive-api.open-meteo.com`); smoke 168 h Calama.  
+- CSP actualizada con `archive-api.open-meteo.com`.  
+- Siguiente: **Global Wind Atlas** o reanálisis ERA5 vía Open-Meteo para viento a 100 m (mejor proxy de corte de turbina).
 
 ## Cómo seguir
 
