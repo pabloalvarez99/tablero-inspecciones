@@ -1311,6 +1311,77 @@ function guardarCausasUser() {
 }
 cargarCausasUser();
 
+/**
+ * Empaqueta las reglas de usuario para pasarlas a otro navegador del equipo.
+ * Solo patrones y etiquetas: nada de filas ni observaciones de la planilla.
+ */
+function serializarReglasCausa(reglas) {
+  const lista = Array.isArray(reglas) ? reglas : [];
+  return {
+    v: 1,
+    tipo: "tablero-causas-user",
+    exportado: new Date().toISOString().slice(0, 10),
+    reglas: lista.filter(c => c && c.patron && c.etq).map(c => ({
+      cod: String(c.cod || ("USER_" + c.etq)).toUpperCase().replace(/[^A-Z0-9_]/g, "_").slice(0, 32),
+      etq: String(c.etq).slice(0, 40),
+      patron: String(c.patron)
+    }))
+  };
+}
+
+/**
+ * Lee un JSON de reglas (exportado por este tablero o un array simple).
+ * Devuelve { ok, error?, reglas, agregadas, omitidas }.
+ * No toca localStorage: el llamador decide guardar y recalcular.
+ */
+function parsearReglasCausa(raw, opt) {
+  const o = opt || {};
+  const actuales = Array.isArray(o.actuales) ? o.actuales : [];
+  const reemplazar = !!o.reemplazar;
+  let obj = raw;
+  if (typeof raw === "string") {
+    try { obj = JSON.parse(raw); } catch (e) {
+      return { ok: false, error: "JSON ilegible: " + e.message, reglas: [], agregadas: 0, omitidas: 0 };
+    }
+  }
+  let lista = null;
+  if (Array.isArray(obj)) lista = obj;
+  else if (obj && typeof obj === "object") {
+    if (obj.tipo && obj.tipo !== "tablero-causas-user") {
+      return { ok: false, error: "Ese archivo no es de reglas de causa de este tablero.", reglas: [], agregadas: 0, omitidas: 0 };
+    }
+    if (obj.v != null && obj.v !== 1) {
+      return { ok: false, error: "Versión de reglas no soportada (v=" + obj.v + ").", reglas: [], agregadas: 0, omitidas: 0 };
+    }
+    if (Array.isArray(obj.reglas)) lista = obj.reglas;
+    else if (Array.isArray(obj.causas)) lista = obj.causas;
+  }
+  if (!lista) {
+    return { ok: false, error: "No se encontró una lista de reglas en el archivo.", reglas: [], agregadas: 0, omitidas: 0 };
+  }
+
+  const base = reemplazar ? [] : actuales.slice();
+  const vistos = new Set(base.map(c => (c.patron || "").toLowerCase()));
+  let agregadas = 0, omitidas = 0;
+  for (const x of lista) {
+    if (!x || !x.patron || !x.etq) { omitidas++; continue; }
+    const patron = String(x.patron).trim();
+    const etq = String(x.etq).trim().slice(0, 40);
+    if (!patron || !etq) { omitidas++; continue; }
+    let re = null;
+    try { re = new RegExp(patron, "i"); } catch (e) { omitidas++; continue; }
+    const clave = patron.toLowerCase();
+    if (vistos.has(clave)) { omitidas++; continue; }
+    vistos.add(clave);
+    base.push({
+      cod: String(x.cod || ("USER_" + etq)).toUpperCase().replace(/[^A-Z0-9_]/g, "_").slice(0, 32),
+      etq, nota: "regla del usuario", re, patron, user: true
+    });
+    agregadas++;
+  }
+  return { ok: true, reglas: base, agregadas, omitidas };
+}
+
 function clasificar(txt) {
   const s = String(txt || "");
   if (!s.trim()) return null;
@@ -2668,7 +2739,8 @@ function render() {
   h += `<div class="panel" style="margin:0 0 16px;padding:12px 14px">
     <h3 class="blk" style="margin-top:0">Reglas de causa (este navegador)</h3>
     <p class="note">Van <em>antes</em> que las de fábrica. Sirve para typos locales
-    (<code>STANBY</code>, <code>por cliente X</code>) sin tocar el código.</p>
+    (<code>STANBY</code>, <code>por cliente X</code>) sin tocar el código.
+    Exportá el JSON y pasalo a otro navegador del equipo: solo viajan patrones y etiquetas, no filas de la planilla.</p>
     <div class="row" style="margin:0 0 10px;align-items:flex-end">
       <label style="flex:1.2">Patrón (regex o texto)
         <input type="text" id="causaPatron" placeholder="stanby|por\\s*sala" style="width:100%;margin-top:4px;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:var(--r);padding:6px 8px;font-family:var(--data);font-size:12px">
@@ -2677,6 +2749,12 @@ function render() {
         <input type="text" id="causaEtq" placeholder="Typo standby" style="width:100%;margin-top:4px;background:var(--ink);color:var(--text);border:1px solid var(--rule);border-radius:var(--r);padding:6px 8px;font-size:12.5px">
       </label>
       <button type="button" class="go" id="causaAdd">Añadir y recalcular</button>
+    </div>
+    <div class="row" style="margin:0 0 10px;gap:8px;flex-wrap:wrap">
+      <button type="button" id="causaExport" title="Descarga un JSON con las reglas de este navegador">Exportar reglas .json</button>
+      <label class="btn" for="causaImport" tabindex="0" title="Fusiona con las reglas actuales; no borra las de fábrica">Importar reglas .json</label>
+      <input type="file" id="causaImport" accept=".json,application/json" hidden>
+      <span class="stat-line" id="causaMsg"></span>
     </div>
     <div id="causaLista">${CAUSAS_USER.length
       ? `<ul style="margin:0;padding-left:18px;font-size:13px">${CAUSAS_USER.map((c, i) =>
@@ -2777,18 +2855,32 @@ function render() {
     .concat(errs.map(e => [e.fila, e.sev, e.cod, `"${String(e.det).replace(/"/g, '""')}"`].join(",")))
     .join("\n"), "text/csv");
 
+  function recalcularCausasYRender() {
+    if (ESTADO && ESTADO.filas) {
+      ESTADO.filas.forEach(f => { f.causa = clasificar(f.obs); });
+      const opt = ESTADO.opt;
+      ESTADO.met = metricas(ESTADO.filas, opt);
+      ESTADO.errs = validar(ESTADO.filas, ESTADO.excluidas || [], ESTADO.ambiguas || 0, opt);
+      render();
+      activarTab($("#tab-standby"), false);
+    }
+  }
+  const msgCausa = t => {
+    const el = $("#causaMsg");
+    if (el) { el.textContent = t; setTimeout(() => { if (el.textContent === t) el.textContent = ""; }, 5000); }
+  };
   const causaAdd = $("#causaAdd");
   if (causaAdd) {
     causaAdd.onclick = () => {
       const patron = ($("#causaPatron") || {}).value || "";
       const etq = ($("#causaEtq") || {}).value || "";
       if (!patron.trim() || !etq.trim()) {
-        if ($("#copyMsg")) $("#copyMsg").textContent = "Falta el patrón o la etiqueta.";
+        msgCausa("Falta el patrón o la etiqueta.");
         return;
       }
       try { new RegExp(patron, "i"); }
       catch (e) {
-        if ($("#copyMsg")) $("#copyMsg").textContent = "Patrón inválido: " + e.message;
+        msgCausa("Patrón inválido: " + e.message);
         return;
       }
       CAUSAS_USER.push({
@@ -2800,29 +2892,46 @@ function render() {
         user: true
       });
       guardarCausasUser();
-      // Recalcular causas sobre las filas ya cargadas.
-      if (ESTADO && ESTADO.filas) {
-        ESTADO.filas.forEach(f => { f.causa = clasificar(f.obs); });
-        const opt = ESTADO.opt;
-        ESTADO.met = metricas(ESTADO.filas, opt);
-        ESTADO.errs = validar(ESTADO.filas, ESTADO.excluidas || [], ESTADO.ambiguas || 0, opt);
-        render();
-        activarTab($("#tab-standby"), false);
-      }
+      recalcularCausasYRender();
     };
     document.querySelectorAll("[data-causa-del]").forEach(b => {
       b.onclick = () => {
         CAUSAS_USER.splice(+b.dataset.causaDel, 1);
         guardarCausasUser();
-        if (ESTADO && ESTADO.filas) {
-          ESTADO.filas.forEach(f => { f.causa = clasificar(f.obs); });
-          ESTADO.met = metricas(ESTADO.filas, ESTADO.opt);
-          ESTADO.errs = validar(ESTADO.filas, ESTADO.excluidas || [], ESTADO.ambiguas || 0, ESTADO.opt);
-          render();
-          activarTab($("#tab-standby"), false);
-        }
+        recalcularCausasYRender();
       };
     });
+  }
+  const causaExport = $("#causaExport");
+  if (causaExport) {
+    causaExport.onclick = () => {
+      const pack = serializarReglasCausa(CAUSAS_USER);
+      bajar(`reglas-causa-${pack.exportado}.json`, JSON.stringify(pack, null, 2), "application/json");
+      msgCausa(pack.reglas.length
+        ? `Exportadas ${pack.reglas.length} regla(s).`
+        : "Archivo vacío: no hay reglas propias todavía.");
+    };
+  }
+  const causaImport = $("#causaImport");
+  if (causaImport) {
+    causaImport.onchange = e => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        const res = parsearReglasCausa(String(r.result || ""), { actuales: CAUSAS_USER, reemplazar: false });
+        if (!res.ok) { msgCausa(res.error); return; }
+        CAUSAS_USER.length = 0;
+        res.reglas.forEach(c => CAUSAS_USER.push(c));
+        guardarCausasUser();
+        msgCausa(res.agregadas
+          ? `Importadas ${res.agregadas} regla(s)` + (res.omitidas ? ` · ${res.omitidas} omitida(s)` : "") + "."
+          : (res.omitidas ? `Ninguna nueva (${res.omitidas} ya existían o eran inválidas).` : "El archivo no traía reglas."));
+        recalcularCausasYRender();
+      };
+      r.readAsText(f, "utf-8");
+      e.target.value = "";
+    };
   }
 
   const cAud = $("#tab-audit .cnt"), cSub = $("#tab-subidas .cnt");

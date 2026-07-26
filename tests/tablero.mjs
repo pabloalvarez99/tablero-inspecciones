@@ -63,6 +63,7 @@ src += `
 globalThis.__T = {
   parseDelimited, sniffDelim, autoMap, construir, validar, metricas,
   parseFecha, parseDur, clasificar, minutosDelTexto, normWtg, expandirListaWtg, informe, informeHtml, tabla, huellaDe,
+  serializarReglasCausa, parsearReglasCausa,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
@@ -366,6 +367,42 @@ console.log("— clasificador con regla de usuario —");
   eq("regla de usuario pega primero", c.cod, "USER_TYPO");
   T.CAUSAS_USER.length = 0;
   eq("sin regla vuelve a OTRO o causa fabrica", T.clasificar("STANBY POR SALA").cod === "OTRO" || !!T.clasificar("STANBY POR SALA").cod, true);
+}
+
+console.log("— exportar / importar reglas de causa —");
+{
+  const pack = T.serializarReglasCausa([
+    { cod: "USER_SALA", etq: "Espera sala", patron: "por\\s*sala" },
+    { cod: "USER_TYPO", etq: "Typo", patron: "stanby" },
+    { etq: "sin patron" }, // se filtra
+  ]);
+  eq("tipo del paquete", pack.tipo, "tablero-causas-user");
+  eq("versión 1", pack.v, 1);
+  eq("dos reglas útiles", pack.reglas.length, 2);
+  eq("sin re en el JSON", pack.reglas.every(r => r.patron && r.etq && !r.re), true);
+
+  const ida = T.parsearReglasCausa(JSON.stringify(pack), { actuales: [], reemplazar: true });
+  eq("import ok", ida.ok, true);
+  eq("import agrega 2", ida.agregadas, 2);
+  eq("compila regex", !!ida.reglas[0].re && ida.reglas[0].re.test("por sala"), true);
+
+  // Fusión: no duplica el mismo patrón.
+  const fusion = T.parsearReglasCausa(pack, {
+    actuales: [{ cod: "USER_SALA", etq: "Espera sala", patron: "por\\s*sala", re: /por\s*sala/i }],
+    reemplazar: false
+  });
+  eq("fusión omite duplicado", fusion.omitidas >= 1, true);
+  eq("fusión agrega la nueva", fusion.agregadas, 1);
+  eq("fusión total 2", fusion.reglas.length, 2);
+
+  const malo = T.parsearReglasCausa({ v: 1, tipo: "otra-cosa", reglas: [] });
+  eq("rechaza tipo ajeno", malo.ok, false);
+  const basura = T.parsearReglasCausa("no-es-json{");
+  eq("rechaza JSON roto", basura.ok, false);
+  const arr = T.parsearReglasCausa([{ etq: "X", patron: "foo" }], { actuales: [] });
+  eq("acepta array plano", arr.ok && arr.agregadas === 1, true);
+  const inval = T.parsearReglasCausa({ v: 1, tipo: "tablero-causas-user", reglas: [{ etq: "X", patron: "(sin-cerrar" }] });
+  eq("omite regex inválida", inval.ok && inval.agregadas === 0 && inval.omitidas === 1, true);
 }
 
 console.log("— expandir lista de WTG en celda —");
