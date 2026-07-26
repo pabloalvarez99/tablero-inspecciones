@@ -6,7 +6,7 @@
  */
 import fs from "node:fs";
 
-const HTML = fs.readFileSync("C:/Users/Administrator/Desktop/tablero-iner/checklist-prevuelo.html", "utf8");
+const HTML = fs.readFileSync("C:/Users/Administrator/Desktop/tablero-iner/prevuelo.html", "utf8");
 let ok = 0, fail = 0;
 const eq = (n, real, esp) => {
   const a = JSON.stringify(real), b = JSON.stringify(esp);

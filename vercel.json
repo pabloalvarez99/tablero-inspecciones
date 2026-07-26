@@ -3,34 +3,28 @@
   "cleanUrls": true,
   "trailingSlash": false,
 
-  "rewrites": [
-    { "source": "/", "destination": "/portada.html" },
-    { "source": "/tablero", "destination": "/index.html" },
-    { "source": "/mapa", "destination": "/mapa-3d.html" },
-    { "source": "/hallazgos", "destination": "/hallazgos.html" },
-    { "source": "/prevuelo", "destination": "/checklist-prevuelo.html" },
-    { "source": "/producto", "destination": "/presentacion.html" }
-  ],
+  "functions": {
+    "api/osm.js": { "maxDuration": 60 }
+  },
 
   "redirects": [
-    { "source": "/index.html", "destination": "/tablero", "permanent": false },
-    { "source": "/mapa-3d.html", "destination": "/mapa", "permanent": false },
-    { "source": "/checklist-prevuelo.html", "destination": "/prevuelo", "permanent": false },
-    { "source": "/presentacion.html", "destination": "/producto", "permanent": false },
-    { "source": "/hallazgos.html", "destination": "/hallazgos", "permanent": false },
     { "source": "/demo", "destination": "/tablero?demo", "permanent": false },
     { "source": "/para-iner", "destination": "/producto", "permanent": false },
     { "source": "/de-pantallazos", "destination": "/producto", "permanent": false },
-    { "source": "/reconstruccion", "destination": "/hallazgos", "permanent": false }
+    { "source": "/reconstruccion", "destination": "/hallazgos", "permanent": false },
+    { "source": "/mapa-3d", "destination": "/mapa", "permanent": false },
+    { "source": "/presentacion", "destination": "/producto", "permanent": false },
+    { "source": "/checklist-prevuelo", "destination": "/prevuelo", "permanent": false },
+    { "source": "/portada", "destination": "/", "permanent": false }
   ],
 
   "headers": [
     {
-      "source": "/mapa-3d.html",
+      "source": "/mapa",
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'none'; script-src 'unsafe-inline' https://maps.googleapis.com https://maps.gstatic.com; style-src 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https://maps.googleapis.com https://maps.gstatic.com https://*.googleapis.com https://*.ggpht.com; font-src https://fonts.gstatic.com; connect-src 'self' https://maps.googleapis.com https://*.googleapis.com https://api.open-meteo.com https://archive-api.open-meteo.com https://geocoding-api.open-meteo.com https://overpass-api.de https://overpass.kumi.systems; frame-src https://embed.windy.com; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
+          "value": "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: https://maps.googleapis.com https://maps.gstatic.com https://api.mapbox.com https://cesium.com; worker-src blob:; child-src blob:; style-src 'unsafe-inline' https://fonts.googleapis.com https://api.mapbox.com https://cesium.com; img-src 'self' data: blob: https://maps.googleapis.com https://maps.gstatic.com https://*.googleapis.com https://*.ggpht.com https://api.mapbox.com https://*.tiles.mapbox.com https://cesium.com https://assets.ion.cesium.com https://api.cesium.com https://*.virtualearth.net; font-src https://fonts.gstatic.com https://cesium.com; connect-src 'self' https://maps.googleapis.com https://*.googleapis.com https://api.open-meteo.com https://archive-api.open-meteo.com https://geocoding-api.open-meteo.com https://overpass-api.de https://overpass.kumi.systems https://api.mapbox.com https://*.tiles.mapbox.com https://events.mapbox.com https://api.cesium.com https://assets.ion.cesium.com https://cesium.com https://*.virtualearth.net; frame-src https://embed.windy.com; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
         },
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
@@ -38,7 +32,7 @@
       ]
     },
     {
-      "source": "/:ruta((?!mapa-3d\\.html).*)",
+      "source": "/:ruta((?!mapa$).*)",
       "headers": [
         {
           "key": "Content-Security-Policy",

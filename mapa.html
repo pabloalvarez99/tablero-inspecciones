@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark light">
 <title>Mapa 3D · Tablero de Inspecciones</title>
 <style>
-/* Paleta, tipografía y densidades: mismo bloque que index.html. */
+/* Paleta, tipografía y densidades: mismo bloque que tablero.html. */
 :root {
   --ink:      #0A0E13;
   --panel:    #111820;
@@ -263,7 +263,7 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   <span class="mark"><b>Mapa 3D</b><span id="modo">terreno propio</span></span>
   <span class="sp"></span>
   <button class="b" id="btnWindy" title="Viento animado de Windy">Viento</button>
-  <a class="volver" href="./index.html">← Tablero</a>
+  <a class="volver" href="/tablero">← Tablero</a>
 </div>
 
 <div class="panel" id="ctrl">
@@ -276,9 +276,11 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
 
   <label class="f" for="selMotor">Motor</label>
   <select id="selMotor">
-    <option value="propio">Terreno propio · WebGL</option>
+    <option value="cesium">Cesium · globo y terreno mundial</option>
+    <option value="mapbox">Mapbox · relieve 3D</option>
     <option value="google3d">Google · fotorrealista 3D</option>
     <option value="satelite">Google · satélite</option>
+    <option value="propio">Terreno propio · WebGL</option>
   </select>
 
   <label class="chk"><input type="checkbox" id="chkGirar" checked> Girar los rotores</label>
@@ -1479,7 +1481,7 @@ function htmlTablaConteoOsm(res, maxFilas) {
     // Sin OSM: atajo al checklist pre-vuelo con ítem de ancla forzado.
     let celdaNom = nom;
     if (r.nOsm === 0 && nomRaw) {
-      const href = "checklist-prevuelo.html?parque=" +
+      const href = "/prevuelo?parque=" +
         encodeURIComponent(nomRaw) + "&osm=0";
       celdaNom = `<a href="${href}" style="color:var(--text);text-decoration:underline dotted" title="Abrir checklist pre-vuelo con ítem de cobertura OSM">` +
         nom + `</a> <span style="color:var(--caution);font-size:10px">· chk</span>`;
@@ -3780,11 +3782,308 @@ function contar() {
   }
 }
 
+/* ═══════════════════════════════════════════════════════════════════
+   MAPBOX · relieve 3D
+
+   Aporta lo que ni el motor propio ni Google dan a la vez: terreno real
+   con exageración controlable, imagen satelital encima y las turbinas
+   como objetos 3D situados en el relieve, no como chinchetas planas.
+
+   El token es de navegador y se restringe por dominio en el panel de
+   Mapbox; llega desde /api/config, nunca desde el HTML.
+   ═══════════════════════════════════════════════════════════════════ */
+
+let MAPBOX = null, mapboxCargado = null;
+
+function cargarMapbox() {
+  if (mapboxCargado) return mapboxCargado;
+  mapboxCargado = new Promise((res, rej) => {
+    if (window.mapboxgl) return res();
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.css";
+    document.head.appendChild(css);
+
+    const s = document.createElement("script");
+    s.src = "https://api.mapbox.com/mapbox-gl-js/v3.9.0/mapbox-gl.js";
+    s.async = true;
+    s.onload = () => res();
+    s.onerror = () => rej(new Error("no se pudo cargar Mapbox GL"));
+    setTimeout(() => { if (!window.mapboxgl) rej(new Error("Mapbox no respondió")); }, 14000);
+    document.head.appendChild(s);
+  });
+  return mapboxCargado;
+}
+
+/** Una turbina como GeoJSON: círculo del mástil y el rotor, para extruir. */
+function turbinaGeoJSON(ts) {
+  const rad = 0.00016;                                  // ~18 m de radio
+  const feats = ts.map(t => {
+    const anillo = [];
+    for (let i = 0; i <= 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      // La longitud se corrige por latitud, si no salen elipses cerca del polo.
+      anillo.push([t.lon + Math.cos(a) * rad / Math.cos(t.lat * Math.PI / 180),
+                   t.lat + Math.sin(a) * rad]);
+    }
+    return {
+      type: "Feature",
+      geometry: { type: "Polygon", coordinates: [anillo] },
+      properties: {
+        wtg: t.wtg, estado: t.estado, dias: t.dias || 0,
+        // Torre de ~100 m; las vencidas se marcan más bajas para que destaquen.
+        alto: t.estado === "venc" ? 78 : 100,
+        color: t.estado === "ok" ? "#32D296" : t.estado === "venc" ? "#FF5C50" : "#F2B134"
+      }
+    };
+  });
+  return { type: "FeatureCollection", features: feats };
+}
+
+async function arrancarMapbox() {
+  if (!CFG.mapboxToken) {
+    avisar("Este despliegue no tiene token de Mapbox configurado.");
+    return false;
+  }
+  cargando(true, "cargando Mapbox");
+  try {
+    await cargarMapbox();
+    mapboxgl.accessToken = CFG.mapboxToken;
+
+    cancelAnimationFrame(G.raf);
+    $("#lienzo").hidden = true;
+    $("#mapa").hidden = false;
+    limpiarMotores("mapbox");
+    $("#mapa").innerHTML = "";
+
+    const c = centroDe(PARQUE.turbinas);
+    const oscuro = !document.documentElement.getAttribute("data-theme")
+      ? !matchMedia("(prefers-color-scheme: light)").matches
+      : document.documentElement.getAttribute("data-theme") === "dark";
+
+    MAPBOX = new mapboxgl.Map({
+      container: $("#mapa"),
+      style: "mapbox://styles/mapbox/satellite-streets-v12",
+      center: [c.lon, c.lat],
+      zoom: 14.2, pitch: 68, bearing: 22,
+      antialias: true, attributionControl: true
+    });
+    MAPBOX.addControl(new mapboxgl.NavigationControl({ visualizePitch: true }), "bottom-right");
+    $("#modo").textContent = "Mapbox · relieve 3D";
+
+    await new Promise(r => MAPBOX.on("load", r));
+
+    // Relieve real. La exageración se sube un poco: en meseta, a 1× no se lee.
+    MAPBOX.addSource("dem", {
+      type: "raster-dem", url: "mapbox://mapbox.mapbox-terrain-dem-v1",
+      tileSize: 512, maxzoom: 14
+    });
+    MAPBOX.setTerrain({ source: "dem", exaggeration: 1.45 });
+    MAPBOX.setFog({
+      color: oscuro ? "rgb(14,20,28)" : "rgb(216,226,238)",
+      "high-color": oscuro ? "rgb(24,36,52)" : "rgb(180,205,235)",
+      "horizon-blend": 0.07,
+      "space-color": oscuro ? "rgb(8,11,16)" : "rgb(150,180,220)",
+      "star-intensity": oscuro ? 0.12 : 0
+    });
+
+    // Sol de tarde, coherente con el motor propio.
+    MAPBOX.setLight({ anchor: "map", position: [1.4, 200, 42], intensity: 0.42 });
+
+    MAPBOX.addSource("turbinas", { type: "geojson", data: turbinaGeoJSON(PARQUE.turbinas) });
+    MAPBOX.addLayer({
+      id: "torres", type: "fill-extrusion", source: "turbinas",
+      paint: {
+        "fill-extrusion-color": ["get", "color"],
+        "fill-extrusion-height": ["get", "alto"],
+        "fill-extrusion-base": 0,
+        "fill-extrusion-opacity": 0.88,
+        "fill-extrusion-vertical-gradient": true
+      }
+    });
+
+    MAPBOX.on("click", "torres", e => {
+      const p = e.features[0].properties;
+      const t = PARQUE.turbinas.find(x => x.wtg === p.wtg);
+      if (t) mostrarFicha(Object.assign({}, t, { elev: alturaEn(t.lat, t.lon) }));
+    });
+    MAPBOX.on("mouseenter", "torres", () => { MAPBOX.getCanvas().style.cursor = "pointer"; });
+    MAPBOX.on("mouseleave", "torres", () => { MAPBOX.getCanvas().style.cursor = ""; });
+
+    return true;
+  } catch (e) {
+    avisar("Mapbox falló: " + esc(e.message) + ". Se usa el terreno propio.");
+    $("#selMotor").value = "propio";
+    await arrancarPropio();
+    return false;
+  } finally {
+    cargando(false);
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   CESIUM · globo y terreno mundial
+
+   Es el motor con más recorrido: terreno global de alta resolución sobre
+   un elipsoide real, no un plano proyectado. Las turbinas se dibujan como
+   geometría 3D —torre, góndola y rotor— con su altura verdadera sobre el
+   suelo, así que la escala es la que es y no una exageración.
+
+   Cesium pesa. Se carga solo cuando el usuario elige este motor.
+   ═══════════════════════════════════════════════════════════════════ */
+
+let CESIO = null, cesioCargado = null;
+
+function cargarCesium() {
+  if (cesioCargado) return cesioCargado;
+  cesioCargado = new Promise((res, rej) => {
+    if (window.Cesium) return res();
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "https://cesium.com/downloads/cesiumjs/releases/1.124/Build/Cesium/Widgets/widgets.css";
+    document.head.appendChild(css);
+
+    // Cesium carga sus workers y assets por ruta relativa: hay que decirle dónde.
+    window.CESIUM_BASE_URL = "https://cesium.com/downloads/cesiumjs/releases/1.124/Build/Cesium/";
+
+    const s = document.createElement("script");
+    s.src = "https://cesium.com/downloads/cesiumjs/releases/1.124/Build/Cesium/Cesium.js";
+    s.async = true;
+    s.onload = () => res();
+    s.onerror = () => rej(new Error("no se pudo cargar CesiumJS"));
+    setTimeout(() => { if (!window.Cesium) rej(new Error("Cesium no respondió")); }, 22000);
+    document.head.appendChild(s);
+  });
+  return cesioCargado;
+}
+
+const COLOR_CESIO = {
+  ok:   () => Cesium.Color.fromCssColorString("#32D296"),
+  pend: () => Cesium.Color.fromCssColorString("#F2B134"),
+  venc: () => Cesium.Color.fromCssColorString("#FF5C50")
+};
+
+/** Torre, góndola y tres palas a escala real sobre el terreno. */
+function dibujarTurbinaCesium(v, t) {
+  const c = (COLOR_CESIO[t.estado] || COLOR_CESIO.pend)();
+  const ALTO = 100, PALA = 45;                    // metros, turbina típica
+  const pos = Cesium.Cartesian3.fromDegrees(t.lon, t.lat, 0);
+
+  v.entities.add({
+    name: t.wtg,
+    position: Cesium.Cartesian3.fromDegrees(t.lon, t.lat, ALTO / 2),
+    cylinder: {
+      length: ALTO, topRadius: 1.4, bottomRadius: 2.6,
+      material: Cesium.Color.WHITE.withAlpha(0.95),
+      outline: false
+    },
+    properties: { wtg: t.wtg }
+  });
+
+  // Góndola y rotor: una esfera achatada basta para leer la silueta a distancia.
+  v.entities.add({
+    position: Cesium.Cartesian3.fromDegrees(t.lon, t.lat, ALTO),
+    ellipsoid: {
+      radii: new Cesium.Cartesian3(PALA, PALA, 4),
+      material: c.withAlpha(0.55), outline: true, outlineColor: c
+    },
+    properties: { wtg: t.wtg }
+  });
+
+  // Anillo en el suelo con el color del estado: se ve desde arriba.
+  v.entities.add({
+    position: pos,
+    ellipse: {
+      semiMinorAxis: 34, semiMajorAxis: 34,
+      material: c.withAlpha(0.22),
+      outline: true, outlineColor: c, outlineWidth: 2,
+      heightReference: Cesium.HeightReference.CLAMP_TO_GROUND
+    },
+    properties: { wtg: t.wtg }
+  });
+}
+
+async function arrancarCesium() {
+  if (!CFG.cesiumToken) {
+    avisar("Este despliegue no tiene token de Cesium configurado.");
+    return false;
+  }
+  cargando(true, "cargando el globo · Cesium");
+  try {
+    await cargarCesium();
+    Cesium.Ion.defaultAccessToken = CFG.cesiumToken;
+
+    cancelAnimationFrame(G.raf);
+    $("#lienzo").hidden = true;
+    $("#mapa").hidden = false;
+    limpiarMotores("cesium");
+    $("#mapa").innerHTML = "";
+
+    CESIO = new Cesium.Viewer($("#mapa"), {
+      terrain: Cesium.Terrain.fromWorldTerrain(),
+      // Fuera todo lo que no aporta: el mapa ya tiene su propio panel.
+      animation: false, timeline: false, geocoder: false, homeButton: false,
+      sceneModePicker: false, navigationHelpButton: false, fullscreenButton: false,
+      infoBox: false, selectionIndicator: false, baseLayerPicker: false
+    });
+    CESIO.scene.globe.enableLighting = true;
+    CESIO.scene.fog.enabled = true;
+    CESIO.scene.skyAtmosphere.show = true;
+    CESIO.cesiumWidget.creditContainer.style.display = "none";
+
+    for (const t of PARQUE.turbinas) dibujarTurbinaCesium(CESIO, t);
+
+    const c = centroDe(PARQUE.turbinas);
+    CESIO.camera.flyTo({
+      destination: Cesium.Cartesian3.fromDegrees(c.lon, c.lat - 0.016, 1900),
+      orientation: { heading: Cesium.Math.toRadians(18), pitch: Cesium.Math.toRadians(-32) },
+      duration: REDUCIR ? 0 : 2.2
+    });
+
+    // Clic sobre una turbina: abre su ficha.
+    const manejador = new Cesium.ScreenSpaceEventHandler(CESIO.scene.canvas);
+    manejador.setInputAction(mov => {
+      const sel = CESIO.scene.pick(mov.position);
+      const id = sel && sel.id && sel.id.properties && sel.id.properties.wtg;
+      if (!id) return;
+      const wtg = id.getValue(Cesium.JulianDate.now());
+      const t = PARQUE.turbinas.find(x => x.wtg === wtg);
+      if (t) mostrarFicha(Object.assign({}, t, { elev: alturaEn(t.lat, t.lon) }));
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+    $("#modo").textContent = "Cesium · terreno mundial";
+    return true;
+  } catch (e) {
+    avisar("Cesium falló: " + esc(e.message) + ". Se usa el terreno propio.");
+    $("#selMotor").value = "propio";
+    await arrancarPropio();
+    return false;
+  } finally {
+    cargando(false);
+  }
+}
+
+/** Cada motor toma el mismo contenedor: hay que soltar el anterior o quedan
+    dos contextos WebGL vivos y el navegador acaba tirando el más viejo. */
+function limpiarMotores(salvo) {
+  if (salvo !== "mapbox" && MAPBOX) {
+    try { MAPBOX.remove(); } catch (e) { /* ignorar */ }
+    MAPBOX = null;
+  }
+  if (salvo !== "cesium" && CESIO) {
+    try { CESIO.destroy(); } catch (e) { /* ignorar */ }
+    CESIO = null;
+  }
+  if (salvo !== "google") MAPA = null;
+}
+
 async function aplicarMotor() {
   const m = $("#selMotor").value;
   SEL = null; $("#ficha").classList.remove("on");
-  if (m === "propio") await arrancarPropio();
-  else await arrancarGoogle(m);
+  if (m === "propio") { limpiarMotores(""); $("#mapa").innerHTML = ""; await arrancarPropio(); }
+  else if (m === "cesium") await arrancarCesium();
+  else if (m === "mapbox") await arrancarMapbox();
+  else { limpiarMotores("google"); await arrancarGoogle(m); }
 }
 
 /** Select con optgroups por región y filtro por nombre/región. */
@@ -4338,9 +4637,19 @@ addEventListener("keydown", e => {
   // guardado por versiones anteriores de esta página.
   try { localStorage.removeItem("mapa3d-mapid"); } catch (e) { /* ignorar */ }
 
+  /* Cada motor depende de su propio token. El terreno propio no depende de
+     nada, así que siempre queda como salida. */
   const hayGoogle = !!CFG.mapsKey;
+  const disponible = {
+    propio: true,
+    cesium: !!CFG.cesiumToken,
+    mapbox: !!CFG.mapboxToken,
+    google3d: hayGoogle,
+    satelite: hayGoogle
+  };
   $("#selMotor").querySelectorAll("option").forEach(o => {
-    if (o.value !== "propio") o.disabled = !hayGoogle;
+    o.disabled = !disponible[o.value];
+    if (o.disabled && !/sin token/.test(o.textContent)) o.textContent += " · sin token";
   });
   $("#btnEntorno").disabled = false;
   $("#btnRuta").disabled = !CFG.servicios.rutas;
@@ -4361,7 +4670,9 @@ addEventListener("keydown", e => {
   }
 
   // Google fotorrealista si está disponible; si no, el motor propio.
-  $("#selMotor").value = hayGoogle ? "google3d" : "propio";
+  // Arranca con el mejor motor disponible; el propio siempre está.
+  $("#selMotor").value = ["cesium", "mapbox", "google3d", "satelite", "propio"]
+    .find(m => disponible[m]) || "propio";
   await aplicarMotor();
 
   // Windy abierto de entrada: el viento decide si se puede volar, así que

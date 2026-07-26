@@ -14,15 +14,20 @@
  * sin tocar la CSP, y caché en el borde.
  */
 
-const INSTANCIAS = [
-  "https://overpass-api.de/api/interpreter",
-  "https://overpass.kumi.systems/api/interpreter",
-  "https://overpass.private.coffee/api/interpreter",
-  "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+/* Dos oleadas de dos. En paralelo dentro de cada oleada porque probarlas en
+   serie da 56 s de peor caso, que ningún usuario espera; y en oleadas en vez
+   de las cuatro a la vez porque son servidores públicos y gratuitos, y no
+   corresponde gastarles cuota a todos por cada consulta.
+
+   Peor caso: 24 s. Caso típico: la primera responde en 2-3 s. */
+const OLEADAS = [
+  ["https://overpass-api.de/api/interpreter",
+   "https://overpass.kumi.systems/api/interpreter"],
+  ["https://overpass.private.coffee/api/interpreter",
+   "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
 ];
 
-// Corto a propósito: mejor saltar rápido a la siguiente que esperar a una caída.
-const POR_INSTANCIA_MS = 14000;
+const POR_INSTANCIA_MS = 12000;
 
 const AGENTE = "Barlovento/1.0 (auditoria de campanas de inspeccion eolica; contacto via el sitio)";
 
@@ -70,7 +75,8 @@ export default async function handler(req, res) {
   const cuerpo = "data=" + encodeURIComponent(consulta(s, w, n, e));
   const fallos = [];
 
-  for (const url of INSTANCIAS) {
+  /** Consulta una instancia. Rechaza con un mensaje legible si no sirve. */
+  async function intentar(url) {
     const ctl = new AbortController();
     const reloj = setTimeout(() => ctl.abort(), POR_INSTANCIA_MS);
     try {
@@ -84,11 +90,10 @@ export default async function handler(req, res) {
         body: cuerpo,
         signal: ctl.signal
       });
-
-      if (!r.ok) { fallos.push(`${host(url)}: HTTP ${r.status}`); continue; }
+      if (!r.ok) throw new Error("HTTP " + r.status);
 
       const j = await r.json().catch(() => null);
-      if (!j || !Array.isArray(j.elements)) { fallos.push(`${host(url)}: respuesta ilegible`); continue; }
+      if (!j || !Array.isArray(j.elements)) throw new Error("respuesta ilegible");
 
       const puntos = j.elements.map(el => {
         const lat = el.lat != null ? el.lat : (el.center && el.center.lat);
@@ -98,23 +103,35 @@ export default async function handler(req, res) {
         return {
           id: el.type + "/" + el.id,
           lat, lon,
-          nombre: t.name || t["ref"] || "",
+          nombre: t.name || t.ref || "",
           potencia: t["generator:output:electricity"] || "",
           operador: t.operator || ""
         };
       }).filter(Boolean);
 
-      // Las turbinas no se mueven: una hora de caché evita repetir la consulta.
-      res.setHeader("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=86400");
-      return res.status(200).json({ n: puntos.length, fuente: host(url), puntos });
+      return { n: puntos.length, fuente: host(url), puntos };
     } catch (err) {
-      fallos.push(`${host(url)}: ${err.name === "AbortError" ? "sin respuesta" : err.message}`);
+      const causa = err.name === "AbortError" ? "sin respuesta" : err.message;
+      fallos.push(host(url) + ": " + causa);
+      throw err;
     } finally {
       clearTimeout(reloj);
     }
   }
 
-  // Ninguna respondió. Se devuelve el detalle para que se pueda decir por qué.
+  for (const oleada of OLEADAS) {
+    try {
+      // La primera que responda gana; las demás quedan descartadas.
+      const dato = await Promise.any(oleada.map(intentar));
+      // Las turbinas no se mueven: una hora de caché evita repetir la consulta.
+      res.setHeader("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=86400");
+      return res.status(200).json(dato);
+    } catch (e) {
+      // AggregateError: las dos de esta oleada fallaron. Se pasa a la siguiente.
+    }
+  }
+
+  // Ninguna respondió. Se devuelve el detalle para poder decir por qué.
   res.setHeader("Cache-Control", "no-store");
   return res.status(503).json({
     error: "Ninguna instancia de OpenStreetMap respondió.",

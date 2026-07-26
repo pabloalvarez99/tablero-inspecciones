@@ -1,6 +1,6 @@
 import fs from "node:fs";
 
-const HTML = fs.readFileSync("C:/Users/Administrator/Desktop/tablero-iner/index.html", "utf8");
+const HTML = fs.readFileSync("C:/Users/Administrator/Desktop/tablero-iner/tablero.html", "utf8");
 const m = HTML.match(/<script>([\s\S]*)<\/script>/);
 if (!m) { console.error("no se encontró el <script>"); process.exit(1); }
 let src = m[1];

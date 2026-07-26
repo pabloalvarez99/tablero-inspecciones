@@ -100,7 +100,7 @@ fs.writeFileSync(TMP + "/prueba.xlsx", buf);
 console.log(`xlsx generado: ${buf.length} bytes`);
 
 /* ── Página de prueba con el código real del tablero ────── */
-const HTML = fs.readFileSync("C:/Users/Administrator/Desktop/tablero-iner/index.html", "utf8");
+const HTML = fs.readFileSync("C:/Users/Administrator/Desktop/tablero-iner/tablero.html", "utf8");
 const codigo = HTML.match(/<script>([\s\S]*)<\/script>/)[1];
 // Solo la parte que no necesita DOM: hasta la sección 8 (render).
 const soloLogica = codigo.slice(0, codigo.indexOf("/* ═══════════════════════════════════════════════════════════════════\n   8. RENDER"));

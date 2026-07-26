@@ -4,7 +4,7 @@
  */
 import fs from "node:fs";
 
-const HTML = fs.readFileSync("C:/Users/Administrator/Desktop/tablero-iner/mapa-3d.html", "utf8");
+const HTML = fs.readFileSync("C:/Users/Administrator/Desktop/tablero-iner/mapa.html", "utf8");
 const m = HTML.match(/<script>([\s\S]*)<\/script>/);
 if (!m) { console.error("no se encontró el <script> en mapa-3d.html"); process.exit(1); }
 
