@@ -65,6 +65,7 @@ globalThis.__T = {
   parseFecha, parseDur, clasificar, minutosDelTexto, normWtg, expandirListaWtg, informe, informeHtml, tabla, huellaDe,
   serializarReglasCausa, parsearReglasCausa, diffReglasCausa, chispa, estimarCampana,
   calendarioContaminadas, heatmapContaminadas, CONSULTAS,
+  isoDia, rangoFechasJornadas, urlArchivoClima, agregarClimaPorDia, cruzarContaminadasClima,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
@@ -497,6 +498,47 @@ console.log("— heatmap de jornadas contaminadas —");
   eq("título de celda contaminada", /contaminada/.test(svg), true);
   eq("vacío seguro", T.calendarioContaminadas([]).length, 0);
   eq("null seguro", T.calendarioContaminadas(null).length, 0);
+}
+
+console.log("— cruce clima histórico × contaminadas —");
+{
+  const js = [
+    { fecha: new Date(2026, 5, 17), parque: "PE A", contaminada: false, trasPrim: 80, standby: 0 },
+    { fecha: new Date(2026, 5, 20), parque: "PE A", contaminada: true, trasPrim: 281, standby: 265 },
+    { fecha: new Date(2026, 5, 22), parque: "PE A", contaminada: true, trasPrim: 200, standby: 180 },
+  ];
+  eq("isoDia", T.isoDia(new Date(2026, 5, 20)), "2026-06-20");
+  const rango = T.rangoFechasJornadas(js);
+  eq("rango start", rango.start, "2026-06-17");
+  eq("rango end", rango.end, "2026-06-22");
+  const url = T.urlArchivoClima(-33.45, -70.66, "2026-06-01", "2026-06-30");
+  eq("url archive", /archive-api\.open-meteo\.com/.test(url), true);
+  eq("url con fechas", /start_date=2026-06-01/.test(url) && /end_date=2026-06-30/.test(url), true);
+
+  // 07–18: 12 horas. Día rojo: viento alto todas. Día verde: ok.
+  const hourly = { time: [], wind_speed_10m: [], wind_gusts_10m: [], precipitation: [], visibility: [] };
+  for (const dia of ["2026-06-17", "2026-06-20", "2026-06-22"]) {
+    for (let h = 7; h <= 18; h++) {
+      hourly.time.push(`${dia}T${String(h).padStart(2, "0")}:00`);
+      const malo = dia === "2026-06-20";
+      hourly.wind_speed_10m.push(malo ? 15 : 4);
+      hourly.wind_gusts_10m.push(malo ? 18 : 5);
+      hourly.precipitation.push(0);
+      hourly.visibility.push(10000);
+    }
+  }
+  const porDia = T.agregarClimaPorDia(hourly, { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 });
+  eq("tres días agregados", porDia.size, 3);
+  eq("20 es rojo", porDia.get("2026-06-20").estado, "a");
+  eq("17 es verde", porDia.get("2026-06-17").estado, "o");
+  eq("22 es verde", porDia.get("2026-06-22").estado, "o");
+
+  const cr = T.cruzarContaminadasClima(js, porDia);
+  eq("1 limpia", cr.limpia, 1);
+  eq("1 explicable (viento)", cr.explicable, 1);
+  eq("1 sospechosa (clima ok)", cr.sospechosa, 1);
+  eq("lectura sospechosa en 22", cr.rows.find(r => r.dia === "2026-06-22").lectura, "sospechosa");
+  eq("lectura explicable en 20", cr.rows.find(r => r.dia === "2026-06-20").lectura, "explicable");
 }
 
 console.log("— informe en markdown —");

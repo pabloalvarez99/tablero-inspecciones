@@ -1012,6 +1012,16 @@ function enviarResumen() {
       '</td></tr></table>';
     if (j.contaminadas > 0) {
       const pctCont = j.n ? Math.round(j.contaminadas / j.n * 100) : 0;
+      // Contaminadas del mes calendario en curso (KPI de calidad de dato).
+      const ahora = hoy_();
+      const mesIni = new Date(ahora.getFullYear(), ahora.getMonth(), 1);
+      let contMes = 0, nMes = 0;
+      (m.jornadas || []).forEach(function (x) {
+        if (!x.fecha || x.fecha < mesIni) return;
+        nMes++;
+        if (x.contaminada) contMes++;
+      });
+      const pctMes = nMes ? Math.round(contMes / nMes * 100) : null;
       // Lista corta de fechas contaminadas (máx 8) para que el correo sea accionable.
       const fechasCont = (m.jornadas || [])
         .filter(function (x) { return x.contaminada; })
@@ -1023,9 +1033,12 @@ function enviarResumen() {
         });
       html += '<p style="margin:0 0 8px;padding:10px 14px;background:#f5f7fa;' +
               'border-left:3px solid #946200;font-size:13px">' +
-              '<b>' + j.contaminadas + ' de ' + j.n + ' jornada(s) contaminadas</b> (' + pctCont + '%): ' +
-              'el primer traslado del día casi coincide con el standby (±30 min). ' +
-              'Esas horas no son desplazamiento: son espera. Optimizar la ruta entre turbinas no las mueve.</p>';
+              '<b>' + j.contaminadas + ' de ' + j.n + ' jornada(s) contaminadas</b> (' + pctCont + '% del total). ' +
+              (pctMes != null
+                ? 'Este mes: <b>' + contMes + '/' + nMes + ' (' + pctMes + '%)</b>. '
+                : '') +
+              'El primer traslado del día casi coincide con el standby (±30 min): ' +
+              'esas horas no son desplazamiento, son espera.</p>';
       if (fechasCont.length) {
         html += '<p style="margin:0 0 18px;color:#616e7c;font-size:12px">' +
                 'Días: ' + fechasCont.join('; ') +

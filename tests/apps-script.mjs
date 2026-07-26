@@ -280,6 +280,7 @@ CORREOS.length = 0;
 G.enviarResumen();
 eq("el correo muestra entrada al parque", /Entrada al parque y traslados/.test(CORREOS[0].htmlBody), true);
 eq("el correo marca jornadas contaminadas", /jornada\(s\) contaminadas/.test(CORREOS[0].htmlBody), true);
+eq("el correo da % del total", /% del total/.test(CORREOS[0].htmlBody), true);
 eq("el correo lista días contaminados", /Días:/.test(CORREOS[0].htmlBody), true);
 eq("el correo da entrada real", /Entrada real/.test(CORREOS[0].htmlBody), true);
 
