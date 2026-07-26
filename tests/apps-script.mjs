@@ -84,6 +84,7 @@ globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, aMinut
                    guardarSnapshotRankingT2_, bloqueDiffRankingCorreo_, contarDoblePresion_,
                    packSnapshotNDoble_, leerSnapshotNDoble_, guardarSnapshotNDoble_,
                    diffNDobleSnapshot_, htmlDiffNDobleCorreo_,
+                   estimarCampana_, estimarCampanaPorParques_, tsvEstimacionCampana_,
                    claveParque_, normalizarWtg_, mapearColumnas_, minutosDelTexto_,
                    validarAhora, construirResumen, enviarResumen, CFG };`;
 
@@ -460,6 +461,22 @@ eq("CFG.umbralContamMes", G.CFG.umbralContamMes >= 1, true);
   eq("ndoble estable", G.diffNDobleSnapshot_(1, 2).alertaSubida, false);
   eq("html ndoble alerta", /Alerta/.test(G.htmlDiffNDobleCorreo_(dN)), true);
   eq("CFG umbral subida ndoble", G.CFG.umbralSubidaNDoble >= 2, true);
+
+  // Estimación campaña TSV (paridad tablero)
+  const rit = { inicial: 2, regimen: 4, mejor: 5, tasaPerdida: 0.2 };
+  const eGs = G.estimarCampana_(20, rit);
+  eq("GS estima productivas", eGs && eGs.productivas > 0, true);
+  const porGs = G.estimarCampanaPorParques_([
+    { parque: "PE A", pend: 8 },
+    { parque: "PE B", pend: 3 }
+  ], rit);
+  eq("GS por parque n", porGs.length, 2);
+  const tsvGsC = G.tsvEstimacionCampana_(20, Object.assign({ estimacion: eGs }, rit), [
+    { parque: "PE A", pend: 8 }
+  ]);
+  eq("GS tsv camp cab", tsvGsC.indexOf("ambito\tparque") === 0, true);
+  eq("GS tsv camp global", /global\t\t20/.test(tsvGsC), true);
+  eq("GS tsv camp parque", /parque\tPE A\t8/.test(tsvGsC), true);
 }
 
 // Restaurar la hoja original para las pruebas de salida

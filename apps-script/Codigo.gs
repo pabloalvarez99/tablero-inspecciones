@@ -739,6 +739,70 @@ function estimarCampana_(n, ritmo) {
   };
 }
 
+/**
+ * Cola residual por parque (pendientes × ritmo). Paridad con el tablero.
+ */
+function estimarCampanaPorParques_(resumen, ritmo) {
+  if (!ritmo || !resumen || !resumen.length) return [];
+  const out = [];
+  for (let i = 0; i < resumen.length; i++) {
+    const r = resumen[i];
+    const n = Math.max(0, Math.round(+(r.pend != null ? r.pend : 0) || 0));
+    if (!n) continue;
+    const e = estimarCampana_(n, ritmo);
+    if (!e) continue;
+    out.push({
+      parque: r.parque || '',
+      pendientes: n,
+      productivas: e.productivas,
+      calendario: e.calendario,
+      optimista: e.optimista,
+      pesimista: e.pesimista
+    });
+  }
+  out.sort(function (a, b) {
+    return b.calendario - a.calendario || b.pendientes - a.pendientes;
+  });
+  return out;
+}
+
+/**
+ * TSV de estimación (global cola + por parque). Para pegar en Sheets desde el correo.
+ */
+function tsvEstimacionCampana_(totPend, ritmo, resumen) {
+  const cab = 'ambito\tparque\tpendientes\tritmo_inicial\tritmo_regimen\tmejor_dia\ttasa_perdida\tproductivas_d\tcalendario_d\toptimista_d\tpesimista_d';
+  if (!ritmo) return cab + '\n';
+  const lineas = [cab];
+  const rnd = function (x, d) {
+    if (x == null || !isFinite(+x)) return '';
+    const p = Math.pow(10, d == null ? 2 : d);
+    return Math.round(+x * p) / p;
+  };
+  const n = Math.max(0, Math.round(+totPend || 0));
+  const e = n ? (ritmo.estimacion || estimarCampana_(n, ritmo)) : null;
+  if (e) {
+    lineas.push([
+      'global', '', n,
+      rnd(ritmo.inicial), rnd(ritmo.regimen),
+      ritmo.mejor != null ? ritmo.mejor : '',
+      rnd(ritmo.tasaPerdida, 3),
+      e.productivas, e.calendario, e.optimista, e.pesimista
+    ].join('\t'));
+  }
+  const por = estimarCampanaPorParques_(resumen, ritmo);
+  for (let i = 0; i < por.length; i++) {
+    const p = por[i];
+    lineas.push([
+      'parque', p.parque, p.pendientes,
+      rnd(ritmo.inicial), rnd(ritmo.regimen),
+      ritmo.mejor != null ? ritmo.mejor : '',
+      rnd(ritmo.tasaPerdida, 3),
+      p.productivas, p.calendario, p.optimista, p.pesimista
+    ].join('\t'));
+  }
+  return lineas.join('\n') + '\n';
+}
+
 function dias_(a, b) { return Math.round((b - a) / DIA_MS); }
 
 function fFecha_(d) {
@@ -1629,10 +1693,18 @@ function enviarResumen() {
         '<td ' + td + ' style="padding:6px 10px;font-weight:600">' + e.calendario + ' d</td>' +
         '<td ' + td + '>' + e.pesimista + ' d</td>' +
         '</tr></table>';
-      html += '<p style="margin:0 0 18px;color:#9aa5b1;font-size:12px">' +
+      html += '<p style="margin:0 0 12px;color:#9aa5b1;font-size:12px">' +
               'Mejor caso = todo al ritmo del mejor día. Peor caso = todo al ritmo de arranque' +
               (m.ritmo.tasaPerdida > 0 ? ' con la tasa de pérdida histórica' : '') +
               '. Los ' + e.calendario + ' d de calendario ya meten jornadas no productivas.</p>';
+      // TSV copiable: global + por parque (cola residual).
+      const tsvCamp = tsvEstimacionCampana_(m.totPend, m.ritmo, m.resumen);
+      if (tsvCamp && tsvCamp.indexOf('\n') > 0) {
+        html += '<p style="margin:0 0 4px;font-size:12px;color:#616e7c"><b>Estimación (TSV)</b> — pegar en Sheets</p>';
+        html += '<pre style="margin:0 0 18px;padding:10px 12px;background:#f5f7fa;border:1px solid #e4e7eb;' +
+                'font-size:11px;overflow:auto;max-height:180px;white-space:pre">' +
+                tsvCamp.replace(/</g, '&lt;') + '</pre>';
+      }
     } else {
       html += '<p style="margin:0 0 18px;color:#9aa5b1;font-size:12px">' +
               'Son días productivos, no de calendario: falta sumar clima y jornadas de capacitación.</p>';

@@ -69,6 +69,7 @@ globalThis.__T = {
   parseDelimited, sniffDelim, autoMap, construir, validar, metricas,
   parseFecha, parseDur, clasificar, minutosDelTexto, normWtg, expandirListaWtg, informe, informeHtml, tabla, huellaDe,
   serializarReglasCausa, parsearReglasCausa, diffReglasCausa, chispa, estimarCampana,
+  estimarCampanaPorParques, tsvEstimacionCampana,
   calendarioContaminadas, heatmapContaminadas, sitiosDesdePlanilla, csvSospechosas, CONSULTAS,
   isoDia, rangoFechasJornadas, urlArchivoClima, agregarClimaPorDia, cruzarContaminadasClima,
   compararAlturasViento, lecturaContamClima, firmaJornadasClima,
@@ -500,6 +501,21 @@ console.log("— estimador de campaña —");
   eq("estima productivas", e && e.productivas > 0, true);
   eq("calendario ≥ productivas", e && e.calendario >= e.productivas, true);
   eq("sin n no estima", T.estimarCampana(0, r), null);
+  const por = T.estimarCampanaPorParques([
+    { parque: "PE A", pend: 10 },
+    { parque: "PE B", pend: 0 },
+    { parque: "PE C", pend: 4 }
+  ], r);
+  eq("por parque n", por.length, 2);
+  eq("por parque orden", por[0].parque, "PE A");
+  eq("por parque calendario", por[0].calendario > 0, true);
+  const tsvC = T.tsvEstimacionCampana({ n: 20, ritmo: r, resumen: [
+    { parque: "PE A", pend: 10 }, { parque: "PE C", pend: 4 }
+  ]});
+  eq("tsv camp cab", tsvC.startsWith("ambito\tparque"), true);
+  eq("tsv camp global", /global\t\t20/.test(tsvC), true);
+  eq("tsv camp parque", /parque\tPE A\t10/.test(tsvC), true);
+  eq("tsv vacio ritmo", T.tsvEstimacionCampana({}).startsWith("ambito\tparque"), true);
 }
 
 console.log("— consultas de drill-down —");

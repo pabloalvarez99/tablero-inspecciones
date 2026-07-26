@@ -4304,7 +4304,25 @@ function render() {
          ["Peor caso", e.pesimista, `<span style="color:var(--faint)">todo al ritmo de arranque</span>`]]);
       h += `<div class="callout"><strong>${n} turbinas: alrededor de ${e.calendario} días de calendario</strong>,
         con un rango de ${e.optimista} a ${e.pesimista}. El rango no es adorno: la diferencia entre el mejor
-        día y el arranque es real, y el clima la amplía.</div>`;
+        día y el arranque es real, y el clima la amplía.
+        <button type="button" id="btnTsvCampana" style="margin-left:10px;font-size:12px" title="TSV global + por parque (cola residual). Solo números de ritmo y plazos.">Exportar estimación .tsv</button>
+        <span class="stat-line" id="tsvCampanaMsg"></span></div>`;
+      const porP = estimarCampanaPorParques(met.resumen, R);
+      if (porP.length) {
+        h += `<h3 class="blk">Cola residual por parque (calendario estimado)</h3>
+          <p class="note">Mismo ritmo global aplicado a los pendientes de cada parque. Orden: más días de calendario primero — ahí conviene apretar logística o subida.</p>`;
+        h += tabla(
+          [{ t: "Parque" }, { t: "Pend.", num: true }, { t: "Calendario", num: true },
+           { t: "Mejor", num: true }, { t: "Peor", num: true }],
+          porP.slice(0, 12).map(p => [
+            esc(p.parque),
+            p.pendientes,
+            `<strong>${p.calendario} d</strong>`,
+            p.optimista + " d",
+            p.pesimista + " d"
+          ])
+        );
+      }
     }
   }
 
@@ -4341,6 +4359,21 @@ function render() {
       const foco = document.activeElement === e.target;
       render();
       if (foco && $("#estN")) { $("#estN").focus(); $("#estN").select(); }
+    };
+  }
+  if ($("#btnTsvCampana") && met.ritmo) {
+    $("#btnTsvCampana").onclick = () => {
+      const n = ESTADO.estimarN || 30;
+      const tsv = tsvEstimacionCampana({
+        n: n,
+        ritmo: met.ritmo,
+        resumen: met.resumen
+      });
+      const dia = typeof isoDia === "function" ? isoDia(new Date()) : "hoy";
+      bajar(`estimacion-campana-${dia}.tsv`, "\uFEFF" + tsv, "text/tab-separated-values");
+      const msg = $("#tsvCampanaMsg");
+      if (msg) msg.textContent = "TSV de estimación descargado.";
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 3500);
     };
   }
 
@@ -6088,6 +6121,81 @@ function estimarCampana(n, ritmo) {
   const optimista = Math.ceil(n / Math.max(0.25, ritmo.mejorDia));
   const pesimista = Math.ceil(n / Math.max(0.25, ritmo.inicial) / Math.max(0.1, 1 - ritmo.tasaPerdida));
   return { productivas, calendario: conClima, optimista, pesimista };
+}
+
+/**
+ * Estima días de cola residual por parque (pendientes del resumen × ritmo global).
+ * Cambia decisión: qué parque vaciar primero si el plazo de campaña aprieta.
+ */
+function estimarCampanaPorParques(resumen, ritmo) {
+  if (!ritmo || !Array.isArray(resumen)) return [];
+  return resumen
+    .map(r => {
+      const n = Math.max(0, +(r.pend != null ? r.pend : r.d) || 0);
+      if (!n) return null;
+      const e = estimarCampana(n, ritmo);
+      if (!e) return null;
+      return {
+        parque: r.parque || r.p || "",
+        pendientes: n,
+        productivas: e.productivas,
+        calendario: e.calendario,
+        optimista: e.optimista,
+        pesimista: e.pesimista
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.calendario - a.calendario || b.pendientes - a.pendientes);
+}
+
+/**
+ * TSV de estimación de campaña (global + por parque) para Sheets.
+ * Solo números de ritmo y plazos; sin filas de planilla ni personas.
+ */
+function tsvEstimacionCampana(opts) {
+  const o = opts || {};
+  const ritmo = o.ritmo || {};
+  const n = Math.max(0, +o.n || 0);
+  const e = o.estimacion || (n && ritmo ? estimarCampana(n, ritmo) : null);
+  const cabGlobal = "ambito\tparque\tpendientes\tritmo_inicial\tritmo_regimen\tmejor_dia\ttasa_perdida\tproductivas_d\tcalendario_d\toptimista_d\tpesimista_d";
+  const lineas = [cabGlobal];
+  const rnd = (x, d) => {
+    if (x == null || !Number.isFinite(+x)) return "";
+    const p = Math.pow(10, d == null ? 2 : d);
+    return Math.round(+x * p) / p;
+  };
+  if (e) {
+    lineas.push([
+      "global",
+      "",
+      n,
+      rnd(ritmo.inicial),
+      rnd(ritmo.regimen),
+      ritmo.mejorDia != null ? ritmo.mejorDia : (ritmo.mejor != null ? ritmo.mejor : ""),
+      rnd(ritmo.tasaPerdida, 3),
+      e.productivas,
+      e.calendario,
+      e.optimista,
+      e.pesimista
+    ].join("\t"));
+  }
+  const por = o.porParque || (o.resumen ? estimarCampanaPorParques(o.resumen, ritmo) : []);
+  (por || []).forEach(p => {
+    lineas.push([
+      "parque",
+      p.parque,
+      p.pendientes,
+      rnd(ritmo.inicial),
+      rnd(ritmo.regimen),
+      ritmo.mejorDia != null ? ritmo.mejorDia : "",
+      rnd(ritmo.tasaPerdida, 3),
+      p.productivas,
+      p.calendario,
+      p.optimista,
+      p.pesimista
+    ].join("\t"));
+  });
+  return lineas.join("\n") + (lineas.length > 1 ? "\n" : "");
 }
 
 function bajar(nombre, contenido, mime) {
