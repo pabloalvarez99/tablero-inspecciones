@@ -80,6 +80,7 @@ globalThis.__T = {
   scoreDoblePresion, mdCruceVientoT2, htmlCruceVientoT2, tsvRankingDoble,
   alertaDoblePresion, leerUmbralDobleN, leerUmbralScoreDoble, guardarUmbralDoble,
   packContextoOperativo, cargarConteoOsmPreferencias, KEY_CONTEO_OSM,
+  parseContextoOperativo, diffContextosOperativos, htmlDiffContextos,
   sparkNDoble, registrarNDobleHist, leerNDobleHist, tsvNDobleHist,
   packRankingT2Local, parseRankingT2Local, guardarRankingT2Local, cargarRankingT2Local,
   autoGuardarRankingAlSalir,
@@ -1068,6 +1069,36 @@ console.log("— hueco Worker → Zoomable (t2) —");
   const tsvNd = T.tsvNDobleHist([{ f: "2026-07-01", n: 2 }, { f: "2026-07-10", n: 1 }]);
   eq("tsv ndoble cab", tsvNd.startsWith("fecha\tn_doble"), true);
   eq("tsv ndoble fila", /2026-07-01\t2/.test(tsvNd), true);
+
+  // Diff de contextos del día
+  const pCtxA = T.parseContextoOperativo(JSON.stringify({
+    tipo: "tablero-contexto-operativo",
+    exportado: "2026-07-10",
+    instantanea: snapV3a,
+    conteoOsm: { n: 2, sinOsm: 2, nOsmTotal: 100, filas: [
+      { nombre: "A", nOsm: 0 }, { nombre: "B", nOsm: 0 }
+    ] }
+  }));
+  eq("parse ctx ok", pCtxA.ok, true);
+  const pCtxB = T.parseContextoOperativo({
+    tipo: "tablero-contexto-operativo",
+    exportado: "2026-07-11",
+    instantanea: snapV3b,
+    conteoOsm: { n: 2, sinOsm: 1, nOsmTotal: 120, filas: [
+      { nombre: "A", nOsm: 3 }, { nombre: "B", nOsm: 0 }
+    ] }
+  });
+  eq("parse ctx B ok", pCtxB.ok, true);
+  const dCtx = T.diffContextosOperativos(pCtxA.contexto, pCtxB.contexto);
+  eq("diff ctx ok", dCtx.ok, true);
+  eq("diff ctx dDoble", dCtx.dDoble, 1);
+  eq("diff ctx dSinOsm", dCtx.dSinOsm, -1);
+  eq("diff ctx dNOsmTotal", dCtx.dNOsmTotal, 20);
+  eq("diff ctx titulo", typeof dCtx.titulo === "string" && dCtx.titulo.length > 0, true);
+  const pSnap = T.parseContextoOperativo(snapV3b);
+  eq("parse snap suelta", pSnap.ok, true);
+  eq("html diff ctx", /nDoble|doble/i.test(T.htmlDiffContextos(dCtx)), true);
+  eq("parse basura", T.parseContextoOperativo("{no").ok, false);
 }
 
 console.log("— informe en markdown y HTML con heatmap —");

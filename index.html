@@ -3254,6 +3254,12 @@ function render() {
     <span class="stat-line" id="snapAvanceMsg"></span>
     <span class="stat-line" id="sparkNDoble" style="margin-left:10px;font-family:var(--data);font-size:14px;letter-spacing:1px" title="Histórico de parques en doble presión (viento×t2) en este navegador"></span>
     <button type="button" id="btnTsvNDoble" style="margin-left:6px;font-size:11px" title="Exporta el histórico nDoble de este navegador como TSV">TSV nDoble</button>
+    <label style="margin-left:10px;font-size:11px;cursor:pointer" for="fileCtxAntes" title="Contexto o instantánea de la mañana">Ctx antes…</label>
+    <input type="file" id="fileCtxAntes" accept=".json,application/json" style="display:none">
+    <label style="margin-left:4px;font-size:11px;cursor:pointer" for="fileCtxAhora" title="Contexto o instantánea actual">Ctx ahora…</label>
+    <input type="file" id="fileCtxAhora" accept=".json,application/json" style="display:none">
+    <button type="button" id="btnDiffCtx" style="margin-left:4px;font-size:11px" title="Compara dos contextos del día (nDoble, t2, OSM). Solo números.">Diff contextos</button>
+    <div id="diffCtxOut" style="margin-top:8px"></div>
     </div>`;
 
   /* Ranking: qué parque desatascar primero (score = atrapadas × (1 + medDías/SLA)). */
@@ -3545,6 +3551,73 @@ function render() {
       const hist = leerNDobleHist();
       if (hist.length) sp.textContent = "doble " + sparkNDoble(hist.map(x => x.n));
     }
+  }
+  // Diff de dos contextos del día (nDoble / t2 / OSM)
+  const CTX_DIFF = { antes: null, ahora: null };
+  if ($("#fileCtxAntes")) {
+    $("#fileCtxAntes").onchange = async e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!f) return;
+      try {
+        const txt = await f.text();
+        const p = parseContextoOperativo(txt);
+        const msg = $("#snapAvanceMsg");
+        if (!p.ok) {
+          if (msg) msg.textContent = p.mensaje || "Ctx antes no válido.";
+          return;
+        }
+        CTX_DIFF.antes = p.contexto;
+        if (msg) msg.textContent = "Ctx antes: " + (p.contexto.exportado || f.name);
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 3500);
+      } catch (err) {
+        const msg = $("#snapAvanceMsg");
+        if (msg) msg.textContent = "No se pudo leer el archivo.";
+      }
+    };
+  }
+  if ($("#fileCtxAhora")) {
+    $("#fileCtxAhora").onchange = async e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!f) return;
+      try {
+        const txt = await f.text();
+        const p = parseContextoOperativo(txt);
+        const msg = $("#snapAvanceMsg");
+        if (!p.ok) {
+          if (msg) msg.textContent = p.mensaje || "Ctx ahora no válido.";
+          return;
+        }
+        CTX_DIFF.ahora = p.contexto;
+        if (msg) msg.textContent = "Ctx ahora: " + (p.contexto.exportado || f.name);
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 3500);
+      } catch (err) {
+        const msg = $("#snapAvanceMsg");
+        if (msg) msg.textContent = "No se pudo leer el archivo.";
+      }
+    };
+  }
+  if ($("#btnDiffCtx")) {
+    $("#btnDiffCtx").onclick = () => {
+      const out = $("#diffCtxOut");
+      const msg = $("#snapAvanceMsg");
+      let ahora = CTX_DIFF.ahora;
+      // Si no cargaron «ahora», usar la instantánea actual + OSM en caché.
+      if (!ahora && ESTADO && ESTADO.met) {
+        const pack = packContextoOperativo(instantanea(), undefined);
+        if (pack.ok) ahora = pack;
+      }
+      if (!CTX_DIFF.antes || !ahora) {
+        if (msg) msg.textContent = "Cargá al menos «Ctx antes». «Ahora» usa el tablero si falta.";
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
+        return;
+      }
+      const dif = diffContextosOperativos(CTX_DIFF.antes, ahora);
+      if (out) out.innerHTML = htmlDiffContextos(dif);
+      if (msg) msg.textContent = dif.ok ? dif.titulo : (dif.mensaje || "Error");
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 5000);
+    };
   }
   if ($("#btnTsvNDoble")) {
     $("#btnTsvNDoble").onclick = () => {
@@ -4397,6 +4470,154 @@ function tsvNDobleHist(hist) {
   return cab + "\n" + arr.map(x =>
     [(x.f || ""), x.n != null ? x.n : ""].join("\t")
   ).join("\n");
+}
+
+/**
+ * Parsea un JSON de contexto operativo o de instantánea suelta.
+ * Acepta packContextoOperativo o instantánea v1–v3 directa.
+ */
+function parseContextoOperativo(raw) {
+  try {
+    const o = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!o || typeof o !== "object") return { ok: false, mensaje: "JSON vacío." };
+    if (o.tipo === "tablero-contexto-operativo" && o.instantanea) {
+      return {
+        ok: true,
+        contexto: {
+          v: o.v || 1,
+          tipo: o.tipo,
+          exportado: o.exportado || o.instantanea.fecha || null,
+          instantanea: o.instantanea,
+          conteoOsm: o.conteoOsm || null
+        }
+      };
+    }
+    // Instantánea suelta (v1–v3)
+    if (o.v === 1 || o.v === 2 || o.v === 3) {
+      if (!o.tot) return { ok: false, mensaje: "Instantánea sin totales." };
+      return {
+        ok: true,
+        contexto: {
+          v: 1,
+          tipo: "tablero-contexto-operativo",
+          exportado: o.fecha || null,
+          instantanea: o,
+          conteoOsm: null
+        }
+      };
+    }
+    return { ok: false, mensaje: "No es un contexto ni una instantánea del tablero." };
+  } catch (e) {
+    return { ok: false, mensaje: "JSON no válido." };
+  }
+}
+
+/**
+ * Diff entre dos packs de contexto del día (instantánea + OSM opcional).
+ * Cambia decisión: ¿mejoró la doble presión / el hueco t2 / la cobertura OSM desde la mañana?
+ */
+function diffContextosOperativos(ctxA, ctxB) {
+  if (!ctxA || !ctxB || !ctxA.instantanea || !ctxB.instantanea) {
+    return { ok: false, mensaje: "Faltan contextos (se esperan packs con instantánea)." };
+  }
+  const dif = diffInstantaneas(ctxA.instantanea, ctxB.instantanea);
+  if (!dif.ok) return dif;
+
+  let dSinOsm = null, dNOsmTotal = null, osmA = null, osmB = null;
+  if (ctxA.conteoOsm && ctxB.conteoOsm) {
+    osmA = ctxA.conteoOsm;
+    osmB = ctxB.conteoOsm;
+    const sinA = osmA.sinOsm != null ? osmA.sinOsm
+      : (osmA.filas || []).filter(f => !(f.nOsm > 0)).length;
+    const sinB = osmB.sinOsm != null ? osmB.sinOsm
+      : (osmB.filas || []).filter(f => !(f.nOsm > 0)).length;
+    dSinOsm = sinB - sinA;
+    if (osmA.nOsmTotal != null && osmB.nOsmTotal != null) {
+      dNOsmTotal = osmB.nOsmTotal - osmA.nOsmTotal;
+    }
+  }
+
+  let titulo = dif.titulo;
+  if (dif.dDoble > 0) titulo = "Subió nDoble (más parques en doble presión).";
+  else if (dif.dDoble < 0) titulo = "Bajó nDoble (menos parques en doble presión).";
+  if (dSinOsm != null && dSinOsm < 0 && dif.dDoble <= 0) {
+    titulo = "Mejoró cobertura OSM y no creció la doble presión.";
+  } else if (dSinOsm != null && dSinOsm > 0) {
+    titulo = (dif.dDoble > 0 ? titulo + " " : "") + "Subió el número de parques sin nodos OSM.";
+  }
+
+  return {
+    ok: true,
+    titulo: titulo.trim(),
+    dPend: dif.dPend,
+    dVenc: dif.dVenc,
+    dT2: dif.dT2,
+    dScore: dif.dScore,
+    dDoble: dif.dDoble,
+    dEdad: dif.dEdad,
+    dZoom: dif.dZoom,
+    dSinOsm: dSinOsm,
+    dNOsmTotal: dNOsmTotal,
+    nDobleA: (ctxA.instantanea.tot && ctxA.instantanea.tot.nDoble) || 0,
+    nDobleB: (ctxB.instantanea.tot && ctxB.instantanea.tot.nDoble) || 0,
+    fechaA: ctxA.exportado || ctxA.instantanea.fecha || dif.fechaPrev,
+    fechaB: ctxB.exportado || ctxB.instantanea.fecha || dif.fechaAct,
+    osmA: osmA,
+    osmB: osmB,
+    porParque: dif.porParque,
+    empeoraronT2: dif.empeoraronT2,
+    mejoraronT2: dif.mejoraronT2
+  };
+}
+
+/** HTML compacto del diff de contextos (para panel Avance). */
+function htmlDiffContextos(dif) {
+  if (!dif || !dif.ok) {
+    return '<p class="note">' + esc((dif && dif.mensaje) || "No se pudo comparar.") + "</p>";
+  }
+  const sig = (v) => {
+    if (v == null) return "—";
+    if (!v) return "=";
+    return (v > 0 ? "+" : "") + v;
+  };
+  let h = '<div class="callout' + ((dif.dDoble > 0 || dif.dT2 > 0) ? " c" : "") + '">';
+  h += "<strong>" + esc(dif.titulo) + "</strong> ";
+  h += esc(String(dif.fechaA || "antes")) + " → " + esc(String(dif.fechaB || "ahora")) + ".";
+  h += "</div>";
+  h += '<table class="tbl" style="margin-top:8px"><thead><tr>';
+  h += "<th>Indicador</th><th>Antes</th><th>Ahora</th><th>Δ</th></tr></thead><tbody>";
+  const filas = [
+    ["nDoble (doble presión)", dif.nDobleA, dif.nDobleB, dif.dDoble],
+    ["Atrapadas t2", null, null, dif.dT2],
+    ["Score t2", null, null, dif.dScore != null ? Math.round(dif.dScore * 100) / 100 : null],
+    ["Pendientes", null, null, dif.dPend],
+    ["En plataforma (Δ)", null, null, dif.dZoom]
+  ];
+  filas.forEach(function (f) {
+    h += "<tr><td>" + esc(f[0]) + "</td><td>" +
+      (f[1] != null ? f[1] : "—") + "</td><td>" +
+      (f[2] != null ? f[2] : "—") + "</td><td>" + sig(f[3]) + "</td></tr>";
+  });
+  if (dif.dSinOsm != null) {
+    h += "<tr><td>Parques sin OSM</td><td>" +
+      (dif.osmA && dif.osmA.sinOsm != null ? dif.osmA.sinOsm : "—") + "</td><td>" +
+      (dif.osmB && dif.osmB.sinOsm != null ? dif.osmB.sinOsm : "—") + "</td><td>" +
+      sig(dif.dSinOsm) + "</td></tr>";
+  }
+  if (dif.dNOsmTotal != null) {
+    h += "<tr><td>Generadores OSM (total)</td><td>" +
+      (dif.osmA && dif.osmA.nOsmTotal != null ? dif.osmA.nOsmTotal : "—") + "</td><td>" +
+      (dif.osmB && dif.osmB.nOsmTotal != null ? dif.osmB.nOsmTotal : "—") + "</td><td>" +
+      sig(dif.dNOsmTotal) + "</td></tr>";
+  }
+  h += "</tbody></table>";
+  if (dif.empeoraronT2 && dif.empeoraronT2.length) {
+    h += '<p class="note" style="margin-top:8px">Empeoraron t2: ' +
+      dif.empeoraronT2.slice(0, 5).map(function (p) {
+        return esc(p.parque) + " (" + sig(p.dT2) + ")";
+      }).join(", ") + ".</p>";
+  }
+  return h;
 }
 
 /**
