@@ -1,0 +1,16 @@
+# Nunca versionar datos de la operación
+*.csv
+*.tsv
+*.xlsx
+*.xls
+datos/
+exportaciones/
+capturas/
+*.png
+*.jpg
+*.jpeg
+
+.vercel
+node_modules/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,1712 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="Auditoría y control de inspecciones de aerogeneradores. Los datos se procesan en el navegador y no salen del equipo.">
+<title>Tablero de Inspecciones</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════════
+   Tablero de Inspecciones — instrumento de sala de control
+
+   Tipografía  Bahnschrift (la DIN de Windows, señalética industrial) para
+               títulos · Cascadia Mono para datos · Segoe para prosa.
+               Todo del sistema: cero descargas, funciona sin conexión.
+   Color       Verde/ámbar/rojo operacional. En una herramienta de
+               operaciones la convención es la decisión correcta.
+   ═══════════════════════════════════════════════════════════════════ */
+
+:root {
+  --ink:      #0A0E13;
+  --panel:    #111820;
+  --panel-2:  #18212B;
+  --rule:     #253140;
+  --rule-soft:#1B242F;
+  --text:     #DDE6F0;
+  --muted:    #8093A6;
+  --faint:    #5A6B7D;
+  --nominal:  #32D296;
+  --caution:  #F2B134;
+  --alarm:    #FF5C50;
+  --beam:     #6FA8FF;
+
+  --display: "Bahnschrift", "DIN Alternate", "Archivo Narrow", "Roboto Condensed", "Segoe UI", system-ui, sans-serif;
+  --body:    "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --data:    "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
+
+  --gut: 22px;
+  --r: 3px;
+}
+:root[data-theme="light"], html:not([data-theme="dark"]) {
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --ink:      #EBEFF4;
+    --panel:    #FFFFFF;
+    --panel-2:  #F3F6FA;
+    --rule:     #CDD7E3;
+    --rule-soft:#E4EAF1;
+    --text:     #0C1218;
+    --muted:    #536170;
+    --faint:    #7C8998;
+    --nominal:  #0E7A55;
+    --caution:  #8A6100;
+    --alarm:    #C42E26;
+    --beam:     #0B5FCC;
+  }
+}
+:root[data-theme="light"] {
+  --ink:      #EBEFF4;
+  --panel:    #FFFFFF;
+  --panel-2:  #F3F6FA;
+  --rule:     #CDD7E3;
+  --rule-soft:#E4EAF1;
+  --text:     #0C1218;
+  --muted:    #536170;
+  --faint:    #7C8998;
+  --nominal:  #0E7A55;
+  --caution:  #8A6100;
+  --alarm:    #C42E26;
+  --beam:     #0B5FCC;
+}
+:root[data-theme="dark"] {
+  --ink:      #0A0E13;
+  --panel:    #111820;
+  --panel-2:  #18212B;
+  --rule:     #253140;
+  --rule-soft:#1B242F;
+  --text:     #DDE6F0;
+  --muted:    #8093A6;
+  --faint:    #5A6B7D;
+  --nominal:  #32D296;
+  --caution:  #F2B134;
+  --alarm:    #FF5C50;
+  --beam:     #6FA8FF;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--ink); color: var(--text);
+  font-family: var(--body); font-size: 14px; line-height: 1.55;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+:focus-visible { outline: 2px solid var(--beam); outline-offset: 2px; border-radius: 2px; }
+
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 var(--gut); }
+
+/* ── Riel superior ─────────────────────────────────────────── */
+.rail {
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+  position: sticky; top: 0; z-index: 40;
+}
+.rail .wrap { display: flex; align-items: center; gap: 16px; height: 54px; }
+.mark { display: flex; align-items: center; gap: 10px; }
+.mark svg { width: 19px; height: 19px; flex: none; color: var(--beam); }
+.mark b {
+  font-family: var(--display); font-weight: 700; font-size: 16px;
+  letter-spacing: .055em; text-transform: uppercase;
+  font-variation-settings: "wdth" 80;
+}
+.mark span {
+  font-size: 11px; color: var(--faint); letter-spacing: .1em;
+  text-transform: uppercase; font-family: var(--data);
+  padding-left: 12px; border-left: 1px solid var(--rule);
+}
+.rail .sp { margin-left: auto; }
+.led {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 11px; color: var(--muted); font-family: var(--data);
+  letter-spacing: .06em; text-transform: uppercase;
+}
+.led::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--nominal); box-shadow: 0 0 0 3px color-mix(in srgb, var(--nominal) 18%, transparent);
+}
+.icobtn {
+  background: none; border: 1px solid var(--rule); color: var(--muted);
+  width: 32px; height: 30px; border-radius: var(--r); cursor: pointer;
+  display: grid; place-items: center; padding: 0;
+}
+.icobtn:hover { color: var(--text); border-color: var(--faint); }
+.icobtn svg { width: 15px; height: 15px; }
+
+/* ── Legendas de panel (silkscreen) ────────────────────────── */
+.legend {
+  display: flex; align-items: center; gap: 11px;
+  margin: 34px 0 12px;
+}
+.legend h2 {
+  font-family: var(--display); font-size: 11.5px; font-weight: 600;
+  letter-spacing: .17em; text-transform: uppercase; margin: 0;
+  color: var(--muted); white-space: nowrap;
+  font-variation-settings: "wdth" 85;
+}
+.legend::after {
+  content: ""; flex: 1; height: 1px; background: var(--rule);
+}
+.legend .aside {
+  font-family: var(--data); font-size: 10.5px; color: var(--faint);
+  letter-spacing: .05em; white-space: nowrap;
+}
+.legend:first-of-type { margin-top: 26px; }
+
+.panel {
+  background: var(--panel); border: 1px solid var(--rule);
+  border-radius: var(--r); padding: 16px;
+}
+
+/* ── Entrada ───────────────────────────────────────────────── */
+#raw {
+  width: 100%; min-height: 118px; resize: vertical; display: block;
+  background: var(--ink); color: var(--text);
+  border: 1px dashed var(--rule); border-radius: var(--r);
+  padding: 12px 13px; font-family: var(--data); font-size: 12px; line-height: 1.55;
+}
+#raw::placeholder { color: var(--faint); }
+#raw:focus { outline: none; border-color: var(--beam); border-style: solid; }
+#raw.drag { border-color: var(--beam); border-style: solid; background: var(--panel-2); }
+
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+button, .btn {
+  background: var(--panel-2); color: var(--text); font-family: var(--body);
+  border: 1px solid var(--rule); border-radius: var(--r);
+  padding: 7px 13px; font-size: 12.5px; cursor: pointer; font-weight: 500;
+  line-height: 1.4;
+}
+button:hover, .btn:hover { border-color: var(--faint); }
+button.go { background: var(--beam); border-color: var(--beam); color: #04070B; font-weight: 640; }
+:root[data-theme="light"] button.go, html:not([data-theme="dark"]) button.go { color: #fff; }
+button.go:hover { filter: brightness(1.12); }
+button:disabled { opacity: .4; cursor: not-allowed; }
+input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.stat-line { font-family: var(--data); font-size: 11.5px; color: var(--faint); }
+
+/* ── Mapeo ─────────────────────────────────────────────────── */
+.mapgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 10px; }
+.mapfield label {
+  display: block; font-family: var(--data); font-size: 10px; color: var(--muted);
+  letter-spacing: .07em; text-transform: uppercase; margin-bottom: 4px;
+}
+.mapfield label .req { color: var(--alarm); }
+select {
+  width: 100%; background: var(--ink); color: var(--text); font-family: var(--body);
+  border: 1px solid var(--rule); border-radius: var(--r);
+  padding: 6px 8px; font-size: 12.5px;
+}
+select.auto { border-color: color-mix(in srgb, var(--nominal) 50%, var(--rule)); }
+select.missing { border-color: var(--alarm); }
+.opts {
+  display: flex; gap: 20px; flex-wrap: wrap; margin-top: 15px;
+  padding-top: 14px; border-top: 1px solid var(--rule-soft); font-size: 12.5px;
+}
+.opts label { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); cursor: pointer; }
+.opts input[type=number] {
+  width: 54px; background: var(--ink); color: var(--text);
+  border: 1px solid var(--rule); border-radius: var(--r);
+  padding: 3px 6px; font-family: var(--data); font-size: 12px;
+}
+
+/* ═══ FIRMA: la regla de antigüedad ═══════════════════════════
+   Cada turbina pendiente es una marca sobre una escala de días.
+   La línea de límite cruza encima. De un vistazo se ve si las
+   marcas están agrupadas a la izquierda o apilándose a la derecha. */
+.ruler { padding: 20px 18px 14px; background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r); }
+.ruler-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 20px; flex-wrap: wrap; }
+.ruler-head h3 {
+  font-family: var(--display); font-size: 15px; font-weight: 700; margin: 0;
+  letter-spacing: .04em; text-transform: uppercase; font-variation-settings: "wdth" 82;
+}
+.ruler-head p { margin: 0; font-size: 12.5px; color: var(--muted); }
+.ruler-head .sp { margin-left: auto; }
+
+.gauge { position: relative; height: 96px; margin: 0 4px; }
+.gauge-axis { position: absolute; inset: auto 0 26px 0; height: 1px; background: var(--rule); }
+.gauge-ticks { position: absolute; inset: auto 0 0 0; height: 26px; }
+.gauge-ticks .g {
+  position: absolute; top: 0; transform: translateX(-50%);
+  font-family: var(--data); font-size: 10px; color: var(--faint); letter-spacing: .04em;
+  padding-top: 7px; white-space: nowrap;
+}
+.gauge-ticks .g::before {
+  content: ""; position: absolute; top: 0; left: 50%; width: 1px; height: 5px;
+  background: var(--rule);
+}
+.gauge-field { position: absolute; inset: 0 0 27px 0; }
+.mark-t {
+  position: absolute; bottom: 0; width: 2px; border-radius: 1px;
+  background: var(--nominal); transform: translateX(-50%);
+  transition: height .34s cubic-bezier(.22,.9,.3,1), opacity .2s;
+  cursor: default;
+}
+.mark-t.c { background: var(--caution); }
+.mark-t.a { background: var(--alarm); }
+.mark-t:hover { width: 4px; }
+.gauge-limit { position: absolute; top: 0; bottom: 27px; width: 1px; background: var(--alarm); }
+.gauge-limit::before {
+  content: attr(data-l); position: absolute; top: -2px; left: 6px;
+  font-family: var(--data); font-size: 9.5px; color: var(--alarm);
+  letter-spacing: .1em; text-transform: uppercase; white-space: nowrap;
+}
+.gauge-limit::after {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 1px;
+  box-shadow: 0 0 9px 1px color-mix(in srgb, var(--alarm) 55%, transparent);
+}
+.gauge-zone {
+  position: absolute; top: 0; bottom: 27px;
+  background: color-mix(in srgb, var(--alarm) 6%, transparent);
+  border-left: 1px dashed color-mix(in srgb, var(--alarm) 30%, transparent);
+}
+.gauge-empty {
+  position: absolute; inset: 0 0 27px 0; display: grid; place-items: center;
+  font-family: var(--data); font-size: 11px; color: var(--faint);
+  letter-spacing: .12em; text-transform: uppercase;
+}
+.gauge-key { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--rule-soft); }
+.gauge-key i {
+  display: inline-flex; align-items: center; gap: 7px; font-style: normal;
+  font-family: var(--data); font-size: 11px; color: var(--muted); letter-spacing: .04em;
+}
+.gauge-key i::before { content: ""; width: 2px; height: 12px; border-radius: 1px; background: var(--nominal); }
+.gauge-key i.c::before { background: var(--caution); }
+.gauge-key i.a::before { background: var(--alarm); }
+.gauge-key i b { color: var(--text); font-family: var(--data); font-weight: 600; }
+
+.tip {
+  position: fixed; z-index: 60; pointer-events: none; opacity: 0;
+  background: var(--panel-2); border: 1px solid var(--rule);
+  border-radius: var(--r); padding: 7px 10px; font-size: 11.5px;
+  font-family: var(--data); line-height: 1.5; white-space: nowrap;
+  box-shadow: 0 8px 26px rgba(0,0,0,.4); transition: opacity .12s;
+}
+.tip.on { opacity: 1; }
+.tip b { color: var(--text); font-weight: 600; }
+.tip span { color: var(--muted); }
+
+/* ── Lecturas ──────────────────────────────────────────────── */
+.readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(152px, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: var(--r); overflow: hidden; }
+.ro { background: var(--panel); padding: 14px 15px 13px; }
+.ro .k {
+  font-family: var(--data); font-size: 9.5px; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .13em;
+}
+.ro .v {
+  font-family: var(--display); font-size: 33px; font-weight: 700; line-height: 1.05;
+  margin-top: 5px; letter-spacing: -.01em; font-variation-settings: "wdth" 88;
+  font-variant-numeric: tabular-nums;
+}
+.ro .n { font-size: 11.5px; color: var(--faint); margin-top: 3px; }
+.ro.a .v { color: var(--alarm); } .ro.c .v { color: var(--caution); } .ro.o .v { color: var(--nominal); }
+
+/* ── Pestañas ──────────────────────────────────────────────── */
+.tabs { display: flex; gap: 0; border-bottom: 1px solid var(--rule); margin: 30px 0 20px; overflow-x: auto; }
+.tabs button {
+  background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0;
+  padding: 10px 15px; color: var(--muted); font-size: 12px; white-space: nowrap;
+  font-family: var(--display); letter-spacing: .1em; text-transform: uppercase; font-weight: 600;
+  font-variation-settings: "wdth" 88;
+}
+.tabs button:hover { color: var(--text); }
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--beam); }
+.tabs .cnt {
+  font-family: var(--data); font-size: 10px; margin-left: 6px; letter-spacing: 0;
+  background: var(--panel-2); padding: 1px 5px; border-radius: 8px; color: var(--faint);
+}
+.tabs .cnt.a { background: color-mix(in srgb, var(--alarm) 20%, transparent); color: var(--alarm); }
+.view[hidden] { display: none; }
+
+/* ── Tablas ────────────────────────────────────────────────── */
+h3.blk {
+  font-family: var(--display); font-size: 12px; font-weight: 600; margin: 26px 0 9px;
+  letter-spacing: .13em; text-transform: uppercase; color: var(--muted);
+  font-variation-settings: "wdth" 86;
+}
+h3.blk:first-child { margin-top: 0; }
+p.note { font-size: 12.5px; color: var(--muted); margin: 0 0 13px; max-width: 76ch; }
+
+.tw { overflow-x: auto; border: 1px solid var(--rule); border-radius: var(--r); background: var(--panel); }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th, td { padding: 7px 12px; text-align: left; border-bottom: 1px solid var(--rule-soft); white-space: nowrap; }
+th {
+  background: var(--panel-2); font-family: var(--data); font-weight: 600; font-size: 9.5px;
+  color: var(--muted); text-transform: uppercase; letter-spacing: .1em;
+  position: sticky; top: 0; z-index: 2;
+}
+tbody tr:last-child td { border-bottom: none; }
+tbody tr:hover td { background: color-mix(in srgb, var(--beam) 7%, transparent); }
+td.n, th.n { text-align: right; font-family: var(--data); font-variant-numeric: tabular-nums; }
+td.w { white-space: normal; min-width: 250px; line-height: 1.45; }
+tr.tot td { font-weight: 660; background: var(--panel-2); border-top: 1px solid var(--rule); }
+
+.chip {
+  display: inline-block; font-family: var(--data); font-size: 10px;
+  padding: 1.5px 6px; border-radius: 2px; font-weight: 600; letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.chip.a { background: color-mix(in srgb, var(--alarm) 17%, transparent);   color: var(--alarm); }
+.chip.c { background: color-mix(in srgb, var(--caution) 17%, transparent); color: var(--caution); }
+.chip.o { background: color-mix(in srgb, var(--nominal) 17%, transparent); color: var(--nominal); }
+.chip.i { background: var(--panel-2); color: var(--muted); }
+
+.meter { height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; min-width: 78px; }
+.meter > i { display: block; height: 100%; border-radius: 3px; background: var(--beam); }
+.meter > i.o { background: var(--nominal); } .meter > i.c { background: var(--caution); } .meter > i.a { background: var(--alarm); }
+
+.callout {
+  border-left: 2px solid var(--beam); background: var(--panel);
+  padding: 12px 15px; border-radius: 0 var(--r) var(--r) 0; font-size: 12.5px;
+  color: var(--muted); margin: 0 0 16px; max-width: 86ch;
+}
+.callout.c { border-left-color: var(--caution); }
+.callout strong { color: var(--text); font-weight: 620; }
+.callout .flow {
+  font-family: var(--data); font-size: 11px; color: var(--faint);
+  display: block; margin: 9px 0; letter-spacing: .01em; overflow-x: auto; white-space: pre;
+}
+code { font-family: var(--data); font-size: .9em; background: var(--panel-2); padding: 1px 5px; border-radius: 2px; }
+
+pre.report {
+  background: var(--panel); border: 1px solid var(--rule); border-radius: var(--r);
+  padding: 16px; font-family: var(--data); font-size: 11.5px; line-height: 1.62;
+  white-space: pre-wrap; word-break: break-word; max-height: 600px; overflow: auto; margin: 0;
+}
+.blank { text-align: center; padding: 44px 20px; color: var(--faint); font-size: 12.5px; }
+.foot {
+  margin-top: 44px; padding: 18px 0 40px; border-top: 1px solid var(--rule-soft);
+  font-size: 11.5px; color: var(--faint); display: flex; gap: 20px; flex-wrap: wrap;
+}
+[hidden] { display: none !important; }
+
+@media (max-width: 720px) {
+  :root { --gut: 14px; }
+  .rail .wrap { height: auto; padding-top: 10px; padding-bottom: 10px; flex-wrap: wrap; }
+  .mark span { display: none; }
+  .ro .v { font-size: 27px; }
+  .gauge { height: 78px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+</style>
+</head>
+<body>
+
+<div class="rail">
+  <div class="wrap">
+    <span class="mark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/>
+        <path d="M12 10V2.6M12 13.7 5.6 17.4M12 13.7l6.4 3.7" stroke-linecap="round"/>
+      </svg>
+      <b>Tablero</b>
+      <span>Inspecciones · auditoría</span>
+    </span>
+    <span class="sp"></span>
+    <span class="led">Proceso local</span>
+    <button class="icobtn" id="theme" title="Cambiar tema" aria-label="Cambiar tema claro u oscuro">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+        <path d="M20.5 14.2A8.4 8.4 0 0 1 9.8 3.5a8.4 8.4 0 1 0 10.7 10.7Z" stroke-linejoin="round"/>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<main class="wrap">
+
+  <div class="legend">
+    <h2>Entrada</h2>
+    <span class="aside">selecciona en la planilla y pega con Ctrl+V</span>
+  </div>
+  <div class="panel">
+    <label for="raw" class="sr" hidden>Datos de inspección</label>
+    <textarea id="raw" spellcheck="false" placeholder="Pega aquí el detalle de inspecciones, con la fila de encabezados incluida.
+
+También puedes arrastrar un .csv o .tsv exportado desde la planilla
+(Archivo › Descargar › Valores separados por comas)."></textarea>
+    <div class="row">
+      <button class="go" id="btnParse">Analizar</button>
+      <label class="btn" for="file" tabindex="0">Abrir archivo</label>
+      <input type="file" id="file" accept=".csv,.tsv,.txt">
+      <button id="btnDemo">Datos de ejemplo</button>
+      <button id="btnClear">Limpiar</button>
+      <span class="stat-line" id="parseInfo"></span>
+    </div>
+  </div>
+
+  <section id="stepMap" hidden>
+    <div class="legend">
+      <h2>Columnas</h2>
+      <span class="aside">borde verde = detectada sola</span>
+    </div>
+    <div class="panel">
+      <div class="mapgrid" id="mapGrid"></div>
+      <div class="opts">
+        <label><input type="checkbox" id="optDayFirst" checked> Fechas día/mes/año</label>
+        <label>Límite <input type="number" id="optSla" value="14" min="1" max="90"> días</label>
+        <label>Avisar <input type="number" id="optWarn" value="4" min="1" max="30"> días antes</label>
+        <label><input type="checkbox" id="optExcludeSummary" checked> Excluir filas de resumen</label>
+        <label><input type="checkbox" id="optStandbyDia" checked> Standby es del día, no de la turbina</label>
+      </div>
+    </div>
+  </section>
+
+  <section id="stepOut" hidden>
+
+    <div class="legend">
+      <h2>Regla de antigüedad</h2>
+      <span class="aside">el número que ninguna hoja muestra hoy</span>
+    </div>
+    <div class="ruler">
+      <div class="ruler-head">
+        <h3>Pendientes de subir</h3>
+        <p>Una marca por turbina inspeccionada que todavía no aparece en la plataforma, ubicada según los días que lleva esperando.</p>
+      </div>
+      <div class="gauge" id="gauge"></div>
+      <div class="gauge-key" id="gaugeKey"></div>
+    </div>
+
+    <div class="legend"><h2>Lecturas</h2></div>
+    <div class="readouts" id="readouts"></div>
+
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div class="view" id="v-audit"   role="tabpanel"></div>
+    <div class="view" id="v-avance"  role="tabpanel" hidden></div>
+    <div class="view" id="v-subidas" role="tabpanel" hidden></div>
+    <div class="view" id="v-standby" role="tabpanel" hidden></div>
+    <div class="view" id="v-equipos" role="tabpanel" hidden></div>
+    <div class="view" id="v-informe" role="tabpanel" hidden></div>
+  </section>
+
+  <div class="foot">
+    <span>Sin dependencias externas ni llamadas de red.</span>
+    <span>Solo se recuerda el mapeo de columnas y el tema. Los datos nunca se guardan.</span>
+  </div>
+</main>
+
+<div class="tip" id="tip" role="status"></div>
+
+<script>
+"use strict";
+
+/* ═══════════════════════════════════════════════════════════════════
+   1. LECTURA — CSV / TSV con comillas, detección de separador
+   ═══════════════════════════════════════════════════════════════════ */
+
+function sniffDelim(text) {
+  const line = text.split(/\r?\n/).find(l => l.trim().length) || "";
+  const tabs = (line.match(/\t/g) || []).length;
+  const semis = (line.match(/;/g) || []).length;
+  const commas = (line.match(/,/g) || []).length;
+  if (tabs >= 1 && tabs >= commas && tabs >= semis) return "\t";
+  if (semis > commas) return ";";
+  return ",";
+}
+
+function parseDelimited(text, delim) {
+  const rows = [];
+  let row = [], field = "", i = 0, inQ = false;
+  while (i < text.length) {
+    const c = text[i];
+    if (inQ) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { field += '"'; i += 2; continue; }
+        inQ = false; i++; continue;
+      }
+      field += c; i++; continue;
+    }
+    if (c === '"') { inQ = true; i++; continue; }
+    if (c === delim) { row.push(field); field = ""; i++; continue; }
+    if (c === "\r") { i++; continue; }
+    if (c === "\n") { row.push(field); rows.push(row); row = []; field = ""; i++; continue; }
+    field += c; i++;
+  }
+  if (field.length || row.length) { row.push(field); rows.push(row); }
+  return rows.filter(r => r.some(v => String(v).trim().length));
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   2. MAPEO — reconocimiento difuso de encabezados
+   ═══════════════════════════════════════════════════════════════════ */
+
+const CAMPOS = [
+  { id: "parque",   etq: "Parque",               req: true,
+    alias: ["parque", "parque eolico", "parque eólico", "sitio", "site", "planta"] },
+  { id: "wtg",      etq: "Turbina",              req: true,
+    alias: ["wtg", "nombre wtg", "turbina", "aerogenerador", "wtg id", "n wtg", "nº wtg", "no wtg"] },
+  { id: "fecha",    etq: "Fecha inspección",     req: false,
+    alias: ["fecha de inspeccion", "fecha de inspección", "fecha inspeccion", "fecha inspección",
+            "fecha", "fecha inicio", "f inspeccion"] },
+  { id: "dia",      etq: "Día suelto",           req: false, alias: ["dia", "día"] },
+  { id: "mes",      etq: "Mes suelto",           req: false, alias: ["mes"] },
+  { id: "anio",     etq: "Año suelto",           req: false, alias: ["anio", "año", "ano", "year"] },
+  { id: "zoomable", etq: "Fecha en plataforma",  req: false,
+    alias: ["zoomable", "fecha zoomable", "subida", "fecha subida", "upload", "cargado", "plataforma"] },
+  { id: "reporte",  etq: "Fecha reporte",        req: false,
+    alias: ["reporte", "fecha reporte", "informe", "fecha informe", "publicado"] },
+  { id: "standby",  etq: "Standby",              req: false,
+    alias: ["stand by", "standby", "horas stand by", "hora standby", "espera", "stand-by"] },
+  { id: "ingreso",  etq: "Ingreso a turbina",    req: false,
+    alias: ["ingreso wtg", "stop", "ingreso", "hora ingreso", "inicio inspeccion"] },
+  { id: "salida",   etq: "Salida de turbina",    req: false,
+    alias: ["salida wtg", "esfuerzo final", "run", "salida", "hora salida", "fin inspeccion"] },
+  { id: "obs",      etq: "Observaciones",        req: false,
+    alias: ["observaciones", "observacion", "observación", "notas", "comentarios", "detalle"] },
+  { id: "equipo",   etq: "Equipo",               req: false,
+    alias: ["equipo", "responsable", "piloto", "cuadrilla", "rol / equipo", "rol equipo", "tecnico"] },
+  { id: "palas",    etq: "Palas inspeccionadas", req: false,
+    alias: ["pala inspeccionada", "palas inspeccionadas", "palas", "pala", "blades"] },
+  { id: "tipo",     etq: "Tipo de inspección",   req: false,
+    alias: ["tipo", "tipo de inspeccion", "modalidad", "clase"] }
+];
+
+const norm = s => String(s || "")
+  .toLowerCase().trim()
+  .normalize("NFD").replace(/[̀-ͯ]/g, "")
+  .replace(/[^a-z0-9]+/g, " ").trim();
+
+/**
+ * Dos pasadas. Primero TODAS las coincidencias exactas y recién después las
+ * parciales — si no, un alias genérico de un campo se queda con la columna
+ * que otro campo reclama de forma exacta.
+ */
+function autoMap(headers) {
+  const H = headers.map(norm);
+  const used = new Set();
+  const map = {};
+  for (const campo of CAMPOS) {
+    for (const a of campo.alias) {
+      const na = norm(a);
+      const idx = H.findIndex((h, i) => h === na && !used.has(i));
+      if (idx >= 0) { map[campo.id] = idx; used.add(idx); break; }
+    }
+  }
+  for (const campo of CAMPOS) {
+    if (map[campo.id] != null) continue;
+    for (const a of campo.alias) {
+      const na = norm(a);
+      if (na.length < 3) continue;
+      const idx = H.findIndex((h, i) => !used.has(i) && h.length > 2 && (h.includes(na) || na.includes(h)));
+      if (idx >= 0) { map[campo.id] = idx; used.add(idx); break; }
+    }
+  }
+  return map;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   3. CONVERSIÓN — fechas latinas, duraciones mayores a 24 h
+   ═══════════════════════════════════════════════════════════════════ */
+
+let AMBIGUAS = 0;
+
+function mkDate(y, m, d) {
+  if (!(y >= 1990 && y <= 2100) || !(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) return null;
+  const dt = new Date(y, m - 1, d);
+  return (dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d) ? dt : null;
+}
+
+function parseFecha(v, dayFirst) {
+  const s = String(v == null ? "" : v).trim();
+  if (!s) return null;
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (m) return mkDate(+m[1], +m[2], +m[3]);
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
+  if (!m) return null;
+  let a = +m[1], b = +m[2], y = +m[3];
+  if (y < 100) y += 2000;
+  let d, mo;
+  if (a > 12 && b <= 12) { d = a; mo = b; }
+  else if (b > 12 && a <= 12) { d = b; mo = a; }
+  else { AMBIGUAS++; if (dayFirst) { d = a; mo = b; } else { d = b; mo = a; } }
+  return mkDate(y, mo, d);
+}
+
+/** Devuelve minutos. Acepta "31:05:00", "1:30", "90". */
+function parseDur(v) {
+  const s = String(v == null ? "" : v).trim();
+  if (!s || s === "-") return 0;
+  const m = s.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+  if (m) return (+m[1]) * 60 + (+m[2]) + (m[3] ? (+m[3]) / 60 : 0);
+  const n = parseFloat(s.replace(",", "."));
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** Hora del día en minutos desde medianoche, o null. */
+function parseHora(v) {
+  const m = String(v == null ? "" : v).trim().match(/^(\d{1,2})[:.](\d{2})/);
+  if (!m) return null;
+  const h = +m[1], mm = +m[2];
+  if (h > 23 || mm > 59) return null;
+  return h * 60 + mm;
+}
+
+const DIA_MS = 86400000;
+const hoy = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const diffDias = (a, b) => Math.round((b - a) / DIA_MS);
+const fmtFecha = d => d ? `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}` : "—";
+const fmtHoras = min => {
+  if (!min) return "0:00";
+  const h = Math.floor(min / 60), mm = Math.round(min % 60);
+  return `${h}:${String(mm).padStart(2, "0")}`;
+};
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* ═══════════════════════════════════════════════════════════════════
+   4. CLASIFICADOR DE STANDBY
+   Vocabulario derivado de las observaciones reales. El orden importa:
+   "bajo viento" y "viento alto" son causas opuestas que comparten palabra.
+   ═══════════════════════════════════════════════════════════════════ */
+
+const CAUSAS = [
+  { cod: "VIENTO_BAJO",        etq: "Viento bajo",          nota: "impide el bloqueo hidráulico de la pala",
+    re: /\bbajo\s*viento|\bviento\s*bajo|falta\s*de\s*viento|sin\s*viento/i },
+  { cod: "TORMENTA_ELECTRICA", etq: "Tormenta eléctrica",   nota: "",
+    re: /tormenta/i },
+  { cod: "VIENTO_ALTO",        etq: "Viento alto",          nota: "impide volar",
+    re: /viento\s*alto|alto\s*viento|r[aá]faga|\bviento\b/i },
+  { cod: "NIEBLA",             etq: "Niebla",               nota: "", re: /niebla|neblina|visibilidad/i },
+  { cod: "LLUVIA",             etq: "Lluvia",               nota: "", re: /lluvia|llovi|precipitaci|granizo|nieve/i },
+  { cod: "ELEVADOR",           etq: "Elevador",             nota: "falla o mantención",
+    re: /elevador|ascensor|gu[ií]a\s*del/i },
+  { cod: "CAPACITACION_GWO",   etq: "Capacitación GWO",     nota: "", re: /\bgwo\b/i },
+  { cod: "CAPACITACION_OTRA",  etq: "Otra capacitación",    nota: "",
+    re: /curso|capacitaci|manejo\s*defensivo|inducci|entrenamiento/i },
+  { cod: "ACREDITACION",       etq: "Acreditación",         nota: "", re: /acreditaci|habilitaci|credencial/i },
+  { cod: "CLIENTE",            etq: "Cliente",              nota: "espera por decisión del cliente",
+    re: /por\s*cliente|standby\s*cliente|\bcliente\b/i },
+  { cod: "FALLA_EQUIPO",       etq: "Falla de equipo propio", nota: "",
+    re: /drone|dron|bater[ií]a|c[aá]mara|equipo\s*(fallo|falla)|falla\s*t[eé]cnica/i },
+  { cod: "SERVICE_TERCERO",    etq: "Service de terceros",  nota: "",
+    re: /service|bloqueo\s*hidr|mantenimiento\s*del?\s*fabricante/i },
+  { cod: "CANCELADA",          etq: "Inspección cancelada", nota: "", re: /se\s*cancelo|cancelad|suspendid/i }
+];
+
+function clasificar(txt) {
+  const s = String(txt || "");
+  if (!s.trim()) return null;
+  for (const c of CAUSAS) if (c.re.test(s)) return c;
+  return { cod: "OTRO", etq: "Sin clasificar", nota: "", re: null };
+}
+
+/** "09:00HS A 11:30HS" → 150 minutos. Suma todos los rangos del texto. */
+function minutosDelTexto(txt) {
+  const s = String(txt || "");
+  const re = /(\d{1,2})[:.](\d{2})\s*(?:HS|HRS|H)?\s*(?:A|-|–|HASTA)\s*(\d{1,2})[:.](\d{2})/gi;
+  let tot = 0, m;
+  while ((m = re.exec(s)) !== null) {
+    let ini = (+m[1]) * 60 + (+m[2]);
+    let fin = (+m[3]) * 60 + (+m[4]);
+    if (fin < ini) fin += 24 * 60;
+    const d = fin - ini;
+    if (d > 0 && d <= 16 * 60) tot += d;
+  }
+  return tot;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   5. NORMALIZACIÓN DE FILAS
+   ═══════════════════════════════════════════════════════════════════ */
+
+const RE_RESUMEN = /^(total|totales|resumen|promedio|prom\.?|subtotal|suma|general)\b/i;
+
+function normWtg(v) {
+  const s = String(v == null ? "" : v).trim();
+  if (!s) return "";
+  const m = s.match(/(\d{1,4})\s*$/);
+  if (m) return "WTG-" + String(+m[1]).padStart(2, "0");
+  return s.toUpperCase().replace(/\s+/g, " ");
+}
+const normParque = v => String(v == null ? "" : v).trim().replace(/\s+/g, " ");
+
+function construir(rows, headers, map, opt) {
+  AMBIGUAS = 0;
+  const get = (r, id) => (map[id] == null ? "" : (r[map[id]] == null ? "" : r[map[id]]));
+  const out = [], excluidas = [];
+
+  rows.forEach((r, i) => {
+    const nFila = i + 2;                                   // fila real en la planilla
+    const parque = normParque(get(r, "parque"));
+    const wtgRaw = get(r, "wtg");
+
+    if (RE_RESUMEN.test(parque) || RE_RESUMEN.test(String(wtgRaw))) {
+      excluidas.push({ nFila, motivo: "FILA_RESUMEN", texto: parque || String(wtgRaw) });
+      if (opt.excluirResumen) return;
+    }
+
+    let fecha = parseFecha(get(r, "fecha"), opt.dayFirst);
+    if (!fecha && map.dia != null && map.mes != null) {
+      const d = parseInt(get(r, "dia"), 10);
+      const mo = parseInt(get(r, "mes"), 10);
+      const y = map.anio != null ? parseInt(get(r, "anio"), 10) : new Date().getFullYear();
+      if (d && mo) fecha = mkDate(y, mo, d);
+    }
+
+    const obs = String(get(r, "obs") || "").trim();
+    const causa = clasificar(obs);
+    let sbMin = parseDur(get(r, "standby"));
+    const sbTexto = minutosDelTexto(obs);
+    if (sbMin <= 0 && sbTexto > 0) sbMin = sbTexto;
+
+    // Duración real de la inspección: la planilla no la calcula, pero se deriva.
+    const hIn = parseHora(get(r, "ingreso"));
+    const hOut = parseHora(get(r, "salida"));
+    let durMin = null;
+    if (hIn != null && hOut != null) { durMin = hOut - hIn; if (durMin < 0) durMin += 24 * 60; }
+
+    out.push({
+      nFila, parque,
+      wtg: normWtg(wtgRaw), wtgRaw: String(wtgRaw).trim(),
+      fecha,
+      zoomable: parseFecha(get(r, "zoomable"), opt.dayFirst),
+      reporte: parseFecha(get(r, "reporte"), opt.dayFirst),
+      standbyMin: sbMin, durMin,
+      obs, causa,
+      equipo: String(get(r, "equipo") || "").trim(),
+      tipo: String(get(r, "tipo") || "").trim(),
+      palas: parseInt(get(r, "palas"), 10) || null
+    });
+  });
+
+  return { filas: out, excluidas, ambiguas: AMBIGUAS };
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   6. VALIDACIÓN
+   ═══════════════════════════════════════════════════════════════════ */
+
+const SEV = { bad: 3, warn: 2, info: 1 };
+
+function validar(filas, excluidas, ambiguas, opt) {
+  const errs = [];
+  const vistos = new Map();
+  const H = hoy();
+
+  for (const f of filas) {
+    if (!f.parque) errs.push({ sev: "bad", cod: "SIN_PARQUE", fila: f.nFila, det: "Fila sin parque asignado" });
+    if (!f.wtg)    errs.push({ sev: "bad", cod: "SIN_WTG",    fila: f.nFila, det: "Fila sin identificador de turbina" });
+
+    if (f.parque && f.wtg && f.fecha) {
+      const clave = `${f.parque}|${f.wtg}|${f.fecha.getTime()}`;
+      if (vistos.has(clave)) {
+        errs.push({ sev: "bad", cod: "DUPLICADO", fila: f.nFila,
+          det: `Idéntica a la fila ${vistos.get(clave)} — ${f.parque} · ${f.wtg} · ${fmtFecha(f.fecha)}` });
+      } else vistos.set(clave, f.nFila);
+    }
+
+    if (!f.fecha) {
+      errs.push({ sev: "warn", cod: "FECHA_ILEGIBLE", fila: f.nFila, det: `${f.parque} · ${f.wtg}` });
+    } else if (f.fecha > H) {
+      errs.push({ sev: "warn", cod: "FECHA_FUTURA", fila: f.nFila,
+        det: `Inspección fechada el ${fmtFecha(f.fecha)}, posterior a hoy` });
+    }
+
+    if (f.fecha && f.zoomable && f.zoomable < f.fecha) {
+      errs.push({ sev: "bad", cod: "FECHAS_INVERTIDAS", fila: f.nFila,
+        det: `Subida el ${fmtFecha(f.zoomable)}, anterior a la inspección del ${fmtFecha(f.fecha)}` });
+    }
+    if (f.zoomable && f.reporte && f.reporte < f.zoomable) {
+      errs.push({ sev: "bad", cod: "FECHAS_INVERTIDAS", fila: f.nFila,
+        det: `Reporte del ${fmtFecha(f.reporte)}, anterior a la subida del ${fmtFecha(f.zoomable)}` });
+    }
+
+    if (f.standbyMin > 0 && (!f.causa || f.causa.cod === "OTRO")) {
+      errs.push({ sev: "warn", cod: "STANDBY_SIN_CAUSA", fila: f.nFila,
+        det: `${fmtHoras(f.standbyMin)} h sin causa reconocible${f.obs ? ` — "${f.obs.slice(0, 66)}"` : " y sin observación"}` });
+    }
+    if (f.standbyMin > 16 * 60) {
+      errs.push({ sev: "warn", cod: "STANDBY_IMPROBABLE", fila: f.nFila,
+        det: `${fmtHoras(f.standbyMin)} h en un solo día` });
+    }
+    if (f.palas != null && (f.palas < 1 || f.palas > 3)) {
+      errs.push({ sev: "warn", cod: "PALAS_FUERA_RANGO", fila: f.nFila, det: `${f.palas} palas registradas` });
+    }
+    if (f.durMin != null && f.durMin <= 0) {
+      errs.push({ sev: "warn", cod: "DURACION_INVALIDA", fila: f.nFila,
+        det: `Salida de turbina anterior o igual al ingreso` });
+    }
+  }
+
+  // El standby es del día. Si el mismo valor se repite en varias filas de la
+  // misma jornada, sumar la columna lo cuenta tantas veces como turbinas hubo.
+  const porDia = new Map();
+  for (const f of filas) {
+    if (f.standbyMin <= 0 || !f.fecha || !f.parque) continue;
+    const k = `${f.parque}|${f.fecha.getTime()}|${Math.round(f.standbyMin)}`;
+    if (!porDia.has(k)) porDia.set(k, []);
+    porDia.get(k).push(f);
+  }
+  for (const [k, arr] of porDia) {
+    if (arr.length > 1) {
+      const [p, t, min] = k.split("|");
+      errs.push({ sev: "warn", cod: "STANDBY_REPETIDO", fila: arr[0].nFila,
+        det: `${fmtHoras(+min)} h repetidas en ${arr.length} filas de ${p} el ${fmtFecha(new Date(+t))} — sumar la columna las cuenta ${arr.length} veces` });
+    }
+  }
+
+  const porTurbina = new Map();
+  for (const f of filas) {
+    if (!f.parque || !f.wtg) continue;
+    const k = `${f.parque}|${f.wtg}`;
+    if (!porTurbina.has(k)) porTurbina.set(k, []);
+    porTurbina.get(k).push(f);
+  }
+  for (const [k, arr] of porTurbina) {
+    if (arr.length > 1) {
+      const fechas = [...new Set(arr.filter(x => x.fecha).map(x => fmtFecha(x.fecha)))];
+      if (fechas.length > 1) {
+        errs.push({ sev: "info", cod: "REINSPECCION", fila: arr[0].nFila,
+          det: `${k.replace("|", " · ")} aparece ${arr.length} veces (${fechas.join(", ")})` });
+      }
+    }
+  }
+
+  for (const e of excluidas) {
+    errs.push({ sev: "info", cod: e.motivo, fila: e.nFila,
+      det: `"${e.texto}" — fila de resumen dentro del rango de datos. Es la causa típica del doble conteo.` });
+  }
+
+  if (ambiguas > 0) {
+    errs.push({ sev: "warn", cod: "FECHA_AMBIGUA", fila: 0,
+      det: `${ambiguas} fecha(s) con día y mes ambos ≤ 12. Se leyeron como ${opt.dayFirst ? "día/mes/año" : "mes/día/año"}. Confirma el formato.` });
+  }
+
+  errs.sort((a, b) => (SEV[b.sev] - SEV[a.sev]) || (a.fila - b.fila));
+  return errs;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   7. MÉTRICAS
+   ═══════════════════════════════════════════════════════════════════ */
+
+function mediana(a) {
+  const s = [...a].sort((x, y) => x - y);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
+}
+
+function metricas(filas, opt) {
+  const H = hoy();
+  const parques = new Map();
+
+  for (const f of filas) {
+    if (!f.parque || !f.wtg) continue;
+    if (!parques.has(f.parque)) {
+      parques.set(f.parque, { parque: f.parque, turbinas: new Map(), equipos: new Set(),
+                              primera: null, ultima: null, eventos: 0, duraciones: [] });
+    }
+    const p = parques.get(f.parque);
+    p.eventos++;
+    if (f.equipo) p.equipos.add(f.equipo);
+    if (f.durMin != null && f.durMin > 0) p.duraciones.push(f.durMin);
+    if (f.fecha) {
+      if (!p.primera || f.fecha < p.primera) p.primera = f.fecha;
+      if (!p.ultima  || f.fecha > p.ultima)  p.ultima  = f.fecha;
+    }
+    const prev = p.turbinas.get(f.wtg);
+    // Se conserva el evento más reciente por turbina: define el estado actual.
+    if (!prev || (f.fecha && prev.fecha && f.fecha > prev.fecha) || (f.fecha && !prev.fecha)) {
+      p.turbinas.set(f.wtg, f);
+    } else if (prev && !prev.zoomable && f.zoomable) {
+      p.turbinas.set(f.wtg, f);
+    }
+  }
+
+  // Standby: suma cruda vs. suma por día. La diferencia es el doble conteo.
+  let sbCrudo = 0;
+  const sbDias = new Map();
+  for (const f of filas) {
+    if (f.standbyMin <= 0) continue;
+    sbCrudo += f.standbyMin;
+    if (!f.fecha || !f.parque) continue;
+    const k = `${f.parque}|${f.fecha.getTime()}`;
+    sbDias.set(k, Math.max(sbDias.get(k) || 0, f.standbyMin));
+  }
+  const sbPorDia = [...sbDias.values()].reduce((a, b) => a + b, 0);
+  const totStandby = opt.standbyDia ? sbPorDia : sbCrudo;
+
+  const buckets = [
+    { etq: "0–3 días",  min: 0, max: 3,           cls: "o", wtg: [] },
+    { etq: "4–7 días",  min: 4, max: 7,           cls: "o", wtg: [] },
+    { etq: `8–${opt.sla - 1} días`, min: 8, max: opt.sla - 1, cls: "c", wtg: [] },
+    { etq: `${opt.sla}+ días`,      min: opt.sla, max: 1e9,   cls: "a", wtg: [] }
+  ];
+
+  const resumen = [];
+  let totWtg = 0, totZoom = 0, totPend = 0;
+  const pendientes = [];
+
+  for (const p of parques.values()) {
+    const ts = [...p.turbinas.values()];
+    const zoom = ts.filter(t => t.zoomable).length;
+    const pend = ts.length - zoom;
+
+    for (const t of ts) {
+      if (!t.zoomable && t.fecha) {
+        const dias = diffDias(t.fecha, H);
+        const reg = { parque: p.parque, wtg: t.wtg, fecha: t.fecha, dias };
+        pendientes.push(reg);
+        const b = buckets.find(x => dias >= x.min && dias <= x.max);
+        if (b) b.wtg.push(reg);
+      }
+    }
+
+    const lat = ts.filter(t => t.fecha && t.zoomable).map(t => diffDias(t.fecha, t.zoomable));
+    const sbParque = [...sbDias.entries()]
+      .filter(([k]) => k.startsWith(p.parque + "|"))
+      .reduce((a, [, v]) => a + v, 0);
+
+    resumen.push({
+      parque: p.parque, total: ts.length, zoom, pend,
+      pct: ts.length ? zoom / ts.length : 0,
+      standbyMin: opt.standbyDia ? sbParque
+        : filas.filter(f => f.parque === p.parque).reduce((a, f) => a + f.standbyMin, 0),
+      eventos: p.eventos, primera: p.primera, ultima: p.ultima,
+      equipos: [...p.equipos],
+      durMediana: p.duraciones.length ? mediana(p.duraciones) : null,
+      relojA: lat.length ? mediana(lat) : null,
+      relojAmax: lat.length ? Math.max(...lat) : null,
+      // El sitio se considera cerrado cuando toda turbina está en la plataforma.
+      cierre: pend === 0 && zoom > 0
+        ? new Date(Math.max(...ts.filter(t => t.zoomable).map(t => t.zoomable.getTime()))) : null,
+      reporte: ts.map(t => t.reporte).filter(Boolean).sort((a, b) => b - a)[0] || null
+    });
+    totWtg += ts.length; totZoom += zoom; totPend += pend;
+  }
+
+  resumen.sort((a, b) => b.pend - a.pend || a.parque.localeCompare(b.parque));
+
+  /* La subida ocurre por LOTE: varias turbinas comparten la misma fecha de
+     plataforma. Medir la latencia turbina por turbina infla el número con los
+     días de campaña, porque ninguna turbina puede subir antes que el lote.
+     La latencia real se cuenta desde la ÚLTIMA inspección incluida en el lote. */
+  const lotesMap = new Map();
+  for (const f of filas) {
+    if (!f.zoomable || !f.parque) continue;
+    const k = `${f.parque}|${f.zoomable.getTime()}`;
+    if (!lotesMap.has(k)) lotesMap.set(k, { parque: f.parque, fecha: f.zoomable, wtg: new Set(), ultima: null, primera: null });
+    const L = lotesMap.get(k);
+    if (f.wtg) L.wtg.add(f.wtg);
+    if (f.fecha) {
+      if (!L.ultima  || f.fecha > L.ultima)  L.ultima  = f.fecha;
+      if (!L.primera || f.fecha < L.primera) L.primera = f.fecha;
+    }
+  }
+  const lotes = [...lotesMap.values()].map(L => ({
+    parque: L.parque, fecha: L.fecha, n: L.wtg.size,
+    primera: L.primera, ultima: L.ultima,
+    campana: (L.primera && L.ultima) ? diffDias(L.primera, L.ultima) : null,
+    latencia: L.ultima ? diffDias(L.ultima, L.fecha) : null
+  })).sort((a, b) => b.fecha - a.fecha || a.parque.localeCompare(b.parque));
+
+  for (const r of resumen) {
+    const ls = lotes.filter(l => l.parque === r.parque && l.latencia != null);
+    r.lotes = ls.length;
+    r.latLote = ls.length ? Math.max(...ls.map(l => l.latencia)) : null;
+    r.relojB = (r.cierre && r.reporte) ? diffDias(r.cierre, r.reporte) : null;
+    r.relojBCorriendo = (r.cierre && !r.reporte) ? diffDias(r.cierre, H) : null;
+  }
+
+  /* Reinspección: la misma turbina con más de una fecha. Es trabajo real que el
+     conteo de turbinas no refleja — un vuelo repetido es un regreso completo. */
+  const fechasPorTurbina = new Map();
+  for (const f of filas) {
+    if (!f.parque || !f.wtg || !f.fecha) continue;
+    const k = `${f.parque}|${f.wtg}`;
+    if (!fechasPorTurbina.has(k)) fechasPorTurbina.set(k, new Set());
+    fechasPorTurbina.get(k).add(f.fecha.getTime());
+  }
+  let reinspecciones = 0;
+  const reinspPorParque = new Map();
+  for (const [k, set] of fechasPorTurbina) {
+    if (set.size <= 1) continue;
+    const p = k.slice(0, k.lastIndexOf("|"));
+    reinspecciones += set.size - 1;
+    reinspPorParque.set(p, (reinspPorParque.get(p) || 0) + (set.size - 1));
+  }
+  for (const r of resumen) r.reinsp = reinspPorParque.get(r.parque) || 0;
+
+  const causas = new Map();
+  const contadas = new Set();
+  for (const f of filas) {
+    if (f.standbyMin <= 0) continue;
+    if (opt.standbyDia && f.fecha && f.parque) {
+      const k = `${f.parque}|${f.fecha.getTime()}|${Math.round(f.standbyMin)}`;
+      if (contadas.has(k)) continue;
+      contadas.add(k);
+    }
+    const c = f.causa || { cod: "OTRO", etq: "Sin clasificar", nota: "" };
+    if (!causas.has(c.cod)) causas.set(c.cod, { cod: c.cod, etq: c.etq, nota: c.nota || "", min: 0, n: 0 });
+    const e = causas.get(c.cod); e.min += f.standbyMin; e.n++;
+  }
+  const listaCausas = [...causas.values()].sort((a, b) => b.min - a.min);
+
+  const equipos = new Map();
+  for (const f of filas) {
+    if (!f.equipo) continue;
+    if (!equipos.has(f.equipo)) equipos.set(f.equipo,
+      { equipo: f.equipo, wtg: new Set(), dias: new Set(), standbyMin: 0, parques: new Set(), dur: [] });
+    const e = equipos.get(f.equipo);
+    if (f.wtg) e.wtg.add(`${f.parque}|${f.wtg}`);
+    if (f.fecha) e.dias.add(f.fecha.getTime());
+    if (f.durMin != null && f.durMin > 0) e.dur.push(f.durMin);
+    e.standbyMin += f.standbyMin;
+    if (f.parque) e.parques.add(f.parque);
+  }
+  const listaEquipos = [...equipos.values()].map(e => ({
+    equipo: e.equipo, wtg: e.wtg.size, dias: e.dias.size,
+    ratio: e.dias.size ? e.wtg.size / e.dias.size : 0,
+    durMediana: e.dur.length ? mediana(e.dur) : null,
+    standbyMin: e.standbyMin, parques: [...e.parques]
+  })).sort((a, b) => b.wtg - a.wtg);
+
+  const duracionesTodas = filas.filter(f => f.durMin != null && f.durMin > 0).map(f => f.durMin);
+
+  return { resumen, buckets, pendientes, lotes, totWtg, totZoom, totPend,
+           totStandby, sbCrudo, sbPorDia, listaCausas, listaEquipos,
+           reinspecciones, vuelos: totWtg + reinspecciones,
+           eventos: filas.length,
+           durMediana: duracionesTodas.length ? mediana(duracionesTodas) : null,
+           durN: duracionesTodas.length };
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   8. RENDER
+   ═══════════════════════════════════════════════════════════════════ */
+
+const $ = s => document.querySelector(s);
+let ESTADO = null;
+const REDUCIR = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function ro(k, v, n, cls) {
+  return `<div class="ro ${cls || ""}"><div class="k">${esc(k)}</div>
+    <div class="v" data-count="${typeof v === "number" ? v : ""}">${esc(v)}</div>
+    ${n ? `<div class="n">${n}</div>` : ""}</div>`;
+}
+function tabla(cols, filas, o) {
+  o = o || {};
+  if (!filas.length) return `<div class="tw"><div class="blank">${esc(o.vacio || "Sin registros.")}</div></div>`;
+  const th = cols.map(c => `<th class="${c.num ? "n" : ""}" scope="col">${esc(c.t)}</th>`).join("");
+  const tb = filas.map(r => `<tr class="${r._cls || ""}">` +
+    cols.map((c, i) => `<td class="${c.num ? "n" : ""} ${c.wide ? "w" : ""}">${r[i] == null ? "—" : r[i]}</td>`).join("") +
+    `</tr>`).join("");
+  return `<div class="tw"><table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table></div>`;
+}
+
+/** Anima las lecturas como un instrumento que se asienta. */
+function animarLecturas() {
+  if (REDUCIR) return;
+  document.querySelectorAll(".ro .v[data-count]").forEach(el => {
+    const fin = parseFloat(el.dataset.count);
+    if (!Number.isFinite(fin) || fin === 0) return;
+    const t0 = performance.now(), dur = 420;
+    const paso = t => {
+      const k = Math.min(1, (t - t0) / dur);
+      el.textContent = Math.round(fin * (1 - Math.pow(1 - k, 3)));
+      if (k < 1) requestAnimationFrame(paso); else el.textContent = fin;
+    };
+    requestAnimationFrame(paso);
+  });
+}
+
+/* ── FIRMA: la regla de antigüedad ────────────────────────────── */
+function pintarRegla() {
+  const { met, opt } = ESTADO;
+  const pend = met.pendientes;
+  const maxD = Math.max(opt.sla + 6, ...pend.map(p => p.dias), 20);
+  const tope = Math.ceil(maxD / 5) * 5;
+  const pos = d => Math.min(100, (d / tope) * 100);
+
+  const marcas = pend.map((p, i) => {
+    const cls = p.dias >= opt.sla ? "a" : (p.dias >= opt.sla - opt.warn ? "c" : "");
+    const alto = 26 + (p.dias / tope) * 34;
+    return `<span class="mark-t ${cls}" style="left:${pos(p.dias).toFixed(2)}%;height:${REDUCIR ? alto : 0}px"
+      data-h="${alto}" data-i="${i}"
+      data-tip="${esc(p.parque)} · ${esc(p.wtg)}||${p.dias} días · inspección ${fmtFecha(p.fecha)}"></span>`;
+  }).join("");
+
+  const marcasEje = [];
+  const paso = tope <= 30 ? 5 : 10;
+  for (let d = 0; d <= tope; d += paso) marcasEje.push(`<span class="g" style="left:${pos(d)}%">${d}d</span>`);
+
+  $("#gauge").innerHTML = `
+    <div class="gauge-zone" style="left:${pos(opt.sla)}%;right:0"></div>
+    <div class="gauge-field">${marcas}</div>
+    ${pend.length ? "" : '<div class="gauge-empty">sin pendientes</div>'}
+    <div class="gauge-limit" style="left:${pos(opt.sla)}%" data-l="límite ${opt.sla}d"></div>
+    <div class="gauge-axis"></div>
+    <div class="gauge-ticks">${marcasEje.join("")}</div>`;
+
+  const nOk = met.buckets[0].wtg.length + met.buckets[1].wtg.length;
+  $("#gaugeKey").innerHTML =
+    `<i><b>${nOk}</b> dentro de plazo</i>
+     <i class="c"><b>${met.buckets[2].wtg.length}</b> por vencer</i>
+     <i class="a"><b>${met.buckets[3].wtg.length}</b> vencidas</i>
+     <i style="margin-left:auto">escala 0–${tope} días · ${pend.length} turbinas</i>`;
+
+  if (!REDUCIR) {
+    requestAnimationFrame(() => {
+      document.querySelectorAll("#gauge .mark-t").forEach(el => {
+        setTimeout(() => { el.style.height = el.dataset.h + "px"; }, +el.dataset.i * 11);
+      });
+    });
+  }
+
+  const tip = $("#tip");
+  $("#gauge").onpointermove = e => {
+    const m = e.target.closest(".mark-t");
+    if (!m) { tip.classList.remove("on"); return; }
+    const [a, b] = m.dataset.tip.split("||");
+    tip.innerHTML = `<b>${a}</b><br><span>${b}</span>`;
+    tip.classList.add("on");
+    const r = tip.getBoundingClientRect();
+    tip.style.left = Math.min(innerWidth - r.width - 10, Math.max(10, e.clientX + 13)) + "px";
+    tip.style.top = (e.clientY - r.height - 12) + "px";
+  };
+  $("#gauge").onpointerleave = () => tip.classList.remove("on");
+}
+
+function render() {
+  const { errs, met, opt, filas } = ESTADO;
+
+  pintarRegla();
+
+  /* ── Lecturas ── */
+  const venc = met.buckets[3].wtg.length;
+  const tasaRe = met.totWtg ? met.reinspecciones / met.totWtg : 0;
+  $("#readouts").innerHTML =
+    ro("Turbinas", met.totWtg, `${met.vuelos} vuelos reales`) +
+    ro("En plataforma", met.totZoom, met.totWtg ? `${(met.totZoom / met.totWtg * 100).toFixed(0)}% del total` : "", "o") +
+    ro("Pendientes", met.totPend, "con reloj corriendo", met.totPend ? "c" : "o") +
+    ro("Vencidas", venc, `más de ${opt.sla} días`, venc ? "a" : "o") +
+    ro("Reinspecciones", met.reinspecciones, `${(tasaRe * 100).toFixed(0)}% de las turbinas`, tasaRe > .15 ? "c" : "") +
+    ro("Errores", errs.filter(e => e.sev === "bad").length, "a corregir", errs.some(e => e.sev === "bad") ? "a" : "o") +
+    ro("Standby", fmtHoras(met.totStandby), opt.standbyDia ? "sumado por jornada" : "suma cruda", "c");
+  animarLecturas();
+
+  /* ── Auditoría ── */
+  const nBad = errs.filter(e => e.sev === "bad").length;
+  const nWarn = errs.filter(e => e.sev === "warn").length;
+  const nInfo = errs.filter(e => e.sev === "info").length;
+  const dups = errs.filter(e => e.cod === "DUPLICADO").length;
+  const resum = errs.filter(e => e.cod === "FILA_RESUMEN").length;
+  const sbRep = errs.filter(e => e.cod === "STANDBY_REPETIDO").length;
+
+  let h = "";
+  if (dups || resum || sbRep) {
+    h += `<div class="callout c"><strong>Efecto sobre los totales.</strong> `;
+    if (resum) h += `Hay <strong>${resum}</strong> fila(s) de resumen mezcladas con los datos. Si caen dentro del rango de una <code>SUMA()</code>, el total sale inflado. `;
+    if (dups) h += `Hay <strong>${dups}</strong> fila(s) duplicada(s) que inflan el conteo de turbinas y las horas. `;
+    if (sbRep) h += `El standby aparece repetido en <strong>${sbRep}</strong> jornada(s): sumar la columna cuenta esas horas varias veces. Suma cruda <code>${fmtHoras(met.sbCrudo)}</code> frente a suma por día <code>${fmtHoras(met.sbPorDia)}</code>.`;
+    h += `</div>`;
+  } else if (!errs.length) {
+    h += `<div class="callout"><strong>Sin hallazgos.</strong> Los datos pasaron todas las comprobaciones.</div>`;
+  }
+
+  const grupos = new Map();
+  for (const e of errs) { if (!grupos.has(e.cod)) grupos.set(e.cod, []); grupos.get(e.cod).push(e); }
+
+  h += `<h3 class="blk">Hallazgos por tipo</h3>`;
+  h += tabla([{ t: "Tipo" }, { t: "Casos", num: true }, { t: "Severidad" }, { t: "Ejemplo", wide: true }],
+    [...grupos.entries()].map(([cod, arr]) => [
+      `<code>${esc(cod)}</code>`, arr.length,
+      `<span class="chip ${arr[0].sev === "bad" ? "a" : arr[0].sev === "warn" ? "c" : "i"}">${arr[0].sev === "bad" ? "error" : arr[0].sev === "warn" ? "aviso" : "info"}</span>`,
+      esc(arr[0].det)
+    ]), { vacio: "No se encontró ningún problema." });
+
+  h += `<h3 class="blk">Detalle</h3>
+    <p class="note">La columna <em>Fila</em> es el número de fila en la planilla original, contando el encabezado.</p>`;
+  h += tabla([{ t: "Fila", num: true }, { t: "Severidad" }, { t: "Tipo" }, { t: "Detalle", wide: true }],
+    errs.map(e => [e.fila || "—",
+      `<span class="chip ${e.sev === "bad" ? "a" : e.sev === "warn" ? "c" : "i"}">${e.sev === "bad" ? "error" : e.sev === "warn" ? "aviso" : "info"}</span>`,
+      `<code>${esc(e.cod)}</code>`, esc(e.det)]), { vacio: "Sin hallazgos." });
+  $("#v-audit").innerHTML = h;
+
+  /* ── Avance ── */
+  const pctG = met.totWtg ? met.totZoom / met.totWtg : 0;
+  h = `<div class="callout"><strong>De dónde salen estos números.</strong> El total de turbinas cuenta
+    identificadores únicos por parque desde el detalle, no suma un bloque de resumen escrito a mano.
+    Por construcción, un parque repetido en el listado no puede duplicar el total.</div>`;
+  h += `<h3 class="blk">Por parque</h3>`;
+  h += tabla(
+    [{ t: "Parque" }, { t: "Turbinas", num: true }, { t: "Subidas", num: true }, { t: "Pendientes", num: true },
+     { t: "Avance" }, { t: "Reinsp.", num: true }, { t: "Standby", num: true },
+     { t: "Duración med.", num: true }, { t: "Primera" }, { t: "Última" }],
+    met.resumen.map(r => [
+      esc(r.parque), r.total, r.zoom,
+      r.pend ? `<span class="chip ${r.pend > 5 ? "a" : "c"}">${r.pend}</span>` : `<span class="chip o">0</span>`,
+      `<div style="display:flex;align-items:center;gap:9px"><div class="meter" style="flex:1"><i class="${r.pct === 1 ? "o" : r.pct > .6 ? "" : "a"}" style="width:${(r.pct * 100).toFixed(1)}%"></i></div><span style="font-family:var(--data);font-size:11px;min-width:32px">${(r.pct * 100).toFixed(0)}%</span></div>`,
+      r.reinsp ? `<span class="chip ${r.reinsp / r.total > .15 ? "c" : "i"}">${r.reinsp}</span>` : "0",
+      fmtHoras(r.standbyMin),
+      r.durMediana ? fmtHoras(r.durMediana) : "—",
+      fmtFecha(r.primera), fmtFecha(r.ultima)
+    ]).concat([Object.assign(
+      ["<strong>TOTAL</strong>", met.totWtg, met.totZoom, met.totPend,
+       `${(pctG * 100).toFixed(0)}%`, met.reinspecciones, fmtHoras(met.totStandby),
+       met.durMediana ? fmtHoras(met.durMediana) : "—", "", ""], { _cls: "tot" })]));
+
+  if (met.reinspecciones) {
+    h += `<div class="callout c" style="margin-top:16px"><strong>Reinspección.</strong>
+      ${met.reinspecciones} turbina(s) con más de una fecha, es decir
+      <strong>${(met.reinspecciones / met.totWtg * 100).toFixed(0)}%</strong> del parque volado dos veces.
+      Los vuelos reales son <strong>${met.vuelos}</strong>, no ${met.totWtg}. Cualquier promedio de
+      productividad que divida por turbinas y no por vuelos subestima el trabajo hecho. No hay columna
+      que registre el motivo de la repetición: sin eso no se puede saber si es clima, criterio de
+      aceptación o falla de captura.</div>`;
+  }
+
+  if (met.durN) {
+    h += `<h3 class="blk">Duración de inspección</h3>
+      <p class="note">Derivada de las horas de ingreso y salida de turbina. La planilla no calcula esta
+      columna, aunque tiene los datos para hacerlo. Mediana sobre ${met.durN} inspecciones con horario completo.</p>
+      <div class="callout"><strong>${fmtHoras(met.durMediana)} h</strong> por turbina, mediana.</div>`;
+  }
+  $("#v-avance").innerHTML = h;
+
+  /* ── Subidas ── */
+  h = `<div class="callout"><strong>La cadena tiene cuatro estaciones y tres relojes.</strong>
+    <span class="flow">INSPECCIÓN ──t1──▸ APP DE CAPTURA ──t2──▸ PLATAFORMA ──t3──▸ REPORTE
+  en terreno         del proveedor        del proveedor       publicado
+
+  t1  captura           t2  subida y proceso      t3  SLA del proveedor, ${opt.sla} días
+      responsabilidad propia                          corre desde el cierre del sitio</span>
+    El compromiso del proveedor vive en t3 y arranca cuando el <em>sitio completo</em> terminó de subir.
+    La planilla mide t1 + t2 y lo rotula con el nombre del proveedor. Es tiempo propio con etiqueta ajena.</div>`;
+
+  h += `<h3 class="blk">Turbinas más atrasadas</h3>`;
+  const urg = [...met.buckets[3].wtg, ...met.buckets[2].wtg].sort((a, b) => b.dias - a.dias);
+  h += tabla([{ t: "Parque" }, { t: "Turbina" }, { t: "Inspeccionada" }, { t: "Días", num: true }, { t: "Estado" }],
+    urg.slice(0, 50).map(x => [esc(x.parque), `<code>${esc(x.wtg)}</code>`, fmtFecha(x.fecha), x.dias,
+      x.dias >= opt.sla ? `<span class="chip a">vencida</span>` : `<span class="chip c">por vencer</span>`]),
+    { vacio: "Nada pendiente por más de 8 días." });
+
+  if (met.lotes.length) {
+    h += `<h3 class="blk">Lotes de subida</h3>
+      <p class="note">Las turbinas suben en lote: varias comparten la misma fecha de plataforma. Medir la
+      latencia turbina por turbina infla el número con los días de campaña, porque ninguna turbina puede
+      subir antes que el lote completo. La latencia real se cuenta desde la última inspección incluida.</p>`;
+    h += tabla(
+      [{ t: "Parque" }, { t: "Fecha del lote" }, { t: "Turbinas", num: true },
+       { t: "Campaña" }, { t: "Duración campaña", num: true }, { t: "Latencia real", num: true },
+       { t: "Lectura por turbina", num: true }],
+      met.lotes.map(l => [
+        esc(l.parque), fmtFecha(l.fecha), l.n,
+        l.primera ? `${fmtFecha(l.primera)} → ${fmtFecha(l.ultima)}` : "—",
+        l.campana == null ? "—" : `${l.campana} d`,
+        l.latencia == null ? "—"
+          : (l.latencia > opt.sla ? `<span class="chip a">${l.latencia} d</span>`
+            : l.latencia > opt.sla - opt.warn ? `<span class="chip c">${l.latencia} d</span>`
+            : `<span class="chip o">${l.latencia} d</span>`),
+        (l.campana != null && l.latencia != null)
+          ? `<span style="color:var(--faint)">${l.campana + l.latencia} d</span>` : "—"
+      ]));
+    h += `<p class="note">La última columna es lo que hoy calcula la planilla para la turbina más antigua
+      del lote. La diferencia con la latencia real es la duración de la campaña, que no es tiempo de subida.</p>`;
+  }
+
+  h += `<h3 class="blk">Relojes por parque</h3>
+    <p class="note">Latencia de subida: días entre la última inspección del lote y su aparición en la
+    plataforma. SLA del proveedor: días entre el cierre del sitio y la publicación del reporte. Si la fecha
+    de reporte no se registra en la planilla, el SLA no se puede medir — eso también es un hallazgo.</p>`;
+  h += tabla(
+    [{ t: "Parque" }, { t: "Lotes", num: true }, { t: "Latencia de subida", num: true },
+     { t: "Espera por turbina", num: true }, { t: "Sitio cerrado" }, { t: "Reporte" }, { t: "SLA proveedor", num: true }],
+    met.resumen.map(r => [
+      esc(r.parque),
+      r.lotes || "—",
+      r.latLote == null ? "—" : (r.latLote > opt.sla ? `<span class="chip a">${r.latLote} d</span>` : `<span class="chip o">${r.latLote} d</span>`),
+      r.relojAmax == null ? "—" : `<span style="color:var(--faint)">${r.relojAmax} d</span>`,
+      r.cierre ? fmtFecha(r.cierre) : `<span class="chip i">abierto</span>`,
+      r.reporte ? fmtFecha(r.reporte) : `<span class="chip i">no registrado</span>`,
+      r.relojB != null
+        ? (r.relojB > opt.sla ? `<span class="chip a">${r.relojB} d</span>` : `<span class="chip o">${r.relojB} d</span>`)
+        : (r.relojBCorriendo != null ? `<span class="chip c">${r.relojBCorriendo} d corriendo</span>` : "—")
+    ]));
+  $("#v-subidas").innerHTML = h;
+
+  /* ── Standby ── */
+  const totC = met.listaCausas.reduce((s, c) => s + c.min, 0);
+  const sinCl = met.listaCausas.find(c => c.cod === "OTRO");
+  h = `<div class="callout"><strong>Cómo se obtiene.</strong> Las causas se deducen del texto libre de
+    observaciones con reglas de coincidencia, sin cambiar cómo se escribe hoy. Cuando la columna de standby
+    viene vacía, se extraen los rangos horarios del propio texto (<code>09:00HS A 11:30HS</code> → 2:30 h).
+    Para dejar de estimar, la solución de fondo es una lista desplegable de causas en la planilla.</div>`;
+
+  if (met.sbCrudo !== met.sbPorDia) {
+    h += `<div class="callout c"><strong>Doble conteo de horas.</strong> Suma cruda de la columna
+      <code>${fmtHoras(met.sbCrudo)}</code> frente a suma por jornada <code>${fmtHoras(met.sbPorDia)}</code>,
+      una diferencia de <strong>${fmtHoras(met.sbCrudo - met.sbPorDia)}</strong>. El standby es un atributo
+      del día, pero se anota repetido en cada turbina de esa jornada.</div>`;
+  }
+
+  const maxC = Math.max(1, ...met.listaCausas.map(c => c.min));
+  h += `<h3 class="blk">Horas por causa</h3>`;
+  h += tabla([{ t: "Causa" }, { t: "Horas", num: true }, { t: "%", num: true }, { t: "Episodios", num: true }, { t: "" }],
+    met.listaCausas.map(c => [
+      (c.cod === "OTRO" ? `<span class="chip c">${esc(c.etq)}</span>` : esc(c.etq)) +
+        (c.nota ? ` <span style="color:var(--faint);font-size:11.5px">${esc(c.nota)}</span>` : ""),
+      fmtHoras(c.min), `${(c.min / (totC || 1) * 100).toFixed(1)}%`, c.n,
+      `<div class="meter" style="width:160px"><i class="${c.cod === "OTRO" ? "c" : ""}" style="width:${(c.min / maxC * 100).toFixed(0)}%"></i></div>`
+    ]), { vacio: "No se registró standby." });
+
+  const noCl = filas.filter(f => f.standbyMin > 0 && (!f.causa || f.causa.cod === "OTRO") && f.obs);
+  if (noCl.length) {
+    h += `<h3 class="blk">Textos sin clasificar</h3>
+      <p class="note">Si algo se repite aquí, conviene agregarlo al catálogo de causas.</p>`;
+    h += tabla([{ t: "Fila", num: true }, { t: "Parque" }, { t: "Horas", num: true }, { t: "Texto", wide: true }],
+      noCl.slice(0, 30).map(f => [f.nFila, esc(f.parque), fmtHoras(f.standbyMin), esc(f.obs)]));
+  }
+  $("#v-standby").innerHTML = h;
+
+  /* ── Equipos ── */
+  $("#v-equipos").innerHTML = met.listaEquipos.length
+    ? `<p class="note">Los días contados son jornadas con al menos un registro, no días calendario en sitio.
+       El ratio de turbinas por día sirve para comparar contextos, no como meta individual: un equipo con
+       más standby por clima no rinde menos.</p>` +
+      tabla([{ t: "Equipo" }, { t: "Turbinas", num: true }, { t: "Jornadas", num: true },
+             { t: "Turbinas / día", num: true }, { t: "Duración med.", num: true }, { t: "Standby", num: true }, { t: "Parques", wide: true }],
+        met.listaEquipos.map(e => [esc(e.equipo), e.wtg, e.dias, e.ratio.toFixed(2),
+          e.durMediana ? fmtHoras(e.durMediana) : "—", fmtHoras(e.standbyMin), esc(e.parques.join(", "))]))
+    : `<div class="blank">No se mapeó una columna de equipo o responsable.</div>`;
+
+  /* ── Informe ── */
+  const txt = informe();
+  $("#v-informe").innerHTML =
+    `<p class="note">Texto listo para pegar en un correo o mensaje. Contiene los hallazgos y los números
+     corregidos, no la planilla.</p>
+     <div class="row" style="margin-top:0;margin-bottom:13px">
+       <button class="go" id="btnCopy">Copiar</button>
+       <button id="btnDl">Descargar .md</button>
+       <button id="btnCsv">Hallazgos .csv</button>
+       <span class="stat-line" id="copyMsg"></span>
+     </div>
+     <pre class="report">${esc(txt)}</pre>`;
+
+  $("#btnCopy").onclick = async () => {
+    try { await navigator.clipboard.writeText(txt); $("#copyMsg").textContent = "Copiado al portapapeles."; }
+    catch { $("#copyMsg").textContent = "No se pudo copiar. Selecciona el texto y usa Ctrl+C."; }
+    setTimeout(() => { $("#copyMsg").textContent = ""; }, 2600);
+  };
+  $("#btnDl").onclick = () => bajar("auditoria-inspecciones.md", txt, "text/markdown");
+  $("#btnCsv").onclick = () => bajar("hallazgos.csv", "﻿" + ["fila,severidad,tipo,detalle"]
+    .concat(errs.map(e => [e.fila, e.sev, e.cod, `"${String(e.det).replace(/"/g, '""')}"`].join(",")))
+    .join("\n"), "text/csv");
+
+  const cAud = $("#tab-audit .cnt"), cSub = $("#tab-subidas .cnt");
+  cAud.textContent = errs.length; cAud.className = "cnt" + (nBad ? " a" : "");
+  cSub.textContent = met.totPend; cSub.className = "cnt" + (venc ? " a" : "");
+}
+
+function bajar(nombre, contenido, mime) {
+  const a = document.createElement("a");
+  const url = URL.createObjectURL(new Blob([contenido], { type: mime + ";charset=utf-8" }));
+  a.href = url; a.download = nombre; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   9. INFORME
+   ═══════════════════════════════════════════════════════════════════ */
+
+function informe() {
+  const { errs, met, opt } = ESTADO;
+  const L = [];
+  const nBad = errs.filter(e => e.sev === "bad").length;
+  const nWarn = errs.filter(e => e.sev === "warn").length;
+
+  L.push(`# Auditoría de datos de inspección`);
+  L.push(`Generado el ${fmtFecha(hoy())} · ${met.eventos} filas leídas · ${met.totWtg} turbinas únicas`);
+  L.push(``, `## Resumen`, ``);
+  L.push(`| Métrica | Valor |`, `|---|---|`);
+  L.push(`| Turbinas únicas | ${met.totWtg} |`);
+  L.push(`| Vuelos reales (con reinspección) | ${met.vuelos} |`);
+  if (met.reinspecciones) {
+    L.push(`| Reinspecciones | ${met.reinspecciones} (${(met.reinspecciones / met.totWtg * 100).toFixed(0)}%) |`);
+  }
+  L.push(`| En plataforma | ${met.totZoom} |`);
+  L.push(`| Pendientes de subir | ${met.totPend} |`);
+  L.push(`| Vencidas (${opt.sla}+ días) | ${met.buckets[3].wtg.length} |`);
+  L.push(`| Por vencer (8–${opt.sla - 1} días) | ${met.buckets[2].wtg.length} |`);
+  L.push(`| Standby total | ${fmtHoras(met.totStandby)} h |`);
+  if (met.sbCrudo !== met.sbPorDia) {
+    L.push(`| Standby, suma cruda de la columna | ${fmtHoras(met.sbCrudo)} h |`);
+    L.push(`| Standby, suma por jornada | ${fmtHoras(met.sbPorDia)} h |`);
+  }
+  if (met.durMediana) L.push(`| Duración mediana de inspección | ${fmtHoras(met.durMediana)} h |`);
+  L.push(`| Errores de datos | ${nBad} |`);
+  L.push(`| Advertencias | ${nWarn} |`);
+  L.push(``);
+
+  if (nBad + nWarn > 0) {
+    L.push(`## Hallazgos`, ``);
+    const g = new Map();
+    for (const e of errs) { if (!g.has(e.cod)) g.set(e.cod, []); g.get(e.cod).push(e); }
+    for (const [cod, arr] of g) {
+      if (arr[0].sev === "info" && cod !== "FILA_RESUMEN") continue;
+      L.push(`### ${cod} — ${arr.length} caso(s)`);
+      for (const e of arr.slice(0, 8)) L.push(`- Fila ${e.fila || "?"}: ${e.det}`);
+      if (arr.length > 8) L.push(`- … y ${arr.length - 8} más`);
+      L.push(``);
+    }
+  }
+
+  L.push(`## Avance por parque`, ``);
+  L.push(`| Parque | Turbinas | En plataforma | Pendientes | % | Standby |`);
+  L.push(`|---|---:|---:|---:|---:|---:|`);
+  for (const r of met.resumen) {
+    L.push(`| ${r.parque} | ${r.total} | ${r.zoom} | ${r.pend} | ${(r.pct * 100).toFixed(0)}% | ${fmtHoras(r.standbyMin)} |`);
+  }
+  L.push(`| **TOTAL** | **${met.totWtg}** | **${met.totZoom}** | **${met.totPend}** | **${met.totWtg ? (met.totZoom / met.totWtg * 100).toFixed(0) : 0}%** | **${fmtHoras(met.totStandby)}** |`);
+  L.push(``);
+
+  L.push(`## Antigüedad de lo pendiente`, ``);
+  L.push(`| Antigüedad | Turbinas | Parques |`, `|---|---:|---|`);
+  for (const b of met.buckets) {
+    L.push(`| ${b.etq} | ${b.wtg.length} | ${[...new Set(b.wtg.map(x => x.parque))].join(", ") || "—"} |`);
+  }
+  L.push(``);
+
+  if (met.lotes.length) {
+    L.push(`## Lotes de subida`, ``);
+    L.push(`Las turbinas suben en lote. Medir la latencia turbina por turbina suma los días de campaña,`);
+    L.push(`porque ninguna turbina puede subir antes que el lote completo.`);
+    L.push(``);
+    L.push(`| Parque | Fecha del lote | Turbinas | Campaña | Latencia real | Lectura por turbina |`);
+    L.push(`|---|---|---:|---:|---:|---:|`);
+    for (const l of met.lotes) {
+      L.push(`| ${l.parque} | ${fmtFecha(l.fecha)} | ${l.n} | ${l.campana == null ? "—" : l.campana + " d"} | ${l.latencia == null ? "—" : l.latencia + " d"} | ${(l.campana != null && l.latencia != null) ? (l.campana + l.latencia) + " d" : "—"} |`);
+    }
+    L.push(``);
+  }
+
+  L.push(`## Separación de relojes`, ``);
+  L.push(`La cadena tiene cuatro estaciones: inspección → app de captura → plataforma → reporte.`);
+  L.push(`Latencia de subida = última inspección del lote → fecha del lote (responsabilidad interna).`);
+  L.push(`SLA del proveedor = cierre del sitio → publicación del reporte (${opt.sla} días).`);
+  L.push(``);
+  L.push(`| Parque | Lotes | Latencia de subida | Espera por turbina | Sitio cerrado | Reporte | SLA proveedor |`);
+  L.push(`|---|---:|---:|---:|---|---|---:|`);
+  for (const r of met.resumen) {
+    L.push(`| ${r.parque} | ${r.lotes || "—"} | ${r.latLote == null ? "—" : r.latLote + " d"} | ${r.relojAmax == null ? "—" : r.relojAmax + " d"} | ${r.cierre ? fmtFecha(r.cierre) : "abierto"} | ${r.reporte ? fmtFecha(r.reporte) : "no registrado"} | ${r.relojB != null ? r.relojB + " d" : (r.relojBCorriendo != null ? r.relojBCorriendo + " d corriendo" : "—")} |`);
+  }
+  L.push(``);
+
+  if (met.listaCausas.length) {
+    L.push(`## Standby por causa`, ``);
+    const tot = met.listaCausas.reduce((s, c) => s + c.min, 0);
+    L.push(`| Causa | Horas | % | Episodios |`, `|---|---:|---:|---:|`);
+    for (const c of met.listaCausas) {
+      L.push(`| ${c.etq} | ${fmtHoras(c.min)} | ${(c.min / (tot || 1) * 100).toFixed(1)}% | ${c.n} |`);
+    }
+    L.push(``);
+  }
+
+  L.push(`---`);
+  L.push(`Calculado desde el detalle fila por fila. Los totales cuentan identificadores únicos de turbina`);
+  L.push(`por parque, así que un parque repetido en el listado no puede duplicar el total.`);
+  return L.join("\n");
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   10. INTERFAZ
+   ═══════════════════════════════════════════════════════════════════ */
+
+const TABS = [
+  { id: "audit",   etq: "Auditoría", cnt: true },
+  { id: "avance",  etq: "Avance" },
+  { id: "subidas", etq: "Subidas",   cnt: true },
+  { id: "standby", etq: "Standby" },
+  { id: "equipos", etq: "Equipos" },
+  { id: "informe", etq: "Informe" }
+];
+
+$("#tabs").innerHTML = TABS.map((t, i) =>
+  `<button id="tab-${t.id}" role="tab" aria-controls="v-${t.id}" aria-selected="${i === 0}"
+     data-v="${t.id}">${t.etq}${t.cnt ? '<span class="cnt">0</span>' : ""}</button>`).join("");
+
+$("#tabs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll('#tabs button').forEach(x => x.setAttribute("aria-selected", String(x === b)));
+  document.querySelectorAll(".view").forEach(x => { x.hidden = x.id !== "v-" + b.dataset.v; });
+});
+
+let TABLA = null;
+
+function leerOpciones() {
+  return {
+    dayFirst: $("#optDayFirst").checked,
+    sla: Math.max(2, parseInt($("#optSla").value, 10) || 14),
+    warn: Math.max(1, parseInt($("#optWarn").value, 10) || 4),
+    excluirResumen: $("#optExcludeSummary").checked,
+    standbyDia: $("#optStandbyDia").checked
+  };
+}
+
+function pintarMapeo(headers, map) {
+  $("#mapGrid").innerHTML = CAMPOS.map(c => {
+    const sel = map[c.id];
+    const cls = sel != null ? "auto" : (c.req ? "missing" : "");
+    const ops = [`<option value="">— sin usar —</option>`].concat(
+      headers.map((h, i) => `<option value="${i}" ${sel === i ? "selected" : ""}>${esc(h)}</option>`)).join("");
+    return `<div class="mapfield">
+      <label for="m-${c.id}">${esc(c.etq)}${c.req ? ' <span class="req">*</span>' : ""}</label>
+      <select id="m-${c.id}" data-c="${c.id}" class="${cls}">${ops}</select></div>`;
+  }).join("");
+}
+// Delegado una sola vez: el contenido de #mapGrid se reemplaza en cada carga.
+$("#mapGrid").addEventListener("change", recalcular);
+
+function mapeoActual() {
+  const m = {};
+  for (const c of CAMPOS) {
+    const el = $("#m-" + c.id);
+    if (el && el.value !== "") m[c.id] = +el.value;
+  }
+  return m;
+}
+
+function recalcular() {
+  if (!TABLA) return;
+  const opt = leerOpciones();
+  const map = mapeoActual();
+
+  if (map.parque == null || map.wtg == null) {
+    $("#stepOut").hidden = true;
+    $("#parseInfo").textContent = "Faltan columnas obligatorias: parque y turbina.";
+    return;
+  }
+
+  const { filas, excluidas, ambiguas } = construir(TABLA.rows, TABLA.headers, map, opt);
+  const errs = validar(filas, excluidas, ambiguas, opt);
+  const met = metricas(filas, opt);
+  ESTADO = { filas, errs, met, opt };
+
+  $("#stepOut").hidden = false;
+  render();
+  try { localStorage.setItem("tablero-map", JSON.stringify(map)); } catch (e) { /* modo privado */ }
+}
+
+function cargar(texto) {
+  const t = String(texto || "").replace(/^﻿/, "");
+  if (!t.trim()) { $("#parseInfo").textContent = "No hay nada que leer."; return; }
+
+  const delim = sniffDelim(t);
+  const grid = parseDelimited(t, delim);
+  if (grid.length < 2) {
+    $("#parseInfo").textContent = "Se necesita una fila de encabezados y al menos una de datos.";
+    return;
+  }
+
+  // El encabezado es la primera fila con más celdas llenas: tolera títulos sueltos arriba.
+  let hIdx = 0, mejor = -1;
+  for (let i = 0; i < Math.min(8, grid.length); i++) {
+    const n = grid[i].filter(v => String(v).trim()).length;
+    if (n > mejor) { mejor = n; hIdx = i; }
+  }
+  const headers = grid[hIdx].map((h, i) => String(h).trim() || `col ${i + 1}`);
+  const rows = grid.slice(hIdx + 1);
+
+  TABLA = { headers, rows };
+  let map = autoMap(headers);
+  try {
+    const g = JSON.parse(localStorage.getItem("tablero-map") || "null");
+    if (g && Object.values(g).every(v => v < headers.length)) map = Object.assign(map, g);
+  } catch (e) { /* ignorar */ }
+
+  pintarMapeo(headers, map);
+  $("#stepMap").hidden = false;
+  const nom = { "\t": "tabulaciones", ",": "comas", ";": "punto y coma" }[delim];
+  $("#parseInfo").textContent = `${rows.length} filas · ${headers.length} columnas · separado por ${nom}`;
+  recalcular();
+}
+
+$("#btnParse").onclick = () => cargar($("#raw").value);
+$("#btnClear").onclick = () => {
+  $("#raw").value = ""; TABLA = null; ESTADO = null;
+  $("#stepMap").hidden = true; $("#stepOut").hidden = true; $("#parseInfo").textContent = "";
+  $("#raw").focus();
+};
+$("#file").onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { $("#raw").value = r.result; cargar(r.result); };
+  r.readAsText(f, "utf-8");
+};
+["optDayFirst", "optSla", "optWarn", "optExcludeSummary", "optStandbyDia"].forEach(id => {
+  $("#" + id).addEventListener("change", recalcular);
+  $("#" + id).addEventListener("input", recalcular);
+});
+document.querySelector('label[for="file"]').addEventListener("keydown", e => {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#file").click(); }
+});
+
+const ta = $("#raw");
+ta.addEventListener("paste", () => setTimeout(() => cargar(ta.value), 0));
+["dragenter", "dragover"].forEach(ev => ta.addEventListener(ev, e => { e.preventDefault(); ta.classList.add("drag"); }));
+["dragleave", "drop"].forEach(ev => ta.addEventListener(ev, e => { e.preventDefault(); ta.classList.remove("drag"); }));
+ta.addEventListener("drop", e => {
+  const f = e.dataTransfer.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { ta.value = r.result; cargar(r.result); };
+  r.readAsText(f, "utf-8");
+});
+
+/* Tema */
+const raiz = document.documentElement;
+try {
+  const g = localStorage.getItem("tablero-tema");
+  if (g) raiz.setAttribute("data-theme", g);
+} catch (e) { /* ignorar */ }
+$("#theme").onclick = () => {
+  const actual = raiz.getAttribute("data-theme")
+    || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  const nuevo = actual === "dark" ? "light" : "dark";
+  raiz.setAttribute("data-theme", nuevo);
+  try { localStorage.setItem("tablero-tema", nuevo); } catch (e) { /* ignorar */ }
+  if (ESTADO) pintarRegla();
+};
+
+/* ═══════════════════════════════════════════════════════════════════
+   11. DATOS DE EJEMPLO — nombres ficticios, estructura real
+   ═══════════════════════════════════════════════════════════════════ */
+
+$("#btnDemo").onclick = () => {
+  const H = hoy();
+  const dm = n => fmtFecha(new Date(H.getTime() - n * DIA_MS));
+  const L = ["Parque\tNombre WTG\tFecha de Inspección\tZoomable\tFecha Reporte\tIngreso WTG\tSalida WTG\tStand by\tEquipo\tObservaciones"];
+  const add = (p, w, di, dz, dr, hi, ho, sb, eq, ob) =>
+    L.push([p, w, dm(di), dz == null ? "" : dm(dz), dr == null ? "" : dm(dr), hi, ho, sb, eq, ob].join("\t"));
+
+  // Sitio cerrado, reporte dentro del plazo
+  for (let i = 1; i <= 8; i++) add("PE Norte", "WTG " + i, 46 - i, 34, 22, "09:2" + (i % 6), "10:1" + (i % 6), "0:00", "Equipo 1", "");
+  // Sitio cerrado, reporte atrasado del proveedor
+  for (let i = 1; i <= 6; i++) add("PE Cordillera", "WTG " + i, 40 - i, 30, 6, "08:5" + (i % 6), "09:4" + (i % 6), "0:00", "Equipo 1", "");
+  // Subida muy atrasada: reloj A, no del proveedor
+  for (let i = 1; i <= 7; i++) add("PE Valle", "WTG " + i, 38 - i, 4, null, "10:0" + (i % 6), "11:0" + (i % 6), "0:00", "Equipo 2", "");
+  // Pendientes con distintas antigüedades
+  add("PE Costa", "WTG 1", 19, null, null, "12:20", "13:05", "3:20", "Equipo 2", "STANDBY POR VIENTO ALTO 09:00HS A 12:20HS");
+  add("PE Costa", "WTG 2", 17, null, null, "08:40", "09:35", "0:00", "Equipo 2", "");
+  add("PE Costa", "WTG 3", 16, null, null, "10:10", "11:00", "2:00", "Equipo 2", "Niebla sin STOP");
+  add("PE Costa", "WTG 4", 11, null, null, "09:05", "09:55", "0:00", "Equipo 2", "");
+  add("PE Costa", "WTG 5",  9, null, null, "13:30", "14:20", "4:25", "Equipo 2", "STANDBY POR TORMENTA ELECTRICA");
+  add("PE Costa", "WTG 6",  9, null, null, "14:30", "15:15", "4:25", "Equipo 2", "STANDBY POR TORMENTA ELECTRICA");
+  add("PE Costa", "WTG 7",  9, null, null, "15:20", "16:05", "4:25", "Equipo 2", "STANDBY POR TORMENTA ELECTRICA");
+  add("PE Costa", "WTG 8",  5, null, null, "08:15", "09:00", "0:00", "Equipo 2", "");
+  add("PE Costa", "WTG 9",  2, null, null, "08:20", "09:10", "1:30", "Equipo 2", "STANBY POR RENOVACION GWO");
+  add("PE Costa", "WTG 10", 1, null, null, "09:15", "10:00", "0:00", "Equipo 2", "");
+  // Problemas plantados a propósito
+  add("PE Costa", "WTG 5",  9, null, null, "13:30", "14:20", "4:25", "Equipo 2", "STANDBY POR TORMENTA ELECTRICA");
+  add("PE Valle", "WTG 3", 12,   20, null, "10:00", "10:50", "0:00", "Equipo 2", "");
+  add("PE Valle", "WTG 9",  6, null, null, "11:00", "11:45", "5:10", "Equipo 2", "esperando confirmacion de la sala");
+  add("PE Sur",   "WTG 1",  8, null, null, "09:00", "09:45", "0:00", "Equipo 1", "SE CANCELO INSPECCION POR PROBLEMAS EN ELEVADOR");
+  add("PE Sur",   "WTG 2",  7, null, null, "10:30", "11:20", "3:00", "Equipo 1", "STANDBY EN MAQUINA POR BAJO VIENTO PARA BLOQUEO HIDRAULICO");
+  add("PE Sur",   "WTG 3",  3, null, null, "08:45", "09:30", "0:00", "Equipo 1", "");
+  L.push(["TOTAL", "", "", "", "", "", "", "", "", ""].join("\t"));
+
+  ta.value = L.join("\n");
+  cargar(ta.value);
+};
+</script>
+</body>
+</html>
