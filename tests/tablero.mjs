@@ -63,7 +63,7 @@ src += `
 globalThis.__T = {
   parseDelimited, sniffDelim, autoMap, construir, validar, metricas,
   parseFecha, parseDur, clasificar, minutosDelTexto, normWtg, expandirListaWtg, informe, informeHtml, tabla, huellaDe,
-  serializarReglasCausa, parsearReglasCausa,
+  serializarReglasCausa, parsearReglasCausa, chispa, estimarCampana,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
@@ -418,6 +418,24 @@ eq("vacio", T.expandirListaWtg("").length, 0);
   const c = T.construir(rows, headers, map, { dayFirst: true, excluirResumen: true, standbyDia: true });
   eq("tres filas lógicas desde una celda", c.filas.length, 3);
   eq("wtg normalizados", c.filas.map(f => f.wtg).join(","), "WTG-05,WTG-06,WTG-10");
+}
+
+console.log("— micrográfico de antigüedad (chispa) —");
+{
+  const svg = T.chispa([2, 5, 14, 20], 14, 96);
+  eq("devuelve SVG", /<svg/.test(svg), true);
+  eq("línea de SLA", /stroke-dasharray/.test(svg), true);
+  eq("aria con conteo", /4 pendientes/.test(svg), true);
+  eq("marca la más antigua", /20 días/.test(svg), true);
+  eq("vacío es guion", /—/.test(T.chispa([], 14)), true);
+}
+console.log("— estimador de campaña —");
+{
+  const r = { inicial: 2, regimen: 4, mejorDia: 5, tasaPerdida: 0.2 };
+  const e = T.estimarCampana(20, r);
+  eq("estima productivas", e && e.productivas > 0, true);
+  eq("calendario ≥ productivas", e && e.calendario >= e.productivas, true);
+  eq("sin n no estima", T.estimarCampana(0, r), null);
 }
 
 console.log("— informe en markdown —");

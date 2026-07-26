@@ -48,15 +48,25 @@ button { background: var(--panel); color: var(--text); border: 1px solid var(--r
   border-radius: 3px; padding: 8px 14px; font: inherit; font-size: 13px; cursor: pointer; }
 button.go { background: var(--beam); border-color: var(--beam); color: #04070B; font-weight: 650; }
 .firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 20px; }
-.firmas .caja { border-top: 1px solid var(--rule); padding-top: 10px; min-height: 64px; }
+@media (max-width: 560px) { .firmas { grid-template-columns: 1fr; } }
+.firmas .caja { border: 1px solid var(--rule); border-radius: 3px; padding: 10px 12px;
+  background: var(--panel); }
 .firmas .caja span { font-family: var(--data); font-size: 10px; color: var(--faint);
-  letter-spacing: .1em; text-transform: uppercase; }
+  letter-spacing: .1em; text-transform: uppercase; display: block; margin-bottom: 8px; }
+.firmas canvas {
+  display: block; width: 100%; height: 110px; touch-action: none; cursor: crosshair;
+  background: color-mix(in srgb, var(--ink) 40%, var(--panel));
+  border: 1px dashed var(--rule); border-radius: 2px;
+}
+.firmas .tools { display: flex; gap: 6px; margin-top: 8px; }
+.firmas .tools button { padding: 4px 10px; font-size: 12px; }
 .foot { margin-top: 24px; font-family: var(--data); font-size: 11px; color: var(--faint); }
 @media print {
   body { background: #fff; color: #000; padding: 0; }
   .rail a, .acciones, .no-print { display: none !important; }
   .sec, .campo input, .campo select { border-color: #bbb; background: #fff; }
   .item { break-inside: avoid; }
+  .firmas canvas { border-color: #999; background: #fff; }
 }
 </style>
 </head>
@@ -82,15 +92,25 @@ button.go { background: var(--beam); border-color: var(--beam); color: #04070B; 
 
   <div class="acciones no-print">
     <button class="go" id="btnPrint">Imprimir / PDF</button>
+    <button id="btnPng" title="PNG con el estado de las casillas y las firmas, sin servidor">Exportar PNG</button>
     <button id="btnGuardar">Guardar en este navegador</button>
     <button id="btnLimpiar">Limpiar marcas</button>
   </div>
 
   <div class="firmas">
-    <div class="caja"><span>Piloto / responsable de vuelo</span></div>
-    <div class="caja"><span>Observador / seguridad</span></div>
+    <div class="caja">
+      <span>Piloto / responsable de vuelo</span>
+      <canvas id="firmaPiloto" width="480" height="140" aria-label="Firma del piloto"></canvas>
+      <div class="tools no-print"><button type="button" data-clear="firmaPiloto">Borrar firma</button></div>
+    </div>
+    <div class="caja">
+      <span>Observador / seguridad</span>
+      <canvas id="firmaObs" width="480" height="140" aria-label="Firma del observador"></canvas>
+      <div class="tools no-print"><button type="button" data-clear="firmaObs">Borrar firma</button></div>
+    </div>
   </div>
-  <p class="foot">Checklist de demostración · no sustituye el manual del operador ni la normativa DGAC/ANAC. Datos solo en este equipo.</p>
+  <p class="foot">Checklist de demostración · no sustituye el manual del operador ni la normativa DGAC/ANAC.
+    Firmas y marcas se guardan solo en este navegador. Exportar PNG no sube nada a un servidor.</p>
 </div>
 <script>
 "use strict";
@@ -138,6 +158,67 @@ const SECCIONES = [
 
 const $ = s => document.querySelector(s);
 const KEY = "checklist-prevuelo-v1";
+const FIRMAS = ["firmaPiloto", "firmaObs"];
+
+/* ── Canvas de firma: trazo libre, sin librerías ───────────── */
+function setupFirma(id) {
+  const c = document.getElementById(id);
+  if (!c) return;
+  const ctx = c.getContext("2d");
+  let dibujando = false;
+
+  function pos(e) {
+    const r = c.getBoundingClientRect();
+    const sx = c.width / r.width, sy = c.height / r.height;
+    const src = e.touches && e.touches[0] ? e.touches[0] : e;
+    return { x: (src.clientX - r.left) * sx, y: (src.clientY - r.top) * sy };
+  }
+  function start(e) {
+    e.preventDefault();
+    dibujando = true;
+    const p = pos(e);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+  }
+  function move(e) {
+    if (!dibujando) return;
+    e.preventDefault();
+    const p = pos(e);
+    ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--text").trim() || "#DDE6F0";
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+  }
+  function end() {
+    if (!dibujando) return;
+    dibujando = false;
+    persistir();
+  }
+  c.addEventListener("pointerdown", start);
+  c.addEventListener("pointermove", move);
+  c.addEventListener("pointerup", end);
+  c.addEventListener("pointerleave", end);
+  c.addEventListener("pointercancel", end);
+}
+
+function limpiarFirma(id) {
+  const c = document.getElementById(id);
+  if (!c) return;
+  c.getContext("2d").clearRect(0, 0, c.width, c.height);
+  persistir();
+}
+
+function firmaVacia(id) {
+  const c = document.getElementById(id);
+  if (!c) return true;
+  const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 8) return false;
+  return true;
+}
 
 function pintar() {
   let n = 0, html = "";
@@ -156,6 +237,10 @@ function pintar() {
   $("#listas").innerHTML = html;
   $("#tot").textContent = String(n);
   $("#listas").addEventListener("change", () => { contar(); persistir(); });
+  FIRMAS.forEach(setupFirma);
+  document.querySelectorAll("[data-clear]").forEach(b => {
+    b.onclick = () => limpiarFirma(b.getAttribute("data-clear"));
+  });
   cargar();
   contar();
 }
@@ -170,14 +255,19 @@ function contar() {
 function estado() {
   const checks = {};
   document.querySelectorAll("#listas input[type=checkbox]").forEach(b => { checks[b.dataset.k] = b.checked; });
+  const firmas = {};
+  FIRMAS.forEach(id => {
+    const c = document.getElementById(id);
+    if (c && !firmaVacia(id)) firmas[id] = c.toDataURL("image/png");
+  });
   return {
     parque: $("#parque").value, fecha: $("#fecha").value,
-    equipo: $("#equipo").value, drone: $("#drone").value, checks
+    equipo: $("#equipo").value, drone: $("#drone").value, checks, firmas
   };
 }
 
 function persistir() {
-  try { localStorage.setItem(KEY, JSON.stringify(estado())); } catch (e) { /* privado */ }
+  try { localStorage.setItem(KEY, JSON.stringify(estado())); } catch (e) { /* privado o cuota */ }
 }
 
 function cargar() {
@@ -198,15 +288,143 @@ function cargar() {
       if (el) el.checked = !!g.checks[k];
     });
   }
+  if (g.firmas) {
+    FIRMAS.forEach(id => {
+      const data = g.firmas[id];
+      if (!data) return;
+      const c = document.getElementById(id);
+      if (!c) return;
+      const img = new Image();
+      img.onload = () => {
+        const ctx = c.getContext("2d");
+        ctx.clearRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0);
+      };
+      img.src = data;
+    });
+  }
+}
+
+/**
+ * Compone un PNG legible del checklist + firmas sin librerías.
+ * Todo se dibuja en un canvas offscreen y se descarga por blob.
+ */
+function exportarPng() {
+  const boxes = [...document.querySelectorAll("#listas input[type=checkbox]")];
+  const on = boxes.filter(b => b.checked).length;
+  const W = 900;
+  const lineH = 22;
+  const pad = 36;
+  // Altura estimada: cabecera + secciones + firmas
+  let hEst = 160;
+  SECCIONES.forEach(s => { hEst += 36 + s.items.length * lineH; });
+  hEst += 220;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = hEst;
+  const ctx = c.getContext("2d");
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  ctx.fillStyle = dark ? "#0A0E13" : "#F4F6F8";
+  ctx.fillRect(0, 0, W, hEst);
+  const text = dark ? "#DDE6F0" : "#0C1218";
+  const muted = dark ? "#8093A6" : "#536170";
+  const ok = dark ? "#32D296" : "#0E7A55";
+  const rule = dark ? "#2A3644" : "#CDD7E3";
+
+  let y = pad;
+  ctx.fillStyle = text;
+  ctx.font = "700 22px system-ui,Segoe UI,sans-serif";
+  ctx.fillText("Pre-vuelo · inspección de aerogeneradores", pad, y);
+  y += 28;
+  ctx.font = "13px system-ui,Segoe UI,sans-serif";
+  ctx.fillStyle = muted;
+  const meta = [
+    $("#parque").value && ("Parque: " + $("#parque").value),
+    $("#fecha").value && ("Fecha: " + $("#fecha").value),
+    $("#equipo").value && ("Equipo: " + $("#equipo").value),
+    $("#drone").value && ("Drone: " + $("#drone").value)
+  ].filter(Boolean).join(" · ") || "Sin metadatos rellenados";
+  ctx.fillText(meta, pad, y);
+  y += 20;
+  ctx.fillText(`Completado: ${on} / ${boxes.length}`, pad, y);
+  y += 28;
+
+  SECCIONES.forEach((sec, si) => {
+    ctx.fillStyle = muted;
+    ctx.font = "600 11px ui-monospace,Consolas,monospace";
+    ctx.fillText(sec.t.toUpperCase(), pad, y);
+    y += 8;
+    ctx.strokeStyle = rule;
+    ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
+    y += 18;
+    sec.items.forEach((txt, ii) => {
+      const id = `c-${si}-${ii}`;
+      const el = document.getElementById(id);
+      const checked = el && el.checked;
+      // casilla
+      ctx.strokeStyle = rule;
+      ctx.strokeRect(pad, y - 11, 12, 12);
+      if (checked) {
+        ctx.fillStyle = ok;
+        ctx.fillRect(pad + 2, y - 9, 8, 8);
+      }
+      ctx.fillStyle = text;
+      ctx.font = "13.5px system-ui,Segoe UI,sans-serif";
+      ctx.fillText(txt, pad + 22, y);
+      y += lineH;
+    });
+    y += 10;
+  });
+
+  y += 8;
+  ctx.fillStyle = muted;
+  ctx.font = "600 11px ui-monospace,Consolas,monospace";
+  ctx.fillText("FIRMAS", pad, y);
+  y += 12;
+
+  const half = (W - pad * 2 - 16) / 2;
+  FIRMAS.forEach((id, i) => {
+    const x0 = pad + i * (half + 16);
+    ctx.strokeStyle = rule;
+    ctx.strokeRect(x0, y, half, 130);
+    ctx.fillStyle = muted;
+    ctx.font = "10px ui-monospace,Consolas,monospace";
+    ctx.fillText(id === "firmaPiloto" ? "PILOTO / RESPONSABLE" : "OBSERVADOR / SEGURIDAD", x0 + 8, y + 16);
+    const src = document.getElementById(id);
+    if (src && !firmaVacia(id)) {
+      ctx.drawImage(src, x0 + 8, y + 24, half - 16, 96);
+    } else {
+      ctx.fillStyle = muted;
+      ctx.font = "12px system-ui,Segoe UI,sans-serif";
+      ctx.fillText("(sin firma)", x0 + 8, y + 70);
+    }
+  });
+  y += 150;
+  ctx.fillStyle = muted;
+  ctx.font = "11px ui-monospace,Consolas,monospace";
+  ctx.fillText("Generado en el navegador · no se envió a ningún servidor", pad, y);
+
+  c.toBlob(blob => {
+    if (!blob) return;
+    const a = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    const base = ($("#parque").value || "prevuelo").replace(/[^\w\-]+/g, "_").slice(0, 40);
+    a.href = url;
+    a.download = `checklist-${base}-${$("#fecha").value || "sin-fecha"}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }, "image/png");
 }
 
 ["parque","fecha","equipo","drone"].forEach(id => {
   document.getElementById(id).addEventListener("input", persistir);
 });
 $("#btnPrint").onclick = () => print();
-$("#btnGuardar").onclick = () => { persistir(); alert("Guardado en este navegador."); };
+$("#btnPng").onclick = () => exportarPng();
+$("#btnGuardar").onclick = () => { persistir(); alert("Guardado en este navegador (casillas y firmas)."); };
 $("#btnLimpiar").onclick = () => {
   document.querySelectorAll("#listas input[type=checkbox]").forEach(b => { b.checked = false; });
+  FIRMAS.forEach(limpiarFirma);
   contar(); persistir();
 };
 pintar();
