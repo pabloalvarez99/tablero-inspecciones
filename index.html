@@ -6222,8 +6222,9 @@ function urlArchivoClima(lat, lon, start, end, viento100) {
 function agregarClimaPorDia(hourly, umbral, viento100) {
   const u = umbral || { viento: 10, rafaga: 12, lluvia: 0.3, vis: 3000 };
   const H = hourly || {};
-  const sv = viento100
-    ? { viento: H.wind_speed_100m || H.wind_speed_10m, rafaga: H.wind_gusts_100m || H.wind_gusts_10m }
+  // La ráfaga solo se publica a 10 m; no existe wind_gusts_100m.
+  const sv = (viento100 && H.wind_speed_100m)
+    ? { viento: H.wind_speed_100m, rafaga: H.wind_gusts_10m }
     : { viento: H.wind_speed_10m, rafaga: H.wind_gusts_10m };
   const porDia = new Map();
   (H.time || []).forEach((t, i) => {
@@ -6845,17 +6846,18 @@ function cargarClima() {
   } catch (e) { /* ignorar */ }
 }
 
-/** Siempre pedimos 10 m y 100 m: permite comparar corte de pala vs superficie. */
+/* Siempre pedimos 10 m y 100 m: permite comparar corte de pala contra
+   superficie. La ráfaga SOLO existe a 10 m — pedir wind_gusts_100m hace que
+   Open-Meteo devuelva HTTP 400 y la consulta entera falle. */
 function varsVientoClima() {
-  return "wind_speed_10m,wind_gusts_10m,wind_speed_100m,wind_gusts_100m,precipitation,visibility";
+  return "wind_speed_10m,wind_gusts_10m,wind_speed_100m,precipitation,visibility";
 }
-/** Lee arrays de viento del JSON hourly (10 m o 100 m). */
+
+/** Lee los arrays de viento del hourly, a 10 m o a altura de buje. */
 function seriesVientoHourly(H, a100) {
-  if (a100) {
-    return {
-      viento: H.wind_speed_100m || H.wind_speed_10m,
-      rafaga: H.wind_gusts_100m || H.wind_gusts_10m
-    };
+  if (a100 && H.wind_speed_100m) {
+    // La ráfaga sigue siendo la de superficie: es la única que publica el modelo.
+    return { viento: H.wind_speed_100m, rafaga: H.wind_gusts_10m };
   }
   return { viento: H.wind_speed_10m, rafaga: H.wind_gusts_10m };
 }
