@@ -1011,12 +1011,26 @@ function enviarResumen() {
         (j.pctEntrada != null ? Math.round(j.pctEntrada * 100) + '%' : '—') +
       '</td></tr></table>';
     if (j.contaminadas > 0) {
-      html += '<p style="margin:0 0 18px;padding:10px 14px;background:#f5f7fa;' +
+      const pctCont = j.n ? Math.round(j.contaminadas / j.n * 100) : 0;
+      // Lista corta de fechas contaminadas (máx 8) para que el correo sea accionable.
+      const fechasCont = (m.jornadas || [])
+        .filter(function (x) { return x.contaminada; })
+        .sort(function (a, b) { return b.fecha - a.fecha; })
+        .slice(0, 8)
+        .map(function (x) {
+          return fFecha_(x.fecha) + (x.parque ? ' · ' + x.parque : '') +
+            (x.trasPrim != null ? ' (' + fHoras_(x.trasPrim) + ')' : '');
+        });
+      html += '<p style="margin:0 0 8px;padding:10px 14px;background:#f5f7fa;' +
               'border-left:3px solid #946200;font-size:13px">' +
-              '<b>' + j.contaminadas + ' jornada(s) con el standby metido dentro del traslado</b>. ' +
-              'Cuando el primer traslado del día casi coincide con el standby (±30 min), ' +
-              'esas horas no son desplazamiento: son espera. Optimizar la ruta entre turbinas ' +
-              'no las mueve.</p>';
+              '<b>' + j.contaminadas + ' de ' + j.n + ' jornada(s) contaminadas</b> (' + pctCont + '%): ' +
+              'el primer traslado del día casi coincide con el standby (±30 min). ' +
+              'Esas horas no son desplazamiento: son espera. Optimizar la ruta entre turbinas no las mueve.</p>';
+      if (fechasCont.length) {
+        html += '<p style="margin:0 0 18px;color:#616e7c;font-size:12px">' +
+                'Días: ' + fechasCont.join('; ') +
+                (j.contaminadas > fechasCont.length ? '…' : '') + '.</p>';
+      }
     } else {
       html += '<p style="margin:0 0 18px;color:#9aa5b1;font-size:12px">' +
               'Ninguna jornada muestra el patrón traslado ≈ standby. ' +

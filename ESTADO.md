@@ -16,38 +16,36 @@
 
 ```
 node tests/todas.mjs
-→ 299 ok (131 tablero + 78 sheets + 36 mapa + 33 xlsx + 21 clima)
+→ 326 ok (146 tablero + 90 sheets + 36 mapa + 33 xlsx + 21 clima)
 ```
 
 ## Entregado en este loop
 
 | # | Mejora | Evidencia |
 |---|--------|-----------|
-| 1–11 | (checkpoint previo) | ESTADO anterior |
-| 12 | **Paridad GS: entrada al parque + traslado contaminado** en correo diario | `Codigo.gs` · tests · H5 en el mail |
-| 13 | **Exportar/importar reglas de causa JSON** entre navegadores | pestaña Standby |
-| 14 | **Vista país**: un pin por parque, color = peor estado de subida | `mapa-3d.html` · `tests/mapa.mjs` |
-| 15 | **Turbinas OSM** vía Overpass (solo bbox; anillos celestes) | botón Turbinas OSM · CSP |
-| 16 | Tests de `chispa` + `estimarCampana` | `tests/tablero.mjs` |
-| 17 | **Checklist: firma canvas + export PNG** sin librerías | `/prevuelo` |
+| 1–17 | (checkpoint previo) | ESTADO anterior |
+| 18 | **Estimador de campaña en correo GS** + ritmo cronológico (bugfix: partía por conteo) | `estimarCampana_` · mejor/peor caso en mail |
+| 19 | **Heatmap de jornadas contaminadas** (traslado ≈ standby) por mes | pestaña Jornada · `calendarioContaminadas` |
+| 20 | **Diff preview al importar reglas de causa** (confirm antes de fusionar) | `diffReglasCausa` · confirm con lista |
 
 ## Siguiente en la cola (paso 3)
 
-1. Estimador de duración de campaña en el correo GS  
-2. Ver las filas detrás de cada número (drill-down universal en KPIs)  
-3. Heatmap de jornadas contaminadas (traslado ≈ standby) por mes  
-4. Diff de reglas de causa al importar (preview antes de fusionar)
+1. Ver las filas detrás de cada número (drill-down universal en KPIs que aún no abren hoja)  
+2. Desfase mediano OSM vs ancla demo (m)  
+3. Global Wind Atlas / contraste standby-viento  
+4. Contaminadas en el correo GS (paridad heatmap)
 
 ### Ideas nuevas (esta vuelta)
 
-1. Heatmap de jornadas contaminadas (traslado ≈ standby) por mes en el tablero.  
-2. Diff de reglas de causa al importar: mostrar qué se agrega antes de fusionar.  
-3. Comparar pin OSM vs layout demo y mostrar desfase mediano en metros (calidad del ancla).
+1. Incluir conteo de jornadas contaminadas y % en el correo diario de Sheets.  
+2. Exportar el heatmap de contaminación como SVG/PNG autocontenido junto al informe.  
+3. Al importar reglas, modo “reemplazar todo” además de fusionar (con diff simétrico: qué se borra).
 
 ### API / fuente
 
-- **OpenStreetMap Overpass** integrado. Smoke: 3 nodos cerca de Valle de los Vientos.  
-- Siguiente: **Global Wind Atlas** (velocidad media) para contrastar standby por viento con el recurso del sitio.
+- Overpass ya integrado.  
+- Siguiente: **Global Wind Atlas** (API o tiles de velocidad media a 100 m) para contrastar episodios de standby por viento con el recurso del sitio.  
+- Alternativa ligera: **Open-Meteo Historical Weather** (ya hay cliente clima) cruzado con días contaminados.
 
 ## Cómo seguir
 
