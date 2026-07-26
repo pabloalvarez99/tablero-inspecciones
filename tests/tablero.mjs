@@ -69,6 +69,7 @@ globalThis.__T = {
   compararAlturasViento, lecturaContamClima, firmaJornadasClima,
   csvPronosticoDual, instantaneaClima, contrastarInstantaneasClima,
   parseWorker, enAppCaptura, estacionCadena, resumenHuecoT2, csvHuecoT2,
+  scoreDesatascarT2, rankingDesatascarT2,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
   setEstado: e => { ESTADO = e; },
@@ -761,6 +762,19 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("consulta atrapada excluye zoom", atrFn(
     { parque: "PE Echo", clave: "PEECHO", wtg: "WTG-01", fecha: new Date(2026, 5, 1), worker: true, zoomable: new Date(2026, 6, 16) },
     "PEECHO", bT2.filas, opt, mT2), false);
+
+  eq("score 0 sin atrapadas", T.scoreDesatascarT2(0, 10, 14), 0);
+  eq("score 19×(1+20/14)", T.scoreDesatascarT2(19, 20, 14), Math.round(19 * (1 + 20 / 14) * 100) / 100);
+  eq("score sin med", T.scoreDesatascarT2(5, null, 14), 5);
+  const rk = T.rankingDesatascarT2([
+    { parque: "A", clave: "A", atrapadaT2: 3, medDiasT2: 5 },
+    { parque: "B", clave: "B", atrapadaT2: 19, medDiasT2: 20 },
+    { parque: "C", clave: "C", atrapadaT2: 0, medDiasT2: null }
+  ], 14);
+  eq("ranking 2 con atrapadas", rk.length, 2);
+  eq("ranking B primero", rk[0].parque, "B");
+  eq("ranking tiene score", rk[0].score > rk[1].score, true);
+  eq("met scoreT2 en resumen", (mT2.resumen[0].scoreT2 || 0) > 0, true);
 }
 
 console.log("— informe en markdown y HTML con heatmap —");

@@ -565,6 +565,19 @@ function colorEstado(estado) {
   return COLOR_HEX[estado] || COLOR_HEX.pend;
 }
 
+/**
+ * Tamaño del pin en vista país según % de atrasadas (coropleto simple).
+ * Devuelve { px, scale } para AdvancedMarker (CSS) y Marker clásico (Symbol scale).
+ * 0 % → pequeño; ≥ 50 % → grande. La decisión se lee de un vistazo.
+ */
+function tamanoPinPais(pctAtraso) {
+  const p = Math.max(0, Math.min(100, +pctAtraso || 0));
+  // 18–36 px de diámetro; scale de SymbolPath.CIRCLE ~ px/2.
+  const px = Math.round(18 + (p / 100) * 18);
+  const scale = Math.round(9 + (p / 100) * 9);
+  return { px, scale, pct: p };
+}
+
 /** Bounds de Chile continental + Magallanes para enmarcar la vista país. */
 const CHILE_BOUNDS = { north: -17.5, south: -56.0, west: -76.0, east: -66.5 };
 
@@ -1769,6 +1782,7 @@ function colocarPinsPais() {
     const r = resumenParque(p);
     if (!coordOk(r.lat, r.lon)) continue;
     const col = colorEstado(r.estado);
+    const tam = tamanoPinPais(r.pctAtraso);
     const pos = { lat: r.lat, lng: r.lon };
     bounds.extend(pos);
     nPins++;
@@ -1778,13 +1792,14 @@ function colocarPinsPais() {
     let m;
     if (avanzados) {
       const punto = document.createElement("div");
-      // Anillo celeste = ancla OSM guardada en este navegador.
+      // Tamaño ∝ % atrasadas (coropleto). Anillo celeste = ancla OSM.
+      const rad = Math.round(tam.px / 2);
       punto.style.cssText =
-        `min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:${col};` +
+        `min-width:${tam.px}px;height:${tam.px}px;padding:0 5px;border-radius:${rad}px;background:${col};` +
         `border:${anclado ? "2.5px solid #9ec5ff" : "2px solid #0A0E13"};` +
         `box-shadow:0 2px 8px rgba(0,0,0,.55)${anclado ? ",0 0 0 2px rgba(158,197,255,.35)" : ""};cursor:pointer;` +
         `display:flex;align-items:center;justify-content:center;` +
-        `font:700 10px/1 system-ui,sans-serif;color:#0A0E13;position:relative`;
+        `font:700 ${tam.px >= 28 ? 11 : 10}px/1 system-ui,sans-serif;color:#0A0E13;position:relative`;
       punto.textContent = r.etiquetaPin || String(r.total);
       if (anclado) {
         const badge = document.createElement("span");
@@ -1803,7 +1818,7 @@ function colocarPinsPais() {
         position: pos, map: MAPA, title: r.nombre + (anclado ? " · anclado OSM" : ""),
         label: { text: r.etiquetaPin || String(r.total), color: "#0A0E13", fontSize: "10px", fontWeight: "700" },
         icon: {
-          path: google.maps.SymbolPath.CIRCLE, scale: 12, fillColor: col,
+          path: google.maps.SymbolPath.CIRCLE, scale: tam.scale, fillColor: col,
           fillOpacity: 0.95,
           strokeColor: anclado ? "#9ec5ff" : "#0A0E13",
           strokeWeight: anclado ? 3 : 2

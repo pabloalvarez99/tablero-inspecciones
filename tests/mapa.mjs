@@ -30,7 +30,7 @@ const localStorage = {
 ` + bloque.slice(start, end);
 src += `
 globalThis.__M = {
-  centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS,
+  centroDe, resumenParque, colorEstado, COLOR_HEX, CHILE_BOUNDS, tamanoPinPais,
   consultaOverpassViento, parsearOverpass, OVERPASS_URLS,
   haversineM, desfaseOsmDemo, centroidePts, reanclarLayout,
   aplicarOffsetTurbinas, aplicarOffsetsGuardados,
@@ -91,6 +91,19 @@ console.log("— resumenParque · peor estado gana —");
   const rOk = M.resumenParque(alDia);
   eq("al día etiqueta = total", rOk.etiquetaPin, "2");
   eq("al día atrapadas 0", rOk.atrasadas, 0);
+}
+
+console.log("— tamaño pin país (coropleto % atrasadas) —");
+{
+  const t0 = M.tamanoPinPais(0);
+  const t50 = M.tamanoPinPais(50);
+  const t100 = M.tamanoPinPais(100);
+  eq("0% px 18", t0.px, 18);
+  eq("100% px 36", t100.px, 36);
+  eq("50% entre", t50.px > t0.px && t50.px < t100.px, true);
+  eq("scale crece", t100.scale > t0.scale, true);
+  eq("clamp >100", M.tamanoPinPais(200).px, 36);
+  eq("clamp neg", M.tamanoPinPais(-5).px, 18);
 }
 
 {

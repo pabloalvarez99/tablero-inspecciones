@@ -1556,6 +1556,36 @@ function estacionCadena(t, opts) {
 }
 
 /**
+ * Prioridad de desatasco t2: más atrapadas y más días pesan más.
+ * score = n × (1 + medDías / sla). SLA por defecto 14 (Nearthlab).
+ * Sirve para ordenar "qué parque subir hoy" sin inventar un KPI opaco.
+ */
+function scoreDesatascarT2(n, medDias, sla) {
+  const atr = Math.max(0, +n || 0);
+  if (!atr) return 0;
+  const med = Math.max(0, medDias == null ? 0 : +medDias || 0);
+  const s = Math.max(1, +sla || 14);
+  return Math.round(atr * (1 + med / s) * 100) / 100;
+}
+
+/**
+ * Ranking de parques por score de desatasco (solo los con atrapadas).
+ * Devuelve [{ parque, clave, atrapadaT2, medDiasT2, score }, …] ordenado desc.
+ */
+function rankingDesatascarT2(resumen, sla) {
+  return (resumen || [])
+    .filter(r => (r.atrapadaT2 || 0) > 0)
+    .map(r => ({
+      parque: r.parque,
+      clave: r.clave,
+      atrapadaT2: r.atrapadaT2 || 0,
+      medDiasT2: r.medDiasT2 != null ? r.medDiasT2 : null,
+      score: scoreDesatascarT2(r.atrapadaT2, r.medDiasT2, sla)
+    }))
+    .sort((a, b) => b.score - a.score || b.atrapadaT2 - a.atrapadaT2);
+}
+
+/**
  * Resumen del hueco Worker → Zoomable sobre el estado actual por turbina.
  * atrapada ≈ Worker×WTG − Zoomable cuando hay columna Worker (o inspeccionadas sin Zoomable si no).
  */
@@ -1867,6 +1897,7 @@ function metricas(filas, opt) {
       .map(t => diffDias(t.fecha, H))
       .sort((a, b) => a - b);
     const medDiasT2 = diasAtrap.length ? mediana(diasAtrap) : null;
+    const scoreT2 = scoreDesatascarT2(hueco.atrapada, medDiasT2, opt.sla);
 
     resumen.push({
       parque: p.parque, clave: p.clave, tipo: p.tipo, total: ts.length, zoom, pend,
@@ -1874,6 +1905,7 @@ function metricas(filas, opt) {
       sinCaptura: hueco.sinCaptura,
       capturadas: hueco.capturadas,
       medDiasT2,
+      scoreT2,
       pct: ts.length ? zoom / ts.length : 0,
       standbyMin: opt.standbyDia ? sbParque
         : filas.filter(f => f.clave === p.clave).reduce((a, f) => a + f.standbyMin, 0),
@@ -2603,10 +2635,33 @@ function render() {
   h += `<div class="callout"><strong>De dónde salen estos números.</strong> El total de turbinas cuenta
     identificadores únicos por parque desde el detalle, no suma un bloque de resumen escrito a mano.
     Por construcción, un parque repetido en el listado no puede duplicar el total.</div>`;
+
+  /* Ranking: qué parque desatascar primero (score = atrapadas × (1 + medDías/SLA)). */
+  const rankT2 = rankingDesatascarT2(met.resumen, opt.sla);
+  if (rankT2.length) {
+    h += `<h3 class="blk">Prioridad de subida (hueco t2)</h3>
+      <p class="note">Score = atrapadas × (1 + mediana de días / ${opt.sla}).
+      Más turbinas y más antiguas suben en la lista. No es un KPI de productividad: es
+      <em>dónde conviene empujar la subida a Zoomable hoy</em>.</p>`;
+    h += tabla(
+      [{ t: "#" }, { t: "Parque" }, { t: "Atrapadas", num: true }, { t: "Med. días", num: true },
+       { t: "Score", num: true }],
+      rankT2.slice(0, 12).map((r, i) => [
+        i + 1,
+        `<button class="cifra" data-ver="atrapada:${esc(r.clave)}" title="Ver atrapadas">${esc(r.parque)}</button>`,
+        r.atrapadaT2,
+        r.medDiasT2 != null ? r.medDiasT2 + " d" : "—",
+        i === 0
+          ? `<span class="chip a" title="Primera prioridad">${r.score}</span>`
+          : String(r.score)
+      ])
+    );
+  }
+
   h += `<h3 class="blk">Por parque</h3>`;
   h += tabla(
     [{ t: "Parque" }, { t: "Turbinas", num: true }, { t: "Subidas", num: true }, { t: "Atrap. t2", num: true },
-     { t: "Med. t2", num: true }, { t: "Pendientes", num: true },
+     { t: "Med. t2", num: true }, { t: "Score t2", num: true }, { t: "Pendientes", num: true },
      { t: "Antigüedad" }, { t: "Avance" }, { t: "Reinsp.", num: true }, { t: "Standby", num: true },
      { t: "Duración med.", num: true }, { t: "Primera" }, { t: "Última" }],
     met.resumen.map(r => [
@@ -2621,6 +2676,9 @@ function render() {
           ? `<span class="chip a">${r.medDiasT2} d</span>`
           : `${r.medDiasT2} d`)
         : "—",
+      (r.scoreT2 || 0) > 0
+        ? `<span title="atrapadas × (1 + med/SLA)">${r.scoreT2}</span>`
+        : "—",
       r.pend
         ? `<button class="cifra" data-ver="pend:${esc(r.clave)}" title="Ver las filas"><span class="chip ${r.pend > 5 ? "a" : "c"}">${r.pend}</span></button>`
         : `<span class="chip o">0</span>`,
@@ -2633,7 +2691,7 @@ function render() {
       r.durMediana ? fmtHoras(r.durMediana) : "—",
       fmtFecha(r.primera), fmtFecha(r.ultima)
     ]).concat([Object.assign(
-      ["<strong>TOTAL</strong>", met.totWtg, met.totZoom, met.totAtrapadaT2 || 0, "—", met.totPend, "",
+      ["<strong>TOTAL</strong>", met.totWtg, met.totZoom, met.totAtrapadaT2 || 0, "—", "—", met.totPend, "",
        `${(pctG * 100).toFixed(0)}%`, met.reinspecciones, fmtHoras(met.totStandby),
        met.durMediana ? fmtHoras(met.durMediana) : "—", "", ""], { _cls: "tot" })]));
 
@@ -2693,13 +2751,11 @@ function render() {
           : "") +
         ` Eso no se resuelve volando otra vez: hay que <em>subir</em> lo capturado.
         Por parque (top): ` +
-        met.resumen.filter(r => r.atrapadaT2 > 0)
-          .sort((a, b) => (b.atrapadaT2 - a.atrapadaT2) || ((b.medDiasT2 || 0) - (a.medDiasT2 || 0)))
-          .slice(0, 6)
+        rankingDesatascarT2(met.resumen, opt.sla).slice(0, 6)
           .map(r => `<b>${esc(r.parque)}</b> ${r.atrapadaT2}` +
-            (r.medDiasT2 != null ? ` <span style="color:var(--faint)">(med. ${r.medDiasT2} d)</span>` : ""))
+            (r.medDiasT2 != null ? ` <span style="color:var(--faint)">(med. ${r.medDiasT2} d · sc ${r.score})</span>` : ""))
           .join(" · ") +
-        (met.resumen.filter(r => r.atrapadaT2 > 0).length > 6 ? "…" : "") +
+        (rankingDesatascarT2(met.resumen, opt.sla).length > 6 ? "…" : "") +
         `.</div>`;
       h += `<div class="readouts" style="margin-bottom:14px">
         ${abrible("Atrapadas t2", atr, "en app / inspeccionadas sin Zoomable", atr ? "a" : "o", "atrapada:")}
