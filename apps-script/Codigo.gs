@@ -507,11 +507,46 @@ function calcular_(d) {
     reinspecciones += Object.keys(fechasPorTurbina[k]).length - 1;
   });
 
+  /* Ritmo observado: turbinas por jornada productiva.
+     Sirve para estimar cuántos días de calendario faltan para vaciar la cola
+     pendiente, sin inventar una productividad de manual. */
+  const porDia = {};
+  d.filas.forEach(function (f) {
+    if (!f.fecha || !f.wtg || !f.parque) return;
+    const k = f.claveParque + '|' + f.fecha.getTime();
+    if (!porDia[k]) porDia[k] = {};
+    porDia[k][f.wtg] = true;
+  });
+  const diasProd = Object.keys(porDia).map(function (k) {
+    return Object.keys(porDia[k]).length;
+  }).sort(function (a, b) { return a - b; });
+  let ritmo = null;
+  if (diasProd.length >= 3) {
+    const mitad = Math.floor(diasProd.length / 2);
+    let sumIni = 0, sumFin = 0, sum = 0, mejor = 0;
+    for (let i = 0; i < diasProd.length; i++) {
+      sum += diasProd[i];
+      if (diasProd[i] > mejor) mejor = diasProd[i];
+      if (i < mitad) sumIni += diasProd[i]; else sumFin += diasProd[i];
+    }
+    const regimen = (diasProd.length - mitad) ? sumFin / (diasProd.length - mitad) : sum / diasProd.length;
+    const global = sum / diasProd.length;
+    ritmo = {
+      jornadas: diasProd.length,
+      global: global,
+      regimen: regimen,
+      mejor: mejor,
+      // Días productivos para vaciar la cola al ritmo de régimen.
+      diasCola: (totPend > 0 && regimen > 0) ? Math.ceil(totPend / regimen) : null
+    };
+  }
+
   resumen.sort(function (a, b) { return b.pend - a.pend; });
   return { resumen: resumen, buckets: buckets, lotes: lotes,
            totWtg: totWtg, totZoom: totZoom, totPend: totPend,
            totStandby: totStandby, planificable: planificable,
-           reinspecciones: reinspecciones, vuelos: totWtg + reinspecciones };
+           reinspecciones: reinspecciones, vuelos: totWtg + reinspecciones,
+           ritmo: ritmo };
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -712,6 +747,26 @@ function enviarResumen() {
             '<b>' + fHoras_(m.planificable) + ' h</b> de standby por capacitación o acreditación, ' +
             'sobre ' + fHoras_(m.totStandby) + ' h totales. ' +
             'El clima no se negocia; esas horas sí se agendan.</p>';
+  }
+
+  if (m.ritmo && m.ritmo.diasCola != null) {
+    html += '<h3 style="font-size:14px;margin:0 0 4px">Ritmo y cola pendiente</h3>';
+    html += '<p style="margin:0 0 8px;color:#616e7c;font-size:12px">' +
+            'Turbinas por jornada productiva, medidas sobre el historial de esta planilla. ' +
+            'No es un supuesto de manual.</p>';
+    html += '<table style="border-collapse:collapse;width:100%;margin-bottom:20px"><tr>' +
+      ['Jornadas con vuelo', 'Ritmo global', 'Ritmo de régimen', 'Mejor día', 'Días p/ vaciar cola']
+        .map(function (t) { return '<th ' + th + '>' + t + '</th>'; }).join('') + '</tr>';
+    html += '<tr>' +
+      '<td ' + td + '>' + m.ritmo.jornadas + '</td>' +
+      '<td ' + td + '>' + m.ritmo.global.toFixed(1) + ' WTG/día</td>' +
+      '<td ' + td + '>' + m.ritmo.regimen.toFixed(1) + ' WTG/día</td>' +
+      '<td ' + td + '>' + m.ritmo.mejor + '</td>' +
+      '<td ' + td + ' style="padding:6px 10px;font-weight:600">' +
+        (m.totPend ? ('~' + m.ritmo.diasCola + ' d productivos (' + m.totPend + ' pend.)') : '—') +
+      '</td></tr></table>';
+    html += '<p style="margin:0 0 18px;color:#9aa5b1;font-size:12px">' +
+            'Son días productivos, no de calendario: falta sumar clima y jornadas de capacitación.</p>';
   }
 
   if (nErr) {

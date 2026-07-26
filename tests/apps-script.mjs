@@ -184,6 +184,36 @@ eq("el correo explica por qué no por turbina", /suma los días de campaña/.tes
 eq("el correo reporta la reinspección", /reinspección\(es\)/.test(CORREOS[0].htmlBody), true);
 eq("el correo da los vuelos reales", /vuelos reales son/.test(CORREOS[0].htmlBody), true);
 
+console.log("— ritmo y proyección de cola —");
+// Tres jornadas productivas (2, 3 y 4 WTG) y 6 pendientes sin Zoomable.
+HOJAS["Detalle WTG"] = hojaFalsa("Detalle WTG", [
+  ["Parque", "WTG", "Fecha de Inspección", "Zoomable"],
+  ["PE Ritmo", "1", "01/06/2026", "10/06/2026"],
+  ["PE Ritmo", "2", "01/06/2026", "10/06/2026"],
+  ["PE Ritmo", "3", "05/06/2026", "12/06/2026"],
+  ["PE Ritmo", "4", "05/06/2026", "12/06/2026"],
+  ["PE Ritmo", "5", "05/06/2026", "12/06/2026"],
+  ["PE Ritmo", "6", "10/06/2026", "15/06/2026"],
+  ["PE Ritmo", "7", "10/06/2026", "15/06/2026"],
+  ["PE Ritmo", "8", "10/06/2026", "15/06/2026"],
+  ["PE Ritmo", "9", "10/06/2026", "15/06/2026"],
+  ["PE Ritmo", "10", dm(5), ""],
+  ["PE Ritmo", "11", dm(4), ""],
+  ["PE Ritmo", "12", dm(3), ""],
+  ["PE Ritmo", "13", dm(2), ""],
+  ["PE Ritmo", "14", dm(1), ""],
+  ["PE Ritmo", "15", dm(1), ""],
+]);
+const m3 = G.calcular_(G.leerDetalle_());
+eq("ritmo calculado", !!m3.ritmo, true);
+eq("tres jornadas productivas mínimas", m3.ritmo.jornadas >= 3, true);
+eq("hay pendientes", m3.totPend, 6);
+eq("estima días de cola", m3.ritmo.diasCola != null && m3.ritmo.diasCola > 0, true);
+CORREOS.length = 0;
+G.enviarResumen();
+eq("el correo muestra ritmo y cola", /Ritmo y cola pendiente/.test(CORREOS[0].htmlBody), true);
+eq("el correo da WTG por día", /WTG\/día/.test(CORREOS[0].htmlBody), true);
+
 // Restaurar la hoja original para las pruebas de salida
 HOJAS["Detalle WTG"] = hojaFalsa("Detalle WTG", [
   ["Auditoría de inspecciones", "", "", "", "", ""],

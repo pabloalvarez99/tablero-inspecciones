@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Memorando de ingeniería inversa del sistema de planillas de inspección. Hallazgos verificados, inferidos y límites.">
+<title>Memorando de hallazgos · ingeniería inversa</title>
+<style>
+:root {
+  --ink:#070A0E; --panel:#10161D; --panel-2:#172029; --rule:#2A3644;
+  --text:#E4ECF5; --muted:#8A9AAB; --faint:#5C6B7C;
+  --nominal:#32D296; --caution:#F2B134; --alarm:#FF5C50; --beam:#6FA8FF;
+  --display:"Bahnschrift","DIN Alternate","Segoe UI",system-ui,sans-serif;
+  --body:"Segoe UI",system-ui,sans-serif;
+  --data:"Cascadia Mono",ui-monospace,Consolas,monospace;
+  --r:3px;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--ink);color:var(--text);font-family:var(--body);font-size:15px;line-height:1.6}
+a{color:var(--beam);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:920px;margin:0 auto;padding:0 22px 80px}
+.rail{display:flex;align-items:center;gap:14px;padding:20px 0;position:sticky;top:0;z-index:5;
+  background:linear-gradient(180deg,rgba(7,10,14,.98) 70%,transparent);flex-wrap:wrap}
+.rail b{font-family:var(--display);letter-spacing:.08em;text-transform:uppercase;font-size:13px}
+.rail nav{display:flex;flex-wrap:wrap;gap:8px 14px;margin-left:auto;font-family:var(--data);font-size:11px}
+.rail nav a{color:var(--muted)}
+h1{font-family:var(--display);font-size:clamp(26px,4vw,36px);margin:12px 0 10px;font-variation-settings:"wdth" 88;line-height:1.15}
+.lead{color:var(--muted);max-width:62ch;margin:0 0 20px}
+.note{font-size:12.5px;color:var(--faint);border-left:2px solid var(--rule);padding-left:12px;margin:0 0 28px;max-width:62ch}
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:36px}
+.toc a{font-family:var(--data);font-size:11px;padding:5px 9px;border:1px solid var(--rule);border-radius:var(--r);
+  color:var(--muted);background:var(--panel)}
+.toc a:hover{border-color:var(--faint);text-decoration:none;color:var(--text)}
+article{background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);padding:20px 20px 18px;margin-bottom:14px}
+article:target{border-color:color-mix(in srgb,var(--beam) 50%,var(--rule));box-shadow:0 0 0 1px color-mix(in srgb,var(--beam) 25%,transparent)}
+article h2{font-family:var(--display);font-size:16px;margin:0 0 8px;letter-spacing:.02em;font-variation-settings:"wdth" 86}
+.badges{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.badge{font-family:var(--data);font-size:10px;letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:2px}
+.badge.v{background:rgba(50,210,150,.15);color:var(--nominal)}
+.badge.i{background:rgba(242,177,52,.15);color:var(--caution)}
+.badge.p{background:rgba(128,147,166,.15);color:var(--muted)}
+.badge.l{background:rgba(111,168,255,.12);color:var(--beam)}
+article p{margin:0 0 10px;color:var(--muted);font-size:14px}
+article p:last-child{margin-bottom:0}
+article ul{margin:0 0 10px;padding-left:1.2rem;color:var(--muted);font-size:14px}
+article code,article pre{font-family:var(--data);font-size:12px}
+article pre{background:var(--panel-2);padding:12px 14px;border-radius:var(--r);overflow:auto;color:var(--text);line-height:1.5;margin:0 0 10px}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px;margin:10px 0}
+.tbl th,.tbl td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--rule)}
+.tbl th{font-family:var(--data);font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
+.tbl td{color:var(--muted)}.tbl td:first-child{color:var(--text)}
+.lnk{font-size:12.5px;display:inline-block;margin-top:6px}
+h3.sec{font-family:var(--data);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);margin:36px 0 12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="rail">
+    <b>Memorando</b>
+    <nav>
+      <a href="./presentacion.html">Presentación</a>
+      <a href="./index.html?demo">Tablero</a>
+      <a href="./mapa-3d.html">Mapa 3D</a>
+      <a href="./docs/modelo-planillas.md">Fuente MD</a>
+    </nav>
+  </header>
+
+  <h1>Ingeniería inversa del sistema de planillas</h1>
+  <p class="lead">
+    Reconstrucción del modelo de datos y de los relojes de campaña a partir de capturas
+    de libros de Google Sheets usados en inspección de aerogeneradores. Cada afirmación
+    lleva nivel de certeza.
+  </p>
+  <p class="note">
+    Nombres de parques, clientes y personas sustituidos por Parque A…G, Cliente X, Equipo 1/2
+    en el análisis. Fecha de corte de las capturas: 26/07/2026. Este memorando no incluye
+    planillas reales.
+  </p>
+
+  <nav class="toc" aria-label="Índice">
+    <a href="#topologia">Topología</a>
+    <a href="#h2-cadena">H2 Cadena</a>
+    <a href="#h1-lote">H1 Lote</a>
+    <a href="#h3-reinsp">H3 Reinspección</a>
+    <a href="#h4-standby">H4 Standby</a>
+    <a href="#h5-total">H5 Totales</a>
+    <a href="#h6-entrada">H6 Entrada</a>
+    <a href="#h7-sla">H7 SLA</a>
+    <a href="#h8-color">H8 Color</a>
+    <a href="#limites">Límites</a>
+  </nav>
+
+  <h3 class="sec">Estructura</h3>
+  <article id="topologia">
+    <div class="badges"><span class="badge v">verificado</span></div>
+    <h2>Topología: dos libros, un proceso</h2>
+    <p>
+      Libro A (inspección externa, drone) y Libro B (interna, elevador) modelan el mismo
+      proceso con esquemas distintos. Ambos tienen un “RESUMEN TOTAL” de externa+interna:
+      dos archivos afirman ser la vista total y no hay forma de saber cuál manda.
+    </p>
+    <pre>Libro A — EXTERNA              Libro B — INTERNA
+RESUMEN TOTAL                  Resumen Total
+Detalle WTG                    Detalle WTG
+pestaña por parque             captura diaria por equipo</pre>
+    <a class="lnk" href="./index.html?demo">El tablero acepta ambas como fuentes separadas →</a>
+  </article>
+
+  <h3 class="sec">Hallazgos</h3>
+
+  <article id="h2-cadena">
+    <div class="badges"><span class="badge v">verificado</span><span class="badge l">H2</span></div>
+    <h2>Cuatro estaciones, no dos</h2>
+    <pre>① INSPECCIÓN ──t1──▸ ② WORKER ──t2──▸ ③ ZOOMABLE ──t3──▸ ④ REPORTE
+   terreno              app captura        plataforma         publicado</pre>
+    <p>
+      En un parque de ejemplo de las capturas: 25 WTG, Worker ~96 %, Zoomable 5.
+      La estación ①→② funciona; el atasco está en t2 (capturado y no en plataforma).
+    </p>
+    <a class="lnk" href="./presentacion.html#cadena">ver cadena en la presentación →</a>
+  </article>
+
+  <article id="h1-lote">
+    <div class="badges"><span class="badge v">verificado</span><span class="badge l">H1</span></div>
+    <h2>Zoomable es por lote, no por turbina</h2>
+    <p>
+      Las 21 turbinas del Parque A tienen fechas de inspección repartidas entre el 08/06
+      y el 03/07, y <strong style="color:var(--text)">todas</strong> la misma fecha de
+      plataforma: 16/07. Medir turbina a turbina da 38 días para la primera; la latencia
+      real del lote es 13 (16/07 − 03/07).
+    </p>
+    <pre>latencia de subida = fecha_del_lote − fecha_de_la_última_inspección_del_lote</pre>
+    <table class="tbl">
+      <thead><tr><th>Parque</th><th>Última insp.</th><th>Lote</th><th>Latencia real</th></tr></thead>
+      <tbody>
+        <tr><td>Parque A</td><td>03/07</td><td>16/07</td><td>13 d</td></tr>
+        <tr><td>Parque B</td><td>06/06</td><td>16/07</td><td>40 d</td></tr>
+        <tr><td>Parque E (lote 1)</td><td>15/07</td><td>21/07</td><td>6 d</td></tr>
+      </tbody>
+    </table>
+    <p>La métrica de la planilla no distingue un parque de 13 días de uno de 40.</p>
+    <a class="lnk" href="./index.html?demo&amp;tab=subidas&amp;h=lote">calcular en el tablero →</a>
+  </article>
+
+  <article id="h3-reinsp">
+    <div class="badges"><span class="badge v">verificado</span><span class="badge l">H3</span></div>
+    <h2>Reinspección: 18 % del trabajo, contado como cero</h2>
+    <p>
+      Sobre 82 turbinas hay 15 reinspecciones → tasa 18 %. Los vuelos reales son 97, no 82.
+      La lista “5, 6, 10, 12…” vive como texto en una celda: no se filtra ni se cruza.
+      No hay columna de causa de reinspección.
+    </p>
+    <a class="lnk" href="./index.html?demo&amp;tab=avance&amp;h=reinsp">ver en Avance →</a>
+  </article>
+
+  <article id="h4-standby">
+    <div class="badges"><span class="badge v">verificado</span><span class="badge l">H4</span></div>
+    <h2>Traslado contiene standby; standby se repite por fila</h2>
+    <p>
+      <code>Traslado = STOP − Esfuerzo inicio</code>, así que toda espera previa queda
+      como “traslado”. Día con niebla: traslado 4:41 y standby 4:25 → traslado real ~0:16.
+      El mismo valor de standby se copia en varias filas del día: al sumar la columna se
+      multiplica.
+    </p>
+    <a class="lnk" href="./index.html?demo&amp;tab=standby&amp;h=standby">ver Standby →</a>
+  </article>
+
+  <article id="h5-total">
+    <div class="badges"><span class="badge v">verificado</span><span class="badge l">H5</span></div>
+    <h2>Total publicado inflado por filas basura</h2>
+    <p>
+      Filas de TOTAL/resumen o duplicados dentro del rango de la suma. En un caso documentado
+      el total publicado queda ~30 % por encima del detalle limpio.
+    </p>
+    <a class="lnk" href="./index.html?demo&amp;tab=audit&amp;h=total">ver Auditoría →</a>
+  </article>
+
+  <article id="h6-entrada">
+    <div class="badges"><span class="badge v">verificado</span><span class="badge l">H6</span></div>
+    <h2>La entrada al parque domina el desplazamiento</h2>
+    <p>
+      En una jornada reconstruida: inspección efectiva ~69 %, traslados ~25 %, de los cuales
+      el primer traslado (acceso) concentra la mayor parte; los saltos entre turbinas
+      promedian ~7 min. Optimizar la ruta entre WTG trabaja sobre poco tiempo; recortar
+      acceso vale más.
+    </p>
+    <p>
+      Duración de inspección externa (Esfuerzo Final − STOP): mediana ~50 min, estable.
+      La variación de producción diaria no viene de la velocidad del equipo.
+    </p>
+    <a class="lnk" href="./index.html?demo&amp;tab=jornada&amp;h=entrada">ver Jornada →</a>
+  </article>
+
+  <article id="h7-sla">
+    <div class="badges"><span class="badge v">verificado</span><span class="badge l">H7</span></div>
+    <h2>SLA del proveedor ≠ reloj de la planilla</h2>
+    <p>
+      El protocolo del proveedor cuenta 2 semanas desde que el sitio completo está en
+      Zoomable (t3). Las columnas “cumple a 7/14 días” de la planilla miden desde la
+      inspección de cada turbina (t1+t2). Se pelea el reloj equivocado.
+    </p>
+    <a class="lnk" href="./index.html?demo&amp;tab=subidas">ver relojes en Subidas →</a>
+  </article>
+
+  <article id="h8-color">
+    <div class="badges"><span class="badge p">por confirmar en producto</span><span class="badge l">H8</span><span class="badge l">límite</span></div>
+    <h2>Estados en el color de la letra</h2>
+    <p>
+      Parte del estado operativo vive solo en formato visual de celda (color de fuente),
+      no en un valor consultable. No se puede filtrar ni auditar sin OCR frágil.
+      El producto lo documenta como límite; no inventa estados.
+    </p>
+  </article>
+
+  <h3 class="sec">Límites del reverse engineering</h3>
+  <article id="limites">
+    <div class="badges"><span class="badge i">honesto</span></div>
+    <h2>Qué no se afirma</h2>
+    <ul>
+      <li>No se usaron planillas reales de clientes en el repositorio ni en el deploy.</li>
+      <li>No hay integración API con Zoomable (acceso, NDA, fuera de alcance).</li>
+      <li>El mapa de Chile usa nombres públicos; las turbinas dibujadas no son el layout topográfico real.</li>
+      <li>Algunas fórmulas de jornada se reconstruyeron por aritmética de capturas; marcadas verificado cuando cierran celda a celda.</li>
+    </ul>
+    <a class="lnk" href="./presentacion.html">volver a la presentación del artefacto →</a>
+  </article>
+</div>
+</body>
+</html>
