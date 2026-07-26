@@ -210,6 +210,35 @@ select.missing { border-color: var(--alarm); }
   padding: 3px 6px; font-family: var(--data); font-size: 12px;
 }
 
+/* ═══ El parque en movimiento ═════════════════════════════════
+   Una turbina por WTG, dibujada en canvas. La velocidad de giro es
+   el dato: a pleno si llegó a la plataforma, cada vez más lenta
+   mientras espera, detenida al vencer. Una máquina parada es una
+   inspección que no está produciendo valor. */
+.farm {
+  position: relative; background: var(--panel);
+  border: 1px solid var(--rule); border-radius: var(--r);
+  overflow: hidden;
+}
+.farm canvas { display: block; width: 100%; height: 268px; }
+.farm-key {
+  display: flex; gap: 18px; flex-wrap: wrap; align-items: center;
+  padding: 11px 16px; border-top: 1px solid var(--rule-soft);
+}
+.farm-key i {
+  display: inline-flex; align-items: center; gap: 7px; font-style: normal;
+  font-family: var(--data); font-size: 11px; color: var(--muted); letter-spacing: .04em;
+}
+.farm-key i::before {
+  content: ""; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--nominal); flex: none;
+}
+.farm-key i.c::before { background: var(--caution); }
+.farm-key i.a::before { background: var(--alarm); }
+.farm-key i.n::before { background: var(--faint); opacity: .5; }
+.farm-key i b { color: var(--text); font-weight: 600; }
+@media (max-width: 720px) { .farm canvas { height: 200px; } }
+
 /* ═══ FIRMA: la regla de antigüedad ═══════════════════════════
    Cada turbina pendiente es una marca sobre una escala de días.
    La línea de límite cruza encima. De un vistazo se ve si las
@@ -390,6 +419,31 @@ pre.report {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* Impresión: para llevarlo a una reunión. Se imprimen todas las pestañas,
+   no solo la visible, y desaparece todo lo que sirve para operar. */
+@media print {
+  :root {
+    --ink: #fff; --panel: #fff; --panel-2: #f4f6f8;
+    --rule: #b8c2cc; --rule-soft: #dde3e9;
+    --text: #000; --muted: #444; --faint: #777;
+    --nominal: #0a6b48; --caution: #7a5500; --alarm: #a8201a; --beam: #0a4d9e;
+  }
+  body { background: #fff; font-size: 10.5pt; }
+  .rail { position: static; border-bottom: 2px solid #000; }
+  .icobtn, .led, #raw, .row, .opts, .mapgrid, .tabs, .farm-key { display: none !important; }
+  #stepMap, .step-head .hint { display: none !important; }
+  .view[hidden] { display: block !important; }        /* todas las pestañas
+                                                          en el papel */
+  .view { break-before: page; }
+  .view:first-of-type { break-before: auto; }
+  .tw, .panel, .ruler, .farm { break-inside: avoid; border-color: #b8c2cc; }
+  table { font-size: 9pt; }
+  th { background: #eef1f4 !important; color: #000; }
+  pre.report { max-height: none; font-size: 8.5pt; }
+  a[href]::after { content: ""; }
+  .legend h2 { color: #000; }
+}
 </style>
 </head>
 <body>
@@ -454,6 +508,15 @@ También puedes arrastrar un .csv o .tsv exportado desde la planilla
   </section>
 
   <div class="legend">
+    <h2>Estado del parque</h2>
+    <span class="aside">una turbina por WTG · gira si el dato llegó, se frena mientras espera</span>
+  </div>
+  <div class="farm">
+    <canvas id="farm" role="img" aria-label="Representación del estado de cada turbina"></canvas>
+    <div class="farm-key" id="farmKey"></div>
+  </div>
+
+  <div class="legend">
     <h2>Regla de antigüedad</h2>
     <span class="aside">el número que ninguna hoja muestra hoy</span>
   </div>
@@ -474,6 +537,7 @@ También puedes arrastrar un .csv o .tsv exportado desde la planilla
     <div class="view" id="v-audit"   role="tabpanel"></div>
     <div class="view" id="v-avance"  role="tabpanel" hidden></div>
     <div class="view" id="v-subidas" role="tabpanel" hidden></div>
+    <div class="view" id="v-proyeccion" role="tabpanel" hidden></div>
     <div class="view" id="v-standby" role="tabpanel" hidden></div>
     <div class="view" id="v-equipos" role="tabpanel" hidden></div>
     <div class="view" id="v-informe" role="tabpanel" hidden></div>
@@ -719,6 +783,12 @@ function normWtg(v) {
 }
 const normParque = v => String(v == null ? "" : v).trim().replace(/\s+/g, " ");
 
+/** Clave de agrupación: tolera mayúsculas, tildes y espacios de más, pero conserva
+    los dígitos para no fundir "Genoveva1" con "Genoveva2". */
+const claveParque = v => String(v == null ? "" : v)
+  .normalize("NFD").replace(/[̀-ͯ]/g, "")
+  .toUpperCase().replace(/[^A-Z0-9]+/g, "");
+
 function construir(rows, headers, map, opt) {
   AMBIGUAS = 0;
   const get = (r, id) => (map[id] == null ? "" : (r[map[id]] == null ? "" : r[map[id]]));
@@ -729,8 +799,11 @@ function construir(rows, headers, map, opt) {
     const parque = normParque(get(r, "parque"));
     const wtgRaw = get(r, "wtg");
 
-    if (RE_RESUMEN.test(parque) || RE_RESUMEN.test(String(wtgRaw))) {
-      excluidas.push({ nFila, motivo: "FILA_RESUMEN", texto: parque || String(wtgRaw) });
+    // Se mira la fila ENTERA, no solo las columnas mapeadas: la etiqueta "Total"
+    // suele caer en una columna que no se mapeó, y ahí se perdería en silencio.
+    const primero = (r.map(v => String(v == null ? "" : v).trim()).find(Boolean)) || "";
+    if (RE_RESUMEN.test(parque) || RE_RESUMEN.test(String(wtgRaw)) || RE_RESUMEN.test(primero)) {
+      excluidas.push({ nFila, motivo: "FILA_RESUMEN", texto: parque || String(wtgRaw) || primero });
       if (opt.excluirResumen) return;
     }
 
@@ -755,7 +828,7 @@ function construir(rows, headers, map, opt) {
     if (hIn != null && hOut != null) { durMin = hOut - hIn; if (durMin < 0) durMin += 24 * 60; }
 
     out.push({
-      nFila, parque,
+      nFila, parque, clave: claveParque(parque),
       wtg: normWtg(wtgRaw), wtgRaw: String(wtgRaw).trim(),
       fecha,
       zoomable: parseFecha(get(r, "zoomable"), opt.dayFirst),
@@ -787,7 +860,7 @@ function validar(filas, excluidas, ambiguas, opt) {
     if (!f.wtg)    errs.push({ sev: "bad", cod: "SIN_WTG",    fila: f.nFila, det: "Fila sin identificador de turbina" });
 
     if (f.parque && f.wtg && f.fecha) {
-      const clave = `${f.parque}|${f.wtg}|${f.fecha.getTime()}`;
+      const clave = `${f.clave}|${f.wtg}|${f.fecha.getTime()}`;
       if (vistos.has(clave)) {
         errs.push({ sev: "bad", cod: "DUPLICADO", fila: f.nFila,
           det: `Idéntica a la fila ${vistos.get(clave)} — ${f.parque} · ${f.wtg} · ${fmtFecha(f.fecha)}` });
@@ -832,7 +905,7 @@ function validar(filas, excluidas, ambiguas, opt) {
   const porDia = new Map();
   for (const f of filas) {
     if (f.standbyMin <= 0 || !f.fecha || !f.parque) continue;
-    const k = `${f.parque}|${f.fecha.getTime()}|${Math.round(f.standbyMin)}`;
+    const k = `${f.clave}|${f.fecha.getTime()}|${Math.round(f.standbyMin)}`;
     if (!porDia.has(k)) porDia.set(k, []);
     porDia.get(k).push(f);
   }
@@ -844,10 +917,24 @@ function validar(filas, excluidas, ambiguas, opt) {
     }
   }
 
+  // El mismo parque escrito de varias formas se convierte en dos parques distintos.
+  const grafias = new Map();
+  for (const f of filas) {
+    if (!f.parque) continue;
+    if (!grafias.has(f.clave)) grafias.set(f.clave, new Set());
+    grafias.get(f.clave).add(f.parque);
+  }
+  for (const [, set] of grafias) {
+    if (set.size > 1) {
+      errs.push({ sev: "warn", cod: "PARQUE_MULTIPLE_GRAFIA", fila: 0,
+        det: `El mismo parque aparece escrito de ${set.size} formas: ${[...set].join(" · ")}. Se agrupan como uno solo.` });
+    }
+  }
+
   const porTurbina = new Map();
   for (const f of filas) {
     if (!f.parque || !f.wtg) continue;
-    const k = `${f.parque}|${f.wtg}`;
+    const k = `${f.clave}|${f.wtg}`;
     if (!porTurbina.has(k)) porTurbina.set(k, []);
     porTurbina.get(k).push(f);
   }
@@ -889,13 +976,15 @@ function metricas(filas, opt) {
   const H = hoy();
   const parques = new Map();
 
+  // Se agrupa por clave, no por el texto crudo: "PE Beta" y "pe beta" son el
+  // mismo parque. Para mostrar se conserva la primera grafía vista.
   for (const f of filas) {
     if (!f.parque || !f.wtg) continue;
-    if (!parques.has(f.parque)) {
-      parques.set(f.parque, { parque: f.parque, turbinas: new Map(), equipos: new Set(),
-                              primera: null, ultima: null, eventos: 0, duraciones: [] });
+    if (!parques.has(f.clave)) {
+      parques.set(f.clave, { parque: f.parque, clave: f.clave, turbinas: new Map(), equipos: new Set(),
+                             primera: null, ultima: null, eventos: 0, duraciones: [] });
     }
-    const p = parques.get(f.parque);
+    const p = parques.get(f.clave);
     p.eventos++;
     if (f.equipo) p.equipos.add(f.equipo);
     if (f.durMin != null && f.durMin > 0) p.duraciones.push(f.durMin);
@@ -919,7 +1008,7 @@ function metricas(filas, opt) {
     if (f.standbyMin <= 0) continue;
     sbCrudo += f.standbyMin;
     if (!f.fecha || !f.parque) continue;
-    const k = `${f.parque}|${f.fecha.getTime()}`;
+    const k = `${f.clave}|${f.fecha.getTime()}`;
     sbDias.set(k, Math.max(sbDias.get(k) || 0, f.standbyMin));
   }
   const sbPorDia = [...sbDias.values()].reduce((a, b) => a + b, 0);
@@ -953,14 +1042,14 @@ function metricas(filas, opt) {
 
     const lat = ts.filter(t => t.fecha && t.zoomable).map(t => diffDias(t.fecha, t.zoomable));
     const sbParque = [...sbDias.entries()]
-      .filter(([k]) => k.startsWith(p.parque + "|"))
+      .filter(([k]) => k.slice(0, k.lastIndexOf("|")) === p.clave)
       .reduce((a, [, v]) => a + v, 0);
 
     resumen.push({
-      parque: p.parque, total: ts.length, zoom, pend,
+      parque: p.parque, clave: p.clave, total: ts.length, zoom, pend,
       pct: ts.length ? zoom / ts.length : 0,
       standbyMin: opt.standbyDia ? sbParque
-        : filas.filter(f => f.parque === p.parque).reduce((a, f) => a + f.standbyMin, 0),
+        : filas.filter(f => f.clave === p.clave).reduce((a, f) => a + f.standbyMin, 0),
       eventos: p.eventos, primera: p.primera, ultima: p.ultima,
       equipos: [...p.equipos],
       durMediana: p.duraciones.length ? mediana(p.duraciones) : null,
@@ -983,8 +1072,8 @@ function metricas(filas, opt) {
   const lotesMap = new Map();
   for (const f of filas) {
     if (!f.zoomable || !f.parque) continue;
-    const k = `${f.parque}|${f.zoomable.getTime()}`;
-    if (!lotesMap.has(k)) lotesMap.set(k, { parque: f.parque, fecha: f.zoomable, wtg: new Set(), ultima: null, primera: null });
+    const k = `${f.clave}|${f.zoomable.getTime()}`;
+    if (!lotesMap.has(k)) lotesMap.set(k, { parque: f.parque, clave: f.clave, fecha: f.zoomable, wtg: new Set(), ultima: null, primera: null });
     const L = lotesMap.get(k);
     if (f.wtg) L.wtg.add(f.wtg);
     if (f.fecha) {
@@ -993,14 +1082,14 @@ function metricas(filas, opt) {
     }
   }
   const lotes = [...lotesMap.values()].map(L => ({
-    parque: L.parque, fecha: L.fecha, n: L.wtg.size,
+    parque: L.parque, clave: L.clave, fecha: L.fecha, n: L.wtg.size,
     primera: L.primera, ultima: L.ultima,
     campana: (L.primera && L.ultima) ? diffDias(L.primera, L.ultima) : null,
     latencia: L.ultima ? diffDias(L.ultima, L.fecha) : null
   })).sort((a, b) => b.fecha - a.fecha || a.parque.localeCompare(b.parque));
 
   for (const r of resumen) {
-    const ls = lotes.filter(l => l.parque === r.parque && l.latencia != null);
+    const ls = lotes.filter(l => l.clave === r.clave && l.latencia != null);
     r.lotes = ls.length;
     r.latLote = ls.length ? Math.max(...ls.map(l => l.latencia)) : null;
     r.relojB = (r.cierre && r.reporte) ? diffDias(r.cierre, r.reporte) : null;
@@ -1012,7 +1101,7 @@ function metricas(filas, opt) {
   const fechasPorTurbina = new Map();
   for (const f of filas) {
     if (!f.parque || !f.wtg || !f.fecha) continue;
-    const k = `${f.parque}|${f.wtg}`;
+    const k = `${f.clave}|${f.wtg}`;
     if (!fechasPorTurbina.has(k)) fechasPorTurbina.set(k, new Set());
     fechasPorTurbina.get(k).add(f.fecha.getTime());
   }
@@ -1024,22 +1113,32 @@ function metricas(filas, opt) {
     reinspecciones += set.size - 1;
     reinspPorParque.set(p, (reinspPorParque.get(p) || 0) + (set.size - 1));
   }
-  for (const r of resumen) r.reinsp = reinspPorParque.get(r.parque) || 0;
+  for (const r of resumen) r.reinsp = reinspPorParque.get(r.clave) || 0;
 
+  /* Un episodio cuenta aunque no tenga horas anotadas. En la captura interna la
+     columna de standby está vacía y el motivo vive solo en el texto: si se exige
+     que haya horas, una jornada perdida completa desaparece del análisis. */
   const causas = new Map();
   const contadas = new Set();
+  let sinHorasTotal = 0;
   for (const f of filas) {
-    if (f.standbyMin <= 0) continue;
+    const c = f.causa;
+    const reconocida = c && c.cod !== "OTRO";
+    if (f.standbyMin <= 0 && !reconocida) continue;
     if (opt.standbyDia && f.fecha && f.parque) {
-      const k = `${f.parque}|${f.fecha.getTime()}|${Math.round(f.standbyMin)}`;
+      const k = `${f.clave}|${f.fecha.getTime()}|${Math.round(f.standbyMin)}|${c ? c.cod : ""}`;
       if (contadas.has(k)) continue;
       contadas.add(k);
     }
-    const c = f.causa || { cod: "OTRO", etq: "Sin clasificar", nota: "" };
-    if (!causas.has(c.cod)) causas.set(c.cod, { cod: c.cod, etq: c.etq, nota: c.nota || "", min: 0, n: 0 });
-    const e = causas.get(c.cod); e.min += f.standbyMin; e.n++;
+    const cc = c || { cod: "OTRO", etq: "Sin clasificar", nota: "" };
+    if (!causas.has(cc.cod)) {
+      causas.set(cc.cod, { cod: cc.cod, etq: cc.etq, nota: cc.nota || "", min: 0, n: 0, sinHoras: 0 });
+    }
+    const e = causas.get(cc.cod);
+    e.min += f.standbyMin; e.n++;
+    if (f.standbyMin <= 0) { e.sinHoras++; sinHorasTotal++; }
   }
-  const listaCausas = [...causas.values()].sort((a, b) => b.min - a.min);
+  const listaCausas = [...causas.values()].sort((a, b) => b.min - a.min || b.n - a.n);
 
   const equipos = new Map();
   for (const f of filas) {
@@ -1047,7 +1146,7 @@ function metricas(filas, opt) {
     if (!equipos.has(f.equipo)) equipos.set(f.equipo,
       { equipo: f.equipo, wtg: new Set(), dias: new Set(), standbyMin: 0, parques: new Set(), dur: [] });
     const e = equipos.get(f.equipo);
-    if (f.wtg) e.wtg.add(`${f.parque}|${f.wtg}`);
+    if (f.wtg) e.wtg.add(`${f.clave}|${f.wtg}`);
     if (f.fecha) e.dias.add(f.fecha.getTime());
     if (f.durMin != null && f.durMin > 0) e.dur.push(f.durMin);
     e.standbyMin += f.standbyMin;
@@ -1061,13 +1160,65 @@ function metricas(filas, opt) {
   })).sort((a, b) => b.wtg - a.wtg);
 
   const duracionesTodas = filas.filter(f => f.durMin != null && f.durMin > 0).map(f => f.durMin);
+  const durMed = duracionesTodas.length ? mediana(duracionesTodas) : null;
 
-  return { resumen, buckets, pendientes, lotes, totWtg, totZoom, totPend,
+  /* ── Proyección de vencimientos ──────────────────────────────
+     Aritmética pura sobre la cola pendiente: cada turbina vence el
+     día de su inspección más el límite. Sin estimaciones. */
+  const porFecha = new Map();
+  for (const p of pendientes) {
+    const lim = new Date(p.fecha.getTime() + opt.sla * DIA_MS);
+    const k = lim.getTime();
+    if (!porFecha.has(k)) porFecha.set(k, { fecha: lim, n: 0, parques: new Set(), vencido: lim <= H });
+    const e = porFecha.get(k);
+    e.n++; e.parques.add(p.parque);
+  }
+  const calendario = [...porFecha.values()].sort((a, b) => a.fecha - b.fecha);
+  const proximo = calendario.find(c => !c.vencido) || null;
+
+  /* ── Adónde se va el tiempo desplegado ───────────────────────
+     Solo lo medible. El traslado no se puede separar mientras la
+     planilla lo calcule como STOP menos hora de inicio, porque ahí
+     dentro está la espera por clima. */
+  const CLIMA = ["VIENTO_ALTO", "VIENTO_BAJO", "NIEBLA", "TORMENTA_ELECTRICA", "LLUVIA"];
+  const PLANIF = ["CAPACITACION_GWO", "CAPACITACION_OTRA", "ACREDITACION"];
+  let sbClima = 0, sbPlanif = 0, sbOtro = 0;
+  let epClima = 0, epPlanif = 0;
+  for (const c of listaCausas) {
+    if (PLANIF.includes(c.cod))      { sbPlanif += c.min; epPlanif += c.n; }
+    else if (CLIMA.includes(c.cod))  { sbClima  += c.min; epClima  += c.n; }
+    else sbOtro += c.min;
+  }
+  const minRework = durMed ? reinspecciones * durMed : 0;
+  const minInspec = Math.max(0, duracionesTodas.reduce((a, b) => a + b, 0) - minRework);
+  const reparto = [
+    { etq: "Inspección efectiva",  min: minInspec, ep: 0,       cls: "o", nota: "" },
+    { etq: "Reinspección",         min: minRework, ep: reinspecciones, cls: "c", nota: "trabajo repetido" },
+    { etq: "Standby por clima",    min: sbClima,   ep: epClima,  cls: "a", nota: "no negociable" },
+    { etq: "Standby planificable", min: sbPlanif,  ep: epPlanif, cls: "c", nota: "capacitación y acreditación" },
+    { etq: "Standby, otras causas", min: sbOtro,   ep: 0,        cls: "",  nota: "" }
+  ].filter(x => x.min > 0 || x.ep > 0);
+  const totReparto = reparto.reduce((a, x) => a + x.min, 0);
+
+  /* ── Curva de aprendizaje ────────────────────────────────────
+     Mediana de la primera mitad contra la segunda. Una regresión
+     sobre pocas muestras ruidosas sobreajusta; esto no. */
+  const conDur = filas.filter(f => f.durMin > 0 && f.fecha).sort((a, b) => a.fecha - b.fecha);
+  let curva = null;
+  if (conDur.length >= 6) {
+    const mitad = Math.floor(conDur.length / 2);
+    const d1 = mediana(conDur.slice(0, mitad).map(f => f.durMin));
+    const d2 = mediana(conDur.slice(mitad).map(f => f.durMin));
+    curva = { n: conDur.length, primera: d1, segunda: d2,
+              cambio: d1 ? (d2 - d1) / d1 : 0,
+              desde: conDur[0].fecha, hasta: conDur[conDur.length - 1].fecha };
+  }
+
+  return { resumen, buckets, pendientes, lotes, calendario, proximo,
+           reparto, totReparto, curva, sinHorasTotal, totWtg, totZoom, totPend,
            totStandby, sbCrudo, sbPorDia, listaCausas, listaEquipos,
            reinspecciones, vuelos: totWtg + reinspecciones,
-           eventos: filas.length,
-           durMediana: duracionesTodas.length ? mediana(duracionesTodas) : null,
-           durN: duracionesTodas.length };
+           eventos: filas.length, durMediana: durMed, durN: duracionesTodas.length };
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -1107,6 +1258,242 @@ function animarLecturas() {
     };
     requestAnimationFrame(paso);
   });
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   EL PARQUE EN MOVIMIENTO
+
+   Una turbina por WTG. La velocidad de giro no es adorno: es el dato.
+   A pleno si la inspección llegó a la plataforma; cada vez más lenta
+   mientras espera; detenida al vencer. Una máquina parada es una
+   inspección que no está produciendo valor.
+   ═══════════════════════════════════════════════════════════════════ */
+
+const FARM = { cv: null, ctx: null, w: 0, h: 0, dpr: 1, turbinas: [], parques: [], raf: 0, t: 0 };
+
+function colorCss(nombre) {
+  return getComputedStyle(document.documentElement).getPropertyValue(nombre).trim();
+}
+
+/** Turbina en coordenadas unitarias: torre de alto 1, buje en el origen. */
+function dibujarTurbina(ctx, x, y, esc, ang, color, alfa) {
+  const H = esc;                       // alto de torre
+  const baseW = esc * 0.030, topW = esc * 0.013;
+  const pala = esc * 0.44, palaW = esc * 0.052;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = alfa;
+
+  // Torre, ligeramente cónica
+  ctx.fillStyle = color;
+  ctx.globalAlpha = alfa * 0.55;
+  ctx.beginPath();
+  ctx.moveTo(-baseW, 0);
+  ctx.lineTo(-topW, -H);
+  ctx.lineTo(topW, -H);
+  ctx.lineTo(baseW, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // Góndola
+  ctx.globalAlpha = alfa * 0.8;
+  ctx.beginPath();
+  ctx.ellipse(0, -H, esc * 0.055, esc * 0.026, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Rotor
+  ctx.translate(0, -H - esc * 0.004);
+  ctx.globalAlpha = alfa;
+  for (let i = 0; i < 3; i++) {
+    ctx.save();
+    ctx.rotate(ang + i * (Math.PI * 2 / 3));
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(palaW, -pala * 0.42, palaW * 0.30, -pala);
+    ctx.quadraticCurveTo(-palaW * 0.22, -pala * 0.48, 0, 0);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.beginPath();
+  ctx.arc(0, 0, esc * 0.019, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/** Reparte las turbinas en clusters por parque, con tres filas de profundidad. */
+function armarParque() {
+  const met = ESTADO ? ESTADO.met : null;
+  const opt = ESTADO ? ESTADO.opt : leerOpciones();
+  const W = FARM.w, H = FARM.h;
+  const suelo = H * 0.80;
+  FARM.turbinas = []; FARM.parques = [];
+  if (!W || !H) return;
+
+  let grupos;
+  if (met && met.resumen.length) {
+    grupos = met.resumen.map(r => {
+      const pend = met.pendientes.filter(p => p.parque === r.parque);
+      const lista = [];
+      for (let i = 0; i < r.zoom; i++) lista.push({ estado: "ok", dias: 0 });
+      pend.forEach(p => lista.push({
+        estado: p.dias >= opt.sla ? "venc" : "pend", dias: p.dias, wtg: p.wtg
+      }));
+      // Pendientes sin fecha legible: siguen siendo turbinas del parque.
+      while (lista.length < r.total) lista.push({ estado: "pend", dias: 0 });
+      return { nombre: r.parque, lista: lista.slice(0, r.total) };
+    }).filter(g => g.lista.length);
+  } else {
+    grupos = [{ nombre: "", lista: Array.from({ length: 12 }, () => ({ estado: "idle", dias: 0 })) }];
+  }
+
+  const totalT = grupos.reduce((a, g) => a + g.lista.length, 0);
+  const margen = 26;
+  const util = Math.max(120, W - margen * 2);
+  const sep = util * 0.035 / Math.max(1, grupos.length);   // aire entre parques
+  const anchoT = (util - sep * (grupos.length - 1)) / Math.max(1, totalT);
+  const escBase = Math.min(H * 0.40, Math.max(15, anchoT * 2.9));
+
+  let cursor = margen;
+  grupos.forEach(g => {
+    const n = g.lista.length;
+    const ancho = anchoT * n;
+    const filas = n > 16 ? 3 : (n > 6 ? 2 : 1);
+
+    g.lista.forEach((t, i) => {
+      const fila = i % filas;                        // 0 = atrás
+      const enFila = Math.ceil((n - fila) / filas);
+      const idxFila = Math.floor(i / filas);
+      const prof = filas === 1 ? 1 : fila / (filas - 1);   // 0 atrás → 1 adelante
+      // Desorden determinístico: una grilla perfecta no parece un parque.
+      const ruido = Math.sin((i + 1) * 12.9898 + g.nombre.length * 4.1) * 43758.5453;
+      const jx = (ruido - Math.floor(ruido) - 0.5) * anchoT * 0.55;
+      const ruido2 = Math.sin((i + 3) * 78.233 + g.nombre.length * 2.7) * 12345.678;
+      const jy = (ruido2 - Math.floor(ruido2) - 0.5) * H * 0.045;
+
+      const esc = escBase * (0.48 + prof * 0.52);
+      const alfa = 0.30 + prof * 0.70;
+      const x = cursor + (ancho / Math.max(1, enFila)) * (idxFila + 0.5)
+                + (fila % 2 ? anchoT * 0.32 : 0) + jx;
+      const y = suelo - (1 - prof) * H * 0.19 + jy;
+
+      const dias = t.dias || 0;
+      let vel;
+      if (t.estado === "ok")        vel = 0.0295;
+      else if (t.estado === "idle") vel = 0.011;
+      else if (t.estado === "venc") vel = 0;
+      else vel = 0.0295 * Math.max(0.10, 1 - dias / Math.max(1, opt.sla));
+
+      FARM.turbinas.push({
+        x, y, esc, alfa, vel, estado: t.estado, dias,
+        ang: (i * 1.7 + g.nombre.length * 0.6) % (Math.PI * 2),
+        parque: g.nombre, wtg: t.wtg || ""
+      });
+    });
+
+    FARM.parques.push({ nombre: g.nombre, x: cursor + ancho / 2, n, y: suelo });
+    cursor += ancho + sep;
+  });
+
+  // Las de adelante se dibujan al final para que tapen a las de atrás.
+  FARM.turbinas.sort((a, b) => a.y - b.y || a.esc - b.esc);
+}
+
+function pintarParque(avanzar) {
+  const ctx = FARM.ctx; if (!ctx) return;
+  const W = FARM.w, H = FARM.h;
+  const opt = ESTADO ? ESTADO.opt : leerOpciones();
+  const suelo = H * 0.80;
+
+  const cOk = colorCss("--nominal"), cPen = colorCss("--caution"),
+        cVen = colorCss("--alarm"),  cIdle = colorCss("--faint"),
+        cRule = colorCss("--rule"),  cFaint = colorCss("--faint");
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Suelo: una línea y una banda que se desvanece hacia abajo.
+  const g = ctx.createLinearGradient(0, suelo, 0, H);
+  g.addColorStop(0, cRule); g.addColorStop(1, "transparent");
+  ctx.fillStyle = g; ctx.globalAlpha = 0.35;
+  ctx.fillRect(0, suelo, W, H - suelo);
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = cRule; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, suelo + .5); ctx.lineTo(W, suelo + .5); ctx.stroke();
+
+  for (const t of FARM.turbinas) {
+    if (avanzar) t.ang += t.vel;
+    const color = t.estado === "ok" ? cOk : t.estado === "pend" ? cPen
+                : t.estado === "venc" ? cVen : cIdle;
+    // La vencida late apenas: está detenida, pero no muerta.
+    const pulso = t.estado === "venc" ? 0.72 + Math.sin(FARM.t / 22) * 0.20 : 1;
+    if (t.estado === "venc") { ctx.shadowColor = cVen; ctx.shadowBlur = t.esc * 0.28; }
+    dibujarTurbina(ctx, t.x, t.y, t.esc, t.ang, color, t.alfa * pulso);
+    ctx.shadowBlur = 0;
+  }
+
+  ctx.font = '600 9.5px "Cascadia Mono", ui-monospace, Consolas, monospace';
+  ctx.textAlign = "center"; ctx.fillStyle = cFaint;
+  for (const p of FARM.parques) {
+    if (!p.nombre) continue;
+    const etq = (p.nombre.length > 15 ? p.nombre.slice(0, 14) + "…" : p.nombre).toUpperCase();
+    ctx.fillText(etq + "  " + p.n, p.x, suelo + 15);
+  }
+
+  const met = ESTADO ? ESTADO.met : null;
+  $("#farmKey").innerHTML = met
+    ? `<i><b>${met.totZoom}</b> en plataforma, girando</i>
+       <i class="c"><b>${met.totPend - met.buckets[3].wtg.length}</b> esperando, frenando</i>
+       <i class="a"><b>${met.buckets[3].wtg.length}</b> vencidas, detenidas</i>
+       <i style="margin-left:auto">la velocidad de giro es el dato, no un adorno</i>`
+    : `<i class="n">sin datos</i>
+       <i style="margin-left:auto">cada turbina será una WTG: gira si el dato llegó, se detiene al vencer</i>`;
+}
+
+function medirParque() {
+  const cv = FARM.cv; if (!cv) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  FARM.dpr = dpr; FARM.w = w; FARM.h = h;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  FARM.ctx = cv.getContext("2d");
+  FARM.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  armarParque();
+  pintarParque(false);
+}
+
+function girar() {
+  FARM.t++;
+  pintarParque(!document.hidden);
+  FARM.raf = requestAnimationFrame(girar);
+}
+
+function iniciarParque() {
+  FARM.cv = $("#farm");
+  medirParque();
+  addEventListener("resize", () => { clearTimeout(FARM.rz); FARM.rz = setTimeout(medirParque, 140); });
+  if (!REDUCIR) { cancelAnimationFrame(FARM.raf); girar(); }
+
+  const tip = $("#tip");
+  FARM.cv.addEventListener("pointermove", e => {
+    const r = FARM.cv.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    let hit = null, mejor = 1e9;
+    for (const t of FARM.turbinas) {
+      const d = Math.hypot(mx - t.x, my - (t.y - t.esc));
+      if (d < t.esc * 0.5 && d < mejor) { mejor = d; hit = t; }
+    }
+    if (!hit || hit.estado === "idle") { tip.classList.remove("on"); return; }
+    const est = hit.estado === "ok" ? "en plataforma"
+              : hit.estado === "venc" ? `vencida · ${hit.dias} días` : `esperando · ${hit.dias} días`;
+    tip.innerHTML = `<b>${esc(hit.parque)}${hit.wtg ? " · " + esc(hit.wtg) : ""}</b><br><span>${est}</span>`;
+    tip.classList.add("on");
+    const tr = tip.getBoundingClientRect();
+    tip.style.left = Math.min(innerWidth - tr.width - 10, Math.max(10, e.clientX + 13)) + "px";
+    tip.style.top = Math.max(8, e.clientY - tr.height - 12) + "px";
+  });
+  FARM.cv.addEventListener("pointerleave", () => $("#tip").classList.remove("on"));
 }
 
 /* ── FIRMA: la regla de antigüedad ──────────────────────────────
@@ -1176,6 +1563,8 @@ function render() {
   const { errs, met, opt, filas } = ESTADO;
 
   pintarRegla();
+  armarParque();
+  pintarParque(false);
 
   /* ── Lecturas ── */
   const venc = met.buckets[3].wtg.length;
@@ -1330,6 +1719,90 @@ function render() {
     ]));
   $("#v-subidas").innerHTML = h;
 
+  /* ── Proyección ── */
+  h = "";
+  if (met.proximo) {
+    const faltan = diffDias(hoy(), met.proximo.fecha);
+    h += `<div class="callout ${faltan <= 3 ? "c" : ""}"><strong>Próximo quiebre en ${faltan} día(s):</strong>
+      el ${fmtFecha(met.proximo.fecha)} vencen ${met.proximo.n} turbina(s) de
+      ${esc([...met.proximo.parques].join(", "))}. Es aritmética sobre la cola pendiente, no una estimación.</div>`;
+  } else if (met.totPend) {
+    h += `<div class="callout c"><strong>Todo lo pendiente ya venció.</strong> No queda holgura que proyectar.</div>`;
+  }
+
+  if (met.calendario.length) {
+    const maxN = Math.max(...met.calendario.map(c => c.n));
+    h += `<h3 class="blk">Calendario de vencimientos</h3>
+      <p class="note">Fecha de inspección más el límite. Cada fila es un día en que algo rompe si no se sube antes.</p>`;
+    h += tabla([{ t: "Vence" }, { t: "Turbinas", num: true }, { t: "" }, { t: "Parques", wide: true }, { t: "Estado" }],
+      met.calendario.slice(0, 30).map(c => {
+        const d = diffDias(hoy(), c.fecha);
+        return [
+          fmtFecha(c.fecha), c.n,
+          `<div class="meter" style="width:120px"><i class="${c.vencido ? "a" : d <= opt.warn ? "c" : "o"}" style="width:${(c.n / maxN * 100).toFixed(0)}%"></i></div>`,
+          esc([...c.parques].join(", ")),
+          c.vencido ? `<span class="chip a">vencido</span>`
+            : d <= opt.warn ? `<span class="chip c">en ${d} d</span>` : `<span class="chip o">en ${d} d</span>`
+        ];
+      }));
+  }
+
+  if (met.totReparto > 0) {
+    const maxR = Math.max(...met.reparto.map(r => r.min));
+    const planif = met.reparto.find(r => r.etq === "Standby planificable");
+    h += `<h3 class="blk">Adónde se va el tiempo</h3>
+      <p class="note">Solo lo medible desde las columnas mapeadas. El traslado no se puede separar mientras
+      la planilla lo calcule como hora de llegada menos hora de inicio, porque ahí dentro queda metida la
+      espera por clima.</p>`;
+    h += tabla([{ t: "Concepto" }, { t: "Horas", num: true }, { t: "%", num: true },
+                { t: "Episodios", num: true }, { t: "" }],
+      met.reparto.map(r => [
+        esc(r.etq) + (r.nota ? ` <span style="color:var(--faint);font-size:11.5px">${esc(r.nota)}</span>` : ""),
+        r.min > 0 ? fmtHoras(r.min) : `<span class="chip i">sin horas</span>`,
+        met.totReparto ? `${(r.min / met.totReparto * 100).toFixed(1)}%` : "—",
+        r.ep || "—",
+        `<div class="meter" style="width:180px"><i class="${r.cls}" style="width:${maxR ? (r.min / maxR * 100).toFixed(0) : 0}%"></i></div>`
+      ]));
+    if (met.sinHorasTotal) {
+      h += `<div class="callout c"><strong>${met.sinHorasTotal} episodio(s) de standby sin horas anotadas.</strong>
+        La causa se reconoce en el texto pero la columna de horas está vacía, así que el episodio se cuenta
+        y las horas no. Una jornada perdida completa vale más que un aviso: sin el dato de horas, el reparto
+        de arriba subestima la pérdida.</div>`;
+    }
+    if (planif && planif.min > 0) {
+      h += `<div class="callout c"><strong>${fmtHoras(planif.min)} h se pueden agendar.</strong>
+        Capacitación y acreditación son
+        ${(planif.min / met.totReparto * 100).toFixed(0)}% del tiempo medido. El clima no se negocia;
+        estas horas sí: moverlas fuera de la ventana de campaña recupera jornadas completas.</div>`;
+    }
+  }
+
+  if (met.curva) {
+    const c = met.curva;
+    const mejora = c.cambio < 0;
+    h += `<h3 class="blk">Curva de aprendizaje</h3>
+      <p class="note">Mediana de duración en la primera mitad de las inspecciones contra la segunda,
+      ordenadas por fecha. ${c.n} inspecciones con horario completo entre el ${fmtFecha(c.desde)} y el
+      ${fmtFecha(c.hasta)}. Una regresión sobre pocas muestras ruidosas sobreajusta; esta comparación no.</p>`;
+    h += tabla([{ t: "Tramo" }, { t: "Duración mediana", num: true }, { t: "" }],
+      [["Primera mitad", fmtHoras(c.primera),
+        `<div class="meter" style="width:200px"><i style="width:100%"></i></div>`],
+       ["Segunda mitad", fmtHoras(c.segunda),
+        `<div class="meter" style="width:200px"><i class="${mejora ? "o" : "a"}" style="width:${Math.min(100, c.segunda / Math.max(c.primera, 1) * 100).toFixed(0)}%"></i></div>`]]);
+    h += `<div class="callout ${mejora ? "" : "c"}">
+      <strong>${mejora ? "Mejora" : "Deterioro"} de ${Math.abs(c.cambio * 100).toFixed(0)}%.</strong>
+      ${mejora
+        ? `El equipo está bajando el tiempo por turbina. Un promedio sobre toda la campaña borra esto:
+           mezcla la fase de aprendizaje con la de régimen, y cualquier plazo estimado con ese promedio
+           sale equivocado para un parque nuevo.`
+        : `El tiempo por turbina está subiendo. Vale la pena mirar si cambió el tipo de máquina, el equipo
+           o las condiciones.`}</div>`;
+  }
+
+  $("#v-proyeccion").innerHTML = h ||
+    `<div class="blank">Faltan datos para proyectar. Mapea la fecha de inspección y, si se puede,
+     las horas de ingreso y salida de turbina.</div>`;
+
   /* ── Standby ── */
   const totC = met.listaCausas.reduce((s, c) => s + c.min, 0);
   const sinCl = met.listaCausas.find(c => c.cod === "OTRO");
@@ -1347,12 +1820,15 @@ function render() {
 
   const maxC = Math.max(1, ...met.listaCausas.map(c => c.min));
   h += `<h3 class="blk">Horas por causa</h3>`;
-  h += tabla([{ t: "Causa" }, { t: "Horas", num: true }, { t: "%", num: true }, { t: "Episodios", num: true }, { t: "" }],
+  h += tabla([{ t: "Causa" }, { t: "Horas", num: true }, { t: "%", num: true },
+              { t: "Episodios", num: true }, { t: "Sin horas", num: true }, { t: "" }],
     met.listaCausas.map(c => [
       (c.cod === "OTRO" ? `<span class="chip c">${esc(c.etq)}</span>` : esc(c.etq)) +
         (c.nota ? ` <span style="color:var(--faint);font-size:11.5px">${esc(c.nota)}</span>` : ""),
-      fmtHoras(c.min), `${(c.min / (totC || 1) * 100).toFixed(1)}%`, c.n,
-      `<div class="meter" style="width:160px"><i class="${c.cod === "OTRO" ? "c" : ""}" style="width:${(c.min / maxC * 100).toFixed(0)}%"></i></div>`
+      c.min > 0 ? fmtHoras(c.min) : `<span class="chip i">—</span>`,
+      totC ? `${(c.min / totC * 100).toFixed(1)}%` : "—", c.n,
+      c.sinHoras ? `<span class="chip c">${c.sinHoras}</span>` : "0",
+      `<div class="meter" style="width:150px"><i class="${c.cod === "OTRO" ? "c" : ""}" style="width:${maxC ? (c.min / maxC * 100).toFixed(0) : 0}%"></i></div>`
     ]), { vacio: "No se registró standby." });
 
   const noCl = filas.filter(f => f.standbyMin > 0 && (!f.causa || f.causa.cod === "OTRO") && f.obs);
@@ -1500,10 +1976,33 @@ function informe() {
   if (met.listaCausas.length) {
     L.push(`## Standby por causa`, ``);
     const tot = met.listaCausas.reduce((s, c) => s + c.min, 0);
-    L.push(`| Causa | Horas | % | Episodios |`, `|---|---:|---:|---:|`);
+    L.push(`| Causa | Horas | % | Episodios | Sin horas |`, `|---|---:|---:|---:|---:|`);
     for (const c of met.listaCausas) {
-      L.push(`| ${c.etq} | ${fmtHoras(c.min)} | ${(c.min / (tot || 1) * 100).toFixed(1)}% | ${c.n} |`);
+      L.push(`| ${c.etq} | ${c.min > 0 ? fmtHoras(c.min) : "—"} | ${tot ? (c.min / tot * 100).toFixed(1) + "%" : "—"} | ${c.n} | ${c.sinHoras || 0} |`);
     }
+    if (met.sinHorasTotal) {
+      L.push(``);
+      L.push(`${met.sinHorasTotal} episodio(s) tienen causa reconocible pero ninguna hora anotada.`);
+      L.push(`El reparto de tiempo subestima la pérdida en esa medida.`);
+    }
+    L.push(``);
+  }
+
+  if (met.proximo) {
+    L.push(`## Próximo vencimiento`, ``);
+    L.push(`El ${fmtFecha(met.proximo.fecha)}, en ${diffDias(hoy(), met.proximo.fecha)} día(s), vencen`);
+    L.push(`${met.proximo.n} turbina(s) de ${[...met.proximo.parques].join(", ")}.`);
+    L.push(``);
+  }
+  if (met.curva) {
+    const c = met.curva;
+    L.push(`## Curva de aprendizaje`, ``);
+    L.push(`| Tramo | Duración mediana |`, `|---|---:|`);
+    L.push(`| Primera mitad | ${fmtHoras(c.primera)} |`);
+    L.push(`| Segunda mitad | ${fmtHoras(c.segunda)} |`);
+    L.push(``);
+    L.push(`${c.cambio < 0 ? "Mejora" : "Deterioro"} de ${Math.abs(c.cambio * 100).toFixed(0)}% sobre ${c.n} inspecciones`);
+    L.push(`entre el ${fmtFecha(c.desde)} y el ${fmtFecha(c.hasta)}. Un promedio sobre toda la campaña borra esto.`);
     L.push(``);
   }
 
@@ -1521,6 +2020,7 @@ const TABS = [
   { id: "audit",   etq: "Auditoría", cnt: true },
   { id: "avance",  etq: "Avance" },
   { id: "subidas", etq: "Subidas",   cnt: true },
+  { id: "proyeccion", etq: "Proyección" },
   { id: "standby", etq: "Standby" },
   { id: "equipos", etq: "Equipos" },
   { id: "informe", etq: "Informe" }
@@ -1528,12 +2028,32 @@ const TABS = [
 
 $("#tabs").innerHTML = TABS.map((t, i) =>
   `<button id="tab-${t.id}" role="tab" aria-controls="v-${t.id}" aria-selected="${i === 0}"
+     tabindex="${i === 0 ? 0 : -1}"
      data-v="${t.id}">${t.etq}${t.cnt ? '<span class="cnt">0</span>' : ""}</button>`).join("");
 
-$("#tabs").addEventListener("click", e => {
-  const b = e.target.closest("button"); if (!b) return;
-  document.querySelectorAll('#tabs button').forEach(x => x.setAttribute("aria-selected", String(x === b)));
+function activarTab(b, mover) {
+  document.querySelectorAll("#tabs button").forEach(x => {
+    const on = x === b;
+    x.setAttribute("aria-selected", String(on));
+    x.tabIndex = on ? 0 : -1;                       // tabindex móvil: una sola parada
+  });
   document.querySelectorAll(".view").forEach(x => { x.hidden = x.id !== "v-" + b.dataset.v; });
+  if (mover) b.focus();
+}
+
+$("#tabs").addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (b) activarTab(b, false);
+});
+
+$("#tabs").addEventListener("keydown", e => {
+  const bs = [...document.querySelectorAll("#tabs button")];
+  const i = bs.indexOf(document.activeElement);
+  if (i < 0) return;
+  const salto = { ArrowRight: 1, ArrowLeft: -1, Home: -i, End: bs.length - 1 - i }[e.key];
+  if (salto == null) return;
+  e.preventDefault();
+  activarTab(bs[(i + salto + bs.length) % bs.length], true);
 });
 
 let TABLA = null;
@@ -1670,6 +2190,7 @@ $("#theme").onclick = () => {
   raiz.setAttribute("data-theme", nuevo);
   try { localStorage.setItem("tablero-tema", nuevo); } catch (e) { /* ignorar */ }
   if (ESTADO) pintarRegla();
+  pintarParque(false);                            // los colores del canvas no son CSS
 };
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -1715,8 +2236,9 @@ $("#btnDemo").onclick = () => {
 
 /* ── Arranque ────────────────────────────────────────────────── */
 pintarRegla();                                    // la regla se ve desde el inicio
+iniciarParque();                                  // el parque también, en reposo
 ["optSla", "optWarn"].forEach(id =>
-  $("#" + id).addEventListener("input", () => { if (!ESTADO) pintarRegla(); }));
+  $("#" + id).addEventListener("input", () => { if (!ESTADO) { pintarRegla(); armarParque(); } }));
 
 // ?demo carga el ejemplo solo: sirve para compartir un enlace que se explica solo.
 if (/(^|[?&])demo(=|&|$)/.test(location.search)) $("#btnDemo").click();

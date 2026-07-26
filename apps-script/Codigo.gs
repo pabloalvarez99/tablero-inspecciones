@@ -1,0 +1,726 @@
+/**
+ * Validador de inspecciones — Google Apps Script
+ *
+ * Corre dentro de la planilla. Revisa el detalle, escribe los hallazgos en una
+ * hoja aparte y manda un resumen diario con lo que está por vencer.
+ *
+ * ─────────────────────────────────────────────────────────────────────────
+ * REGLA DE SEGURIDAD
+ *
+ * Este script NUNCA escribe sobre los datos existentes. Solo:
+ *   · crea y actualiza hojas propias, todas con prefijo "_"
+ *   · lee el resto
+ *
+ * La única función que toca una hoja de datos es `agregarListaDeCausas()`, que
+ * añade una lista desplegable en una columna nueva al final. Está separada del
+ * resto y pide confirmación. Ninguna otra función modifica nada.
+ * ─────────────────────────────────────────────────────────────────────────
+ */
+
+const CFG = {
+  hojaDetalle: 'Detalle WTG',   // hoja que se audita; cambiar si se llama distinto
+  hojaErrores: '_Errores',
+  hojaResumen: '_Resumen',
+  slaDias: 14,
+  avisarDias: 4,
+  destinatarios: [],            // vacío = solo al dueño de la planilla
+  zona: 'America/Argentina/Buenos_Aires',
+  diaPrimero: true              // fechas día/mes/año
+};
+
+/* ═══════════════════════════════════════════════════════════════════
+   MENÚ
+   ═══════════════════════════════════════════════════════════════════ */
+
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('Validación')
+    .addItem('Revisar ahora', 'validarAhora')
+    .addItem('Ver resumen', 'construirResumen')
+    .addSeparator()
+    .addItem('Enviarme el resumen por correo', 'enviarResumen')
+    .addItem('Activar revisión diaria', 'instalarDisparador')
+    .addItem('Desactivar revisión diaria', 'quitarDisparador')
+    .addSeparator()
+    .addItem('Agregar lista de causas de standby…', 'agregarListaDeCausas')
+    .addToUi();
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   MAPEO DE COLUMNAS — reconoce el encabezado aunque cambie de posición
+   ═══════════════════════════════════════════════════════════════════ */
+
+const CAMPOS = {
+  parque:   ['parque', 'parque eolico', 'sitio', 'planta'],
+  wtg:      ['wtg', 'nombre wtg', 'turbina', 'aerogenerador'],
+  fecha:    ['fecha de inspeccion', 'fecha inspeccion', 'fecha'],
+  dia:      ['dia'],
+  mes:      ['mes'],
+  anio:     ['anio', 'ano', 'year'],
+  zoomable: ['zoomable', 'fecha zoomable', 'subida', 'plataforma'],
+  reporte:  ['reporte', 'fecha reporte', 'informe', 'publicado'],
+  standby:  ['stand by', 'standby', 'horas stand by', 'espera'],
+  ingreso:  ['ingreso wtg', 'stop', 'ingreso'],
+  salida:   ['salida wtg', 'esfuerzo final', 'run', 'salida'],
+  obs:      ['observaciones', 'observacion', 'notas', 'comentarios'],
+  equipo:   ['equipo', 'responsable', 'piloto', 'cuadrilla'],
+  causa:    ['causa', 'causa standby', 'motivo']
+};
+
+function normalizar_(s) {
+  return String(s == null ? '' : s)
+    .toLowerCase().trim()
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/**
+ * Dos pasadas: primero todas las coincidencias exactas, después las parciales.
+ * Si se hace en una sola pasada, un alias genérico se queda con la columna que
+ * otro campo reclama de forma exacta.
+ */
+function mapearColumnas_(encabezados) {
+  const H = encabezados.map(normalizar_);
+  const usadas = {};
+  const mapa = {};
+
+  Object.keys(CAMPOS).forEach(function (campo) {
+    for (let i = 0; i < CAMPOS[campo].length; i++) {
+      const alias = normalizar_(CAMPOS[campo][i]);
+      const idx = H.indexOf(alias);
+      if (idx >= 0 && !usadas[idx]) { mapa[campo] = idx; usadas[idx] = true; return; }
+    }
+  });
+
+  Object.keys(CAMPOS).forEach(function (campo) {
+    if (mapa[campo] != null) return;
+    for (let i = 0; i < CAMPOS[campo].length; i++) {
+      const alias = normalizar_(CAMPOS[campo][i]);
+      if (alias.length < 3) continue;
+      for (let j = 0; j < H.length; j++) {
+        if (usadas[j] || H[j].length <= 2) continue;
+        if (H[j].indexOf(alias) >= 0 || alias.indexOf(H[j]) >= 0) {
+          mapa[campo] = j; usadas[j] = true; return;
+        }
+      }
+    }
+  });
+
+  return mapa;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   CONVERSIÓN
+   ═══════════════════════════════════════════════════════════════════ */
+
+const DIA_MS = 86400000;
+
+function hoy_() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function aFecha_(v) {
+  if (v instanceof Date && !isNaN(v)) { const d = new Date(v); d.setHours(0,0,0,0); return d; }
+  const s = String(v == null ? '' : v).trim();
+  if (!s) return null;
+
+  let m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+  if (m) return armar_(+m[1], +m[2], +m[3]);
+
+  m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/);
+  if (!m) return null;
+  let a = +m[1], b = +m[2], y = +m[3];
+  if (y < 100) y += 2000;
+  let dia, mes;
+  if (a > 12 && b <= 12) { dia = a; mes = b; }
+  else if (b > 12 && a <= 12) { dia = b; mes = a; }
+  else if (CFG.diaPrimero) { dia = a; mes = b; }
+  else { dia = b; mes = a; }
+  return armar_(y, mes, dia);
+}
+
+function armar_(y, m, d) {
+  if (!(y >= 1990 && y <= 2100) || !(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) return null;
+  const dt = new Date(y, m - 1, d);
+  return (dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d) ? dt : null;
+}
+
+/** Devuelve minutos. Acepta un Date de duración, "4:25", "31:05:00" o un número. */
+function aMinutos_(v) {
+  if (v instanceof Date && !isNaN(v)) return v.getHours() * 60 + v.getMinutes();
+  const s = String(v == null ? '' : v).trim();
+  if (!s || s === '-') return 0;
+  const m = s.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+  if (m) return (+m[1]) * 60 + (+m[2]);
+  const n = parseFloat(s.replace(',', '.'));
+  return isFinite(n) ? n : 0;
+}
+
+function dias_(a, b) { return Math.round((b - a) / DIA_MS); }
+
+function fFecha_(d) {
+  return d ? Utilities.formatDate(d, CFG.zona, 'dd/MM/yyyy') : '';
+}
+
+function fHoras_(min) {
+  if (!min) return '0:00';
+  const h = Math.floor(min / 60), mm = Math.round(min % 60);
+  return h + ':' + (mm < 10 ? '0' : '') + mm;
+}
+
+/** Clave de agrupación de parque: tolera mayúsculas, tildes y espacios de más,
+    pero conserva los dígitos para no fundir "Genoveva1" con "Genoveva2". */
+function claveParque_(s) {
+  return String(s == null ? '' : s)
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toUpperCase().replace(/[^A-Z0-9]+/g, '');
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   CATÁLOGO DE CAUSAS
+   ═══════════════════════════════════════════════════════════════════ */
+
+const CAUSAS = [
+  ['VIENTO_BAJO',        /\bbajo\s*viento|\bviento\s*bajo|falta\s*de\s*viento|sin\s*viento/i, 'Viento bajo'],
+  ['TORMENTA_ELECTRICA', /tormenta/i,                                                          'Tormenta eléctrica'],
+  ['VIENTO_ALTO',        /viento\s*alto|alto\s*viento|r[aá]faga|\bviento\b/i,                  'Viento alto'],
+  ['NIEBLA',             /niebla|neblina|visibilidad/i,                                        'Niebla'],
+  ['LLUVIA',             /lluvia|llovi|precipitaci|granizo|nieve/i,                            'Lluvia'],
+  ['ELEVADOR',           /elevador|ascensor|gu[ií]a\s*del/i,                                   'Elevador'],
+  ['CAPACITACION_GWO',   /\bgwo\b/i,                                                           'Capacitación GWO'],
+  ['CAPACITACION_OTRA',  /curso|capacitaci|manejo\s*defensivo|inducci|entrenamiento/i,         'Otra capacitación'],
+  ['ACREDITACION',       /acreditaci|habilitaci|credencial/i,                                  'Acreditación'],
+  ['CLIENTE',            /por\s*cliente|standby\s*cliente|\bcliente\b/i,                       'Cliente'],
+  ['FALLA_EQUIPO',       /drone|dron|bater[ií]a|c[aá]mara|falla\s*t[eé]cnica/i,                'Falla de equipo propio'],
+  ['SERVICE_TERCERO',    /service|bloqueo\s*hidr/i,                                            'Service de terceros'],
+  ['CANCELADA',          /se\s*cancelo|cancelad|suspendid/i,                                   'Inspección cancelada']
+];
+
+/** Las tres planificables. Separarlas del clima es lo que vuelve accionable el dato. */
+const PLANIFICABLES = ['CAPACITACION_GWO', 'CAPACITACION_OTRA', 'ACREDITACION'];
+
+function clasificar_(txt) {
+  const s = String(txt || '');
+  if (!s.trim()) return null;
+  for (let i = 0; i < CAUSAS.length; i++) if (CAUSAS[i][1].test(s)) return CAUSAS[i][0];
+  return 'OTRO';
+}
+
+/** "09:00HS A 11:30HS" → 150 minutos. */
+function minutosDelTexto_(txt) {
+  const re = /(\d{1,2})[:.](\d{2})\s*(?:HS|HRS|H)?\s*(?:A|-|HASTA)\s*(\d{1,2})[:.](\d{2})/gi;
+  let tot = 0, m;
+  while ((m = re.exec(String(txt || ''))) !== null) {
+    let ini = (+m[1]) * 60 + (+m[2]), fin = (+m[3]) * 60 + (+m[4]);
+    if (fin < ini) fin += 1440;
+    const d = fin - ini;
+    if (d > 0 && d <= 960) tot += d;
+  }
+  return tot;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   LECTURA
+   ═══════════════════════════════════════════════════════════════════ */
+
+const RE_RESUMEN = /^(total|totales|resumen|promedio|prom\.?|subtotal|suma|general)\b/i;
+
+function leerDetalle_() {
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  const hoja = libro.getSheetByName(CFG.hojaDetalle);
+  if (!hoja) {
+    throw new Error('No existe la hoja "' + CFG.hojaDetalle +
+      '". Corrige CFG.hojaDetalle al principio del script.');
+  }
+
+  const datos = hoja.getDataRange().getValues();
+  if (datos.length < 2) throw new Error('La hoja "' + CFG.hojaDetalle + '" no tiene datos.');
+
+  // El encabezado es la primera fila con más celdas llenas: tolera títulos arriba.
+  let iEnc = 0, mejor = -1;
+  for (let i = 0; i < Math.min(8, datos.length); i++) {
+    let n = 0;
+    for (let j = 0; j < datos[i].length; j++) if (String(datos[i][j]).trim()) n++;
+    if (n > mejor) { mejor = n; iEnc = i; }
+  }
+
+  const encabezados = datos[iEnc].map(function (h) { return String(h).trim(); });
+  const mapa = mapearColumnas_(encabezados);
+
+  if (mapa.parque == null || mapa.wtg == null) {
+    throw new Error('No se reconocieron las columnas de parque y turbina. ' +
+      'Encabezados encontrados: ' + encabezados.filter(String).join(' · '));
+  }
+
+  const filas = [];
+  const resumen = [];
+
+  for (let i = iEnc + 1; i < datos.length; i++) {
+    const r = datos[i];
+    const nFila = i + 1;                                   // número real en la planilla
+    const get = function (c) { return mapa[c] == null ? '' : r[mapa[c]]; };
+
+    const parque = String(get('parque')).trim().replace(/\s+/g, ' ');
+    const wtgRaw = String(get('wtg')).trim();
+
+    // Se mira la fila ENTERA, no solo las columnas mapeadas: la etiqueta "Total"
+    // suele caer en una columna que no se mapeó, y ahí se perdería en silencio.
+    let primero = '';
+    for (let c = 0; c < r.length; c++) {
+      const v = String(r[c]).trim();
+      if (v) { primero = v; break; }
+    }
+    if (RE_RESUMEN.test(parque) || RE_RESUMEN.test(wtgRaw) || RE_RESUMEN.test(primero)) {
+      resumen.push({ nFila: nFila, texto: parque || wtgRaw || primero });
+      continue;
+    }
+
+    if (!parque && !wtgRaw) continue;
+
+    let fecha = aFecha_(get('fecha'));
+    if (!fecha && mapa.dia != null && mapa.mes != null) {
+      const d = parseInt(get('dia'), 10), mo = parseInt(get('mes'), 10);
+      const y = mapa.anio != null ? parseInt(get('anio'), 10) : new Date().getFullYear();
+      if (d && mo) fecha = armar_(y, mo, d);
+    }
+
+    const obs = String(get('obs') || '').trim();
+    let sb = aMinutos_(get('standby'));
+    if (sb <= 0) sb = minutosDelTexto_(obs);
+
+    const causaManual = String(get('causa') || '').trim();
+
+    filas.push({
+      nFila: nFila,
+      parque: parque,
+      claveParque: claveParque_(parque),
+      wtg: normalizarWtg_(wtgRaw),
+      wtgRaw: wtgRaw,
+      fecha: fecha,
+      zoomable: aFecha_(get('zoomable')),
+      reporte: aFecha_(get('reporte')),
+      standbyMin: sb,
+      obs: obs,
+      causa: causaManual || clasificar_(obs),
+      equipo: String(get('equipo') || '').trim()
+    });
+  }
+
+  return { filas: filas, resumen: resumen, encabezados: encabezados, mapa: mapa };
+}
+
+function normalizarWtg_(v) {
+  const s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  const m = s.match(/(\d{1,4})\s*$/);
+  if (m) { const n = String(+m[1]); return 'WTG-' + (n.length < 2 ? '0' + n : n); }
+  return s.toUpperCase().replace(/\s+/g, ' ');
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   VALIDACIÓN
+   ═══════════════════════════════════════════════════════════════════ */
+
+function validar_(d) {
+  const errs = [];
+  const vistos = {};
+  const H = hoy_();
+
+  d.filas.forEach(function (f) {
+    if (!f.parque) errs.push([f.nFila, 'error', 'SIN_PARQUE', 'Fila sin parque asignado']);
+    if (!f.wtg)    errs.push([f.nFila, 'error', 'SIN_WTG',    'Fila sin identificador de turbina']);
+
+    if (f.parque && f.wtg && f.fecha) {
+      const clave = f.claveParque + '|' + f.wtg + '|' + f.fecha.getTime();
+      if (vistos[clave]) {
+        errs.push([f.nFila, 'error', 'DUPLICADO',
+          'Idéntica a la fila ' + vistos[clave] + ' — ' + f.parque + ' · ' + f.wtg + ' · ' + fFecha_(f.fecha)]);
+      } else vistos[clave] = f.nFila;
+    }
+
+    if (!f.fecha) {
+      errs.push([f.nFila, 'aviso', 'FECHA_ILEGIBLE', f.parque + ' · ' + f.wtg]);
+    } else if (f.fecha > H) {
+      errs.push([f.nFila, 'aviso', 'FECHA_FUTURA', 'Inspección fechada el ' + fFecha_(f.fecha)]);
+    }
+
+    if (f.fecha && f.zoomable && f.zoomable < f.fecha) {
+      errs.push([f.nFila, 'error', 'FECHAS_INVERTIDAS',
+        'Subida el ' + fFecha_(f.zoomable) + ', anterior a la inspección del ' + fFecha_(f.fecha)]);
+    }
+    if (f.zoomable && f.reporte && f.reporte < f.zoomable) {
+      errs.push([f.nFila, 'error', 'FECHAS_INVERTIDAS',
+        'Reporte del ' + fFecha_(f.reporte) + ', anterior a la subida del ' + fFecha_(f.zoomable)]);
+    }
+
+    if (f.standbyMin > 0 && (!f.causa || f.causa === 'OTRO')) {
+      errs.push([f.nFila, 'aviso', 'STANDBY_SIN_CAUSA',
+        fHoras_(f.standbyMin) + ' h sin causa reconocible' + (f.obs ? ' — "' + f.obs.substring(0, 60) + '"' : '')]);
+    }
+    if (f.standbyMin > 960) {
+      errs.push([f.nFila, 'aviso', 'STANDBY_IMPROBABLE', fHoras_(f.standbyMin) + ' h en un solo día']);
+    }
+  });
+
+  // El standby es del día. Repetido en cada turbina, sumar la columna lo multiplica.
+  const porDia = {};
+  d.filas.forEach(function (f) {
+    if (f.standbyMin <= 0 || !f.fecha || !f.parque) return;
+    const k = f.claveParque + '|' + f.fecha.getTime() + '|' + Math.round(f.standbyMin);
+    (porDia[k] = porDia[k] || []).push(f);
+  });
+  Object.keys(porDia).forEach(function (k) {
+    const arr = porDia[k];
+    if (arr.length > 1) {
+      errs.push([arr[0].nFila, 'aviso', 'STANDBY_REPETIDO',
+        fHoras_(arr[0].standbyMin) + ' h repetidas en ' + arr.length + ' filas de ' +
+        arr[0].parque + ' el ' + fFecha_(arr[0].fecha) +
+        ' — sumar la columna las cuenta ' + arr.length + ' veces']);
+    }
+  });
+
+  // Un mismo parque escrito de varias formas se convierte en dos parques distintos.
+  const grafias = {};
+  d.filas.forEach(function (f) {
+    if (!f.parque) return;
+    (grafias[f.claveParque] = grafias[f.claveParque] || {})[f.parque] = true;
+  });
+  Object.keys(grafias).forEach(function (k) {
+    const formas = Object.keys(grafias[k]);
+    if (formas.length > 1) {
+      errs.push([0, 'aviso', 'PARQUE_MULTIPLE_GRAFIA',
+        'El mismo parque aparece escrito de ' + formas.length + ' formas: ' + formas.join(' · ')]);
+    }
+  });
+
+  d.resumen.forEach(function (r) {
+    errs.push([r.nFila, 'info', 'FILA_RESUMEN',
+      '"' + r.texto + '" — fila de resumen dentro del rango de datos. Causa típica del doble conteo.']);
+  });
+
+  const orden = { error: 3, aviso: 2, info: 1 };
+  errs.sort(function (a, b) { return (orden[b[1]] - orden[a[1]]) || (a[0] - b[0]); });
+  return errs;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   MÉTRICAS
+   ═══════════════════════════════════════════════════════════════════ */
+
+function calcular_(d) {
+  const H = hoy_();
+  const parques = {};
+
+  d.filas.forEach(function (f) {
+    if (!f.parque || !f.wtg) return;
+    const p = parques[f.claveParque] = parques[f.claveParque] ||
+      { nombre: f.parque, turbinas: {}, standbyPorDia: {}, eventos: 0 };
+    p.eventos++;
+    const prev = p.turbinas[f.wtg];
+    if (!prev || (f.fecha && (!prev.fecha || f.fecha > prev.fecha))) p.turbinas[f.wtg] = f;
+    else if (prev && !prev.zoomable && f.zoomable) p.turbinas[f.wtg] = f;
+    if (f.standbyMin > 0 && f.fecha) {
+      const k = f.fecha.getTime();
+      p.standbyPorDia[k] = Math.max(p.standbyPorDia[k] || 0, f.standbyMin);
+    }
+  });
+
+  const buckets = [
+    { etq: '0–3 días',  min: 0, max: 3, wtg: [] },
+    { etq: '4–7 días',  min: 4, max: 7, wtg: [] },
+    { etq: '8–' + (CFG.slaDias - 1) + ' días', min: 8, max: CFG.slaDias - 1, wtg: [] },
+    { etq: CFG.slaDias + '+ días', min: CFG.slaDias, max: 1e9, wtg: [] }
+  ];
+
+  const resumen = [];
+  let totWtg = 0, totZoom = 0, totPend = 0, totStandby = 0, planificable = 0;
+
+  Object.keys(parques).forEach(function (k) {
+    const p = parques[k];
+    const ts = Object.keys(p.turbinas).map(function (w) { return p.turbinas[w]; });
+    const zoom = ts.filter(function (t) { return !!t.zoomable; }).length;
+
+    ts.forEach(function (t) {
+      if (t.zoomable || !t.fecha) return;
+      const dd = dias_(t.fecha, H);
+      const reg = { parque: p.nombre, wtg: t.wtg, fecha: t.fecha, dias: dd,
+                    limite: new Date(t.fecha.getTime() + CFG.slaDias * DIA_MS) };
+      for (let i = 0; i < buckets.length; i++) {
+        if (dd >= buckets[i].min && dd <= buckets[i].max) { buckets[i].wtg.push(reg); break; }
+      }
+    });
+
+    const sb = Object.keys(p.standbyPorDia)
+      .reduce(function (a, k2) { return a + p.standbyPorDia[k2]; }, 0);
+
+    resumen.push({ parque: p.nombre, total: ts.length, zoom: zoom,
+                   pend: ts.length - zoom, standbyMin: sb, eventos: p.eventos });
+    totWtg += ts.length; totZoom += zoom; totPend += ts.length - zoom; totStandby += sb;
+  });
+
+  // Standby planificable: la mitad de las jornadas perdidas suele ser capacitación.
+  const contadas = {};
+  d.filas.forEach(function (f) {
+    if (f.standbyMin <= 0 || !f.fecha) return;
+    const k = f.claveParque + '|' + f.fecha.getTime() + '|' + Math.round(f.standbyMin);
+    if (contadas[k]) return;
+    contadas[k] = true;
+    if (PLANIFICABLES.indexOf(f.causa) >= 0) planificable += f.standbyMin;
+  });
+
+  resumen.sort(function (a, b) { return b.pend - a.pend; });
+  return { resumen: resumen, buckets: buckets, totWtg: totWtg, totZoom: totZoom,
+           totPend: totPend, totStandby: totStandby, planificable: planificable };
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   SALIDA
+   ═══════════════════════════════════════════════════════════════════ */
+
+function hojaPropia_(nombre) {
+  const libro = SpreadsheetApp.getActiveSpreadsheet();
+  let h = libro.getSheetByName(nombre);
+  if (!h) h = libro.insertSheet(nombre);
+  h.clear();
+  return h;
+}
+
+function validarAhora() {
+  const d = leerDetalle_();
+  const errs = validar_(d);
+  const h = hojaPropia_(CFG.hojaErrores);
+
+  h.getRange(1, 1, 1, 4).setValues([['Fila', 'Severidad', 'Tipo', 'Detalle']])
+   .setFontWeight('bold').setBackground('#1f2933').setFontColor('#ffffff');
+
+  if (errs.length) {
+    h.getRange(2, 1, errs.length, 4).setValues(errs.map(function (e) {
+      return [e[0] || '', e[1], e[2], e[3]];
+    }));
+
+    // El color se DERIVA del valor de la celda. Nunca al revés.
+    const rango = h.getRange(2, 1, errs.length, 4);
+    const reglas = [
+      SpreadsheetApp.newConditionalFormatRule()
+        .whenFormulaSatisfied('=$B2="error"').setBackground('#fce8e6').setRanges([rango]).build(),
+      SpreadsheetApp.newConditionalFormatRule()
+        .whenFormulaSatisfied('=$B2="aviso"').setBackground('#fef7e0').setRanges([rango]).build(),
+      SpreadsheetApp.newConditionalFormatRule()
+        .whenFormulaSatisfied('=$B2="info"').setBackground('#f1f3f4').setRanges([rango]).build()
+    ];
+    h.setConditionalFormatRules(reglas);
+  } else {
+    h.getRange(2, 1).setValue('Sin hallazgos.');
+  }
+
+  h.setFrozenRows(1);
+  h.autoResizeColumns(1, 3);
+  h.setColumnWidth(4, 620);
+
+  const nErr = errs.filter(function (e) { return e[1] === 'error'; }).length;
+  const nAvi = errs.filter(function (e) { return e[1] === 'aviso'; }).length;
+
+  SpreadsheetApp.getActiveSpreadsheet().toast(
+    nErr + ' errores · ' + nAvi + ' avisos · ' + d.filas.length + ' filas revisadas',
+    'Revisión terminada', 8);
+
+  return errs;
+}
+
+function construirResumen() {
+  const d = leerDetalle_();
+  const m = calcular_(d);
+  const h = hojaPropia_(CFG.hojaResumen);
+  const filas = [];
+
+  filas.push(['Resumen de inspecciones', '', '', '', '']);
+  filas.push(['Actualizado', fFecha_(hoy_()), '', '', '']);
+  filas.push(['', '', '', '', '']);
+  filas.push(['Parque', 'Turbinas', 'En plataforma', 'Pendientes', 'Standby']);
+
+  m.resumen.forEach(function (r) {
+    filas.push([r.parque, r.total, r.zoom, r.pend, fHoras_(r.standbyMin)]);
+  });
+  filas.push(['TOTAL', m.totWtg, m.totZoom, m.totPend, fHoras_(m.totStandby)]);
+
+  filas.push(['', '', '', '', '']);
+  filas.push(['Antigüedad de lo pendiente', '', '', '', '']);
+  filas.push(['Tramo', 'Turbinas', 'Parques', '', '']);
+  m.buckets.forEach(function (b) {
+    const ps = {};
+    b.wtg.forEach(function (x) { ps[x.parque] = true; });
+    filas.push([b.etq, b.wtg.length, Object.keys(ps).join(', '), '', '']);
+  });
+
+  const venc = m.buckets[3].wtg.concat(m.buckets[2].wtg)
+    .sort(function (a, b) { return b.dias - a.dias; });
+
+  if (venc.length) {
+    filas.push(['', '', '', '', '']);
+    filas.push(['Turbinas más atrasadas', '', '', '', '']);
+    filas.push(['Parque', 'Turbina', 'Inspeccionada', 'Días', 'Vence']);
+    venc.slice(0, 40).forEach(function (x) {
+      filas.push([x.parque, x.wtg, fFecha_(x.fecha), x.dias, fFecha_(x.limite)]);
+    });
+  }
+
+  h.getRange(1, 1, filas.length, 5).setValues(filas);
+  h.getRange(1, 1).setFontSize(14).setFontWeight('bold');
+  h.getRange(4, 1, 1, 5).setFontWeight('bold').setBackground('#1f2933').setFontColor('#ffffff');
+  h.autoResizeColumns(1, 5);
+
+  SpreadsheetApp.getActiveSpreadsheet().toast(
+    m.totPend + ' pendientes · ' + m.buckets[3].wtg.length + ' vencidas', 'Resumen listo', 8);
+
+  return m;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   CORREO
+   ═══════════════════════════════════════════════════════════════════ */
+
+function enviarResumen() {
+  const d = leerDetalle_();
+  const errs = validar_(d);
+  const m = calcular_(d);
+
+  const destinos = CFG.destinatarios.length
+    ? CFG.destinatarios : [Session.getEffectiveUser().getEmail()];
+
+  const nErr = errs.filter(function (e) { return e[1] === 'error'; }).length;
+  const venc = m.buckets[3].wtg.length;
+  const porVencer = m.buckets[2].wtg.length;
+
+  const urgentes = m.buckets[3].wtg.concat(m.buckets[2].wtg)
+    .sort(function (a, b) { return b.dias - a.dias; }).slice(0, 15);
+
+  const css = 'font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:14px;color:#1f2933';
+  const th = 'style="text-align:left;padding:6px 10px;background:#1f2933;color:#fff;' +
+             'font-size:11px;letter-spacing:.06em;text-transform:uppercase"';
+  const td = 'style="padding:6px 10px;border-bottom:1px solid #e4e7eb"';
+
+  let html = '<div style="' + css + ';max-width:680px">';
+  html += '<h2 style="margin:0 0 4px;font-size:18px">Inspecciones · ' + fFecha_(hoy_()) + '</h2>';
+  html += '<p style="margin:0 0 18px;color:#616e7c;font-size:13px">' +
+          d.filas.length + ' filas revisadas · ' + m.totWtg + ' turbinas</p>';
+
+  html += '<table style="border-collapse:collapse;width:100%;margin-bottom:20px">';
+  html += '<tr>' +
+    ['Pendientes', 'Vencidas', 'Por vencer', 'Errores de datos']
+      .map(function (t) { return '<th ' + th + '>' + t + '</th>'; }).join('') + '</tr>';
+  html += '<tr>' +
+    [m.totPend, venc, porVencer, nErr].map(function (v, i) {
+      const rojo = (i === 1 && venc) || (i === 3 && nErr);
+      return '<td ' + td + ' style="padding:10px;font-size:24px;font-weight:600;' +
+             (rojo ? 'color:#c0392b' : '') + '">' + v + '</td>';
+    }).join('') + '</tr></table>';
+
+  if (urgentes.length) {
+    html += '<h3 style="font-size:14px;margin:0 0 8px">Lo que vence primero</h3>';
+    html += '<table style="border-collapse:collapse;width:100%;margin-bottom:20px">';
+    html += '<tr>' + ['Parque', 'Turbina', 'Inspeccionada', 'Días', 'Vence']
+      .map(function (t) { return '<th ' + th + '>' + t + '</th>'; }).join('') + '</tr>';
+    urgentes.forEach(function (x) {
+      const rojo = x.dias >= CFG.slaDias;
+      html += '<tr>' +
+        '<td ' + td + '>' + x.parque + '</td>' +
+        '<td ' + td + '>' + x.wtg + '</td>' +
+        '<td ' + td + '>' + fFecha_(x.fecha) + '</td>' +
+        '<td ' + td + ' style="padding:6px 10px;font-weight:600;' +
+          (rojo ? 'color:#c0392b' : 'color:#946200') + '">' + x.dias + '</td>' +
+        '<td ' + td + '>' + fFecha_(x.limite) + '</td></tr>';
+    });
+    html += '</table>';
+  }
+
+  if (m.planificable > 0) {
+    html += '<p style="margin:0 0 18px;padding:10px 14px;background:#f5f7fa;' +
+            'border-left:3px solid #946200;font-size:13px">' +
+            '<b>' + fHoras_(m.planificable) + ' h</b> de standby por capacitación o acreditación, ' +
+            'sobre ' + fHoras_(m.totStandby) + ' h totales. ' +
+            'El clima no se negocia; esas horas sí se agendan.</p>';
+  }
+
+  if (nErr) {
+    html += '<h3 style="font-size:14px;margin:0 0 8px">Errores de datos</h3><ul style="margin:0 0 18px;padding-left:20px">';
+    errs.filter(function (e) { return e[1] === 'error'; }).slice(0, 10).forEach(function (e) {
+      html += '<li style="margin-bottom:4px">Fila ' + (e[0] || '?') + ': ' + e[3] + '</li>';
+    });
+    html += '</ul>';
+  }
+
+  html += '<p style="color:#9aa5b1;font-size:12px;margin-top:24px;border-top:1px solid #e4e7eb;padding-top:12px">' +
+          'Generado desde la planilla. El detalle completo está en las hojas ' +
+          CFG.hojaErrores + ' y ' + CFG.hojaResumen + '.</p></div>';
+
+  MailApp.sendEmail({
+    to: destinos.join(','),
+    subject: 'Inspecciones · ' + m.totPend + ' pendientes, ' + venc + ' vencidas',
+    htmlBody: html
+  });
+
+  SpreadsheetApp.getActiveSpreadsheet().toast('Enviado a ' + destinos.join(', '), 'Correo', 6);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   DISPARADORES
+   ═══════════════════════════════════════════════════════════════════ */
+
+function instalarDisparador() {
+  quitarDisparador();
+  ScriptApp.newTrigger('revisionDiaria').timeBased().atHour(7).everyDays(1).create();
+  SpreadsheetApp.getActiveSpreadsheet().toast(
+    'Se revisará todos los días a las 07:00 y te llegará el resumen.', 'Activado', 8);
+}
+
+function quitarDisparador() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'revisionDiaria') ScriptApp.deleteTrigger(t);
+  });
+}
+
+function revisionDiaria() {
+  validarAhora();
+  construirResumen();
+  enviarResumen();
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ÚNICA FUNCIÓN QUE MODIFICA UNA HOJA DE DATOS
+   Agrega una columna nueva al final con lista desplegable de causas.
+   Pide confirmación y no toca ninguna columna existente.
+   ═══════════════════════════════════════════════════════════════════ */
+
+function agregarListaDeCausas() {
+  const ui = SpreadsheetApp.getUi();
+  const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CFG.hojaDetalle);
+  if (!hoja) { ui.alert('No existe la hoja "' + CFG.hojaDetalle + '".'); return; }
+
+  const col = hoja.getLastColumn() + 1;
+  const filas = Math.max(hoja.getLastRow(), 2);
+
+  const r = ui.alert('Agregar lista de causas',
+    'Se va a crear una columna nueva llamada "Causa standby" en la posición ' + col +
+    ' de la hoja "' + CFG.hojaDetalle + '", con una lista desplegable de ' + CAUSAS.length +
+    ' opciones.\n\nNo se modifica ninguna columna existente.\n\n¿Continuar?',
+    ui.ButtonSet.YES_NO);
+  if (r !== ui.Button.YES) return;
+
+  hoja.getRange(1, col).setValue('Causa standby').setFontWeight('bold');
+
+  const opciones = CAUSAS.map(function (c) { return c[0]; }).concat(['OTRO']);
+  const regla = SpreadsheetApp.newDataValidation()
+    .requireValueInList(opciones, true)
+    .setAllowInvalid(false)
+    .setHelpText('Elige la causa. Si no está en la lista, usa OTRO y explica en Observaciones.')
+    .build();
+  hoja.getRange(2, col, filas - 1, 1).setDataValidation(regla);
+
+  hoja.autoResizeColumn(col);
+  ui.alert('Listo',
+    'La columna "Causa standby" quedó en la posición ' + col + '.\n\n' +
+    'A partir de ahora el script prefiere esa columna sobre el texto libre de Observaciones.',
+    ui.ButtonSet.OK);
+}
