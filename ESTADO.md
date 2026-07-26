@@ -33,13 +33,14 @@ node tests/todas.mjs
 | 8 | Checklist pre-vuelo | /prevuelo |
 | 9 | Expandir listas WTG en celda | expandirListaWtg + tests |
 | 10 | Causas de standby editables | pestaña Standby + localStorage |
+| 11 | Línea de tiempo de campaña | pestaña Avance |
 
 ## Siguiente en la cola (paso 3)
 
-1. Vista de campaña / línea de tiempo por parque  
-2. Paridad GS: mapear traslado/horas y entrada al parque en el correo  
-3. Mapa coroplético Chile (un pin por parque)  
-4. Overpass OSM para posiciones públicas de turbinas  
+1. Paridad GS: mapear traslado/horas y entrada al parque en el correo  
+2. Mapa coroplético Chile (un pin por parque)  
+3. Overpass OSM para posiciones públicas de turbinas  
+4. Exportar/importar reglas de causa JSON
 
 ### Ideas nuevas (esta vuelta)
 
