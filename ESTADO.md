@@ -5,7 +5,7 @@
 | URL | Qué |
 |-----|-----|
 | https://tablero-iner.vercel.app | Tablero (prod #55; `main` adelante; free tier sin cupo diario) |
-| Avance | Contexto+OSM · **diff contextos** · **heatmap nDoble** · spark/TSV |
+| Avance | Contexto+OSM · diff contextos · heatmap nDoble · **diff ranking doble** |
 | mapa-3d | Pausar vientos · TSV auto OSM · link checklist sin OSM |
 | Checklist | Ítem **Cobertura mapa** si nOsm=0 |
 | Correo GS | KPI entrada · **[Acceso]** · **[Cobertura]** · % zoom |
@@ -14,37 +14,38 @@
 
 ```
 node tests/todas.mjs
-→ 840 ok (386 tablero + 157 sheets + 216 mapa + 27 checklist + 33 xlsx + 21 clima)
+→ 851 ok (397 tablero + 157 sheets + 216 mapa + 27 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- `main` #78–83 en GitHub. Redeploy cuando Vercel free permita (límite `api-deployments-free-per-day`).
+- `main` #78–84 en GitHub. Redeploy cuando Vercel free permita (`api-deployments-free-per-day`).
 - **Re-copiar `Codigo.gs`** al workbook del equipo (asunto + prefijos nuevos).
 
-## Entregado esta sesión (#78–83)
+## Entregado esta sesión (#78–84)
 
 | # | Mejora |
 |---|--------|
-| 78 | **Pausar cola de vientos** + contexto del día con OSM de localStorage + TSV auto OSM país |
+| 78 | Pausar cola de vientos + contexto del día con OSM + TSV auto OSM país |
 | 79 | GS: KPI entrada/traslado en asunto + prefijo **[Acceso]** (umbral 90 min) |
-| 80 | **Diff de contextos** del día (nDoble, t2, OSM) en Avance |
+| 80 | Diff de contextos del día (nDoble, t2, OSM) en Avance |
 | 81 | Checklist pre-vuelo: ítem sin OSM + link desde tabla OSM país |
-| 82 | **Heatmap calendario nDoble** (28 d) en Avance |
-| 83 | GS: prefijo **[Cobertura]** si % Zoomable &lt; 50 % (≥10 WTG) + KPI `% zoom` en asunto |
+| 82 | Heatmap calendario nDoble (28 d) en Avance |
+| 83 | GS: prefijo **[Cobertura]** si % Zoomable &lt; 50 % (≥10 WTG) + KPI `% zoom` |
+| 84 | **Diff ranking doble** (parse TSV, vs última, comparar archivo) |
 
 ## Siguiente cola
 
-1. Diff ranking doble presión (TSV) como el de t2  
-2. Vista campaña: línea de tiempo por parque  
-3. Micrográficos de antigüedad en tabla por parque  
-4. Estimador de duración de campaña (curva de aprendizaje)  
+1. Vista campaña: línea de tiempo por parque  
+2. Micrográficos de antigüedad en tabla por parque  
+3. Estimador de duración de campaña (curva de aprendizaje)  
+4. Alertar en correo si delta nDoble vs snapshot ≥2  
 
 ### Ideas nuevas
 
-1. Alertar en el correo si el delta de nDoble vs snapshot anterior sube ≥2.  
-2. Botón «solo parques con Δ OSM negativa» en vista país.  
-3. Empaquetar ranking t2 + nDoble + OSM en un solo JSON «pack diario».  
+1. Botón «solo parques con Δ OSM negativa» en vista país.  
+2. Empaquetar ranking t2 + nDoble + OSM en un solo JSON «pack diario».  
+3. Diff de score doble en el correo GS (snapshot PropertiesService).  
 
 ### API / fuente
 

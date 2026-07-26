@@ -2022,6 +2022,276 @@ function tsvRankingDoble(cr) {
   }).join("\n");
 }
 
+/** Filas normalizadas desde el cruce viento×t2 (misma forma que parseTsvRankingDoble). */
+function filasDesdeRankingDoble(cr) {
+  return ((cr && cr.filas) || []).map((r, i) => ({
+    rank: i + 1,
+    parque: String(r.parque || "").trim(),
+    atrapadas: r.atrapadaT2 != null ? r.atrapadaT2 : 0,
+    scoreT2: r.scoreT2 != null ? r.scoreT2 : 0,
+    standbyVientoH: Math.round(((r.standbyVientoMin || 0) / 60) * 100) / 100,
+    scoreDoble: r.scoreDoble != null ? r.scoreDoble : 0,
+    doble: !!r.doble
+  }));
+}
+
+/**
+ * Parsea TSV de tsvRankingDoble (rank/parque/atrapadas/score_t2/standby/score_doble).
+ */
+function parseTsvRankingDoble(texto) {
+  if (texto == null || !String(texto).trim()) {
+    return { ok: false, mensaje: "TSV doble vacío." };
+  }
+  const bruto = String(texto).replace(/^\uFEFF/, "").trim();
+  const lineas = bruto.split(/\r?\n/).filter(l => l.trim());
+  if (!lineas.length) return { ok: false, mensaje: "TSV doble vacío." };
+  const sep = lineas[0].includes("\t") ? "\t" : (lineas[0].includes(";") ? ";" : ",");
+  const partes0 = lineas[0].split(sep).map(c => c.trim().toLowerCase().replace(/\s+/g, "_"));
+  const esCab = partes0.some(c => /^(rank|#|parque|score_doble|doble)/.test(c));
+  let cab = esCab ? partes0 : ["rank", "parque", "atrapadas", "score_t2", "standby_viento_h", "score_doble", "doble"];
+  const start = esCab ? 1 : 0;
+  const ixDe = (preds) => {
+    for (let i = 0; i < cab.length; i++) {
+      if (preds.some(p => p.test(cab[i]))) return i;
+    }
+    return -1;
+  };
+  const ix = {
+    rank: ixDe([/^rank$/, /^#$/]),
+    parque: ixDe([/^parque$/, /^park$/]),
+    atrapadas: ixDe([/^atrapadas?$/, /^n$/]),
+    scoreT2: ixDe([/^score_t2$/, /^sc_t2$/]),
+    sbH: ixDe([/^standby_viento_h$/, /^viento_h$/, /^standby/]),
+    scoreDoble: ixDe([/^score_doble$/, /^sc_doble$/, /^scoredoble$/]),
+    doble: ixDe([/^doble$/])
+  };
+  if (ix.parque < 0) {
+    if (cab.length >= 2) ix.parque = 1;
+    else return { ok: false, mensaje: "Falta columna parque en el TSV doble." };
+  }
+  if (ix.scoreDoble < 0 && cab.length > 5) ix.scoreDoble = 5;
+  const filas = [];
+  for (let i = start; i < lineas.length; i++) {
+    const cols = lineas[i].split(sep);
+    const parque = String(cols[ix.parque] != null ? cols[ix.parque] : "").trim();
+    if (!parque || /^parque$/i.test(parque)) continue;
+    const num = (j) => {
+      if (j < 0 || cols[j] == null || String(cols[j]).trim() === "") return null;
+      const n = Number(String(cols[j]).replace(",", ".").trim());
+      return Number.isFinite(n) ? n : null;
+    };
+    const atrapadas = Math.max(0, Math.round(num(ix.atrapadas) || 0));
+    const scoreDoble = num(ix.scoreDoble);
+    filas.push({
+      rank: num(ix.rank) != null ? Math.round(num(ix.rank)) : filas.length + 1,
+      parque: parque,
+      atrapadas: atrapadas,
+      scoreT2: num(ix.scoreT2) != null ? Math.round(num(ix.scoreT2) * 100) / 100 : 0,
+      standbyVientoH: num(ix.sbH) != null ? Math.round(num(ix.sbH) * 100) / 100 : 0,
+      scoreDoble: scoreDoble != null ? Math.round(scoreDoble * 100) / 100 : atrapadas,
+      doble: ix.doble >= 0 ? !!(num(ix.doble) || 0) : true
+    });
+  }
+  if (!filas.length) return { ok: false, mensaje: "Sin filas de ranking doble." };
+  return { ok: true, filas: filas, n: filas.length };
+}
+
+/**
+ * Diff entre dos rankings de doble presión (por parque).
+ * Cambia decisión: qué parque empeoró en viento×t2 entre dos exportaciones.
+ */
+function diffRankingDoble(antes, ahora) {
+  if (!Array.isArray(antes) || !Array.isArray(ahora)) {
+    return { ok: false, mensaje: "Se esperan dos listas de ranking doble." };
+  }
+  const clave = p => String(p || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const mapA = new Map();
+  antes.forEach((r, i) => {
+    const k = clave(r.parque);
+    if (!k) return;
+    mapA.set(k, {
+      parque: r.parque,
+      rank: r.rank != null ? r.rank : i + 1,
+      atrapadas: r.atrapadas || 0,
+      scoreDoble: r.scoreDoble != null ? r.scoreDoble : 0,
+      standbyVientoH: r.standbyVientoH != null ? r.standbyVientoH : 0
+    });
+  });
+  const mapB = new Map();
+  ahora.forEach((r, i) => {
+    const k = clave(r.parque);
+    if (!k) return;
+    mapB.set(k, {
+      parque: r.parque,
+      rank: r.rank != null ? r.rank : i + 1,
+      atrapadas: r.atrapadas || 0,
+      scoreDoble: r.scoreDoble != null ? r.scoreDoble : 0,
+      standbyVientoH: r.standbyVientoH != null ? r.standbyVientoH : 0
+    });
+  });
+  const keys = new Set([...mapA.keys(), ...mapB.keys()]);
+  const porParque = [];
+  let totScA = 0, totScB = 0, totAtrA = 0, totAtrB = 0;
+  keys.forEach(k => {
+    const a = mapA.get(k), b = mapB.get(k);
+    if (a) { totScA += a.scoreDoble; totAtrA += a.atrapadas; }
+    if (b) { totScB += b.scoreDoble; totAtrB += b.atrapadas; }
+    if (!a) {
+      porParque.push({
+        parque: b.parque, rankAntes: null, rankAhora: b.rank,
+        scAntes: null, scAhora: b.scoreDoble, dSc: b.scoreDoble,
+        atrAntes: null, atrAhora: b.atrapadas, dAtr: b.atrapadas,
+        nuevo: true, salio: false
+      });
+      return;
+    }
+    if (!b) {
+      porParque.push({
+        parque: a.parque, rankAntes: a.rank, rankAhora: null,
+        scAntes: a.scoreDoble, scAhora: null, dSc: -a.scoreDoble,
+        atrAntes: a.atrapadas, atrAhora: null, dAtr: -a.atrapadas,
+        nuevo: false, salio: true
+      });
+      return;
+    }
+    porParque.push({
+      parque: b.parque,
+      rankAntes: a.rank, rankAhora: b.rank,
+      scAntes: a.scoreDoble, scAhora: b.scoreDoble,
+      dSc: Math.round((b.scoreDoble - a.scoreDoble) * 100) / 100,
+      atrAntes: a.atrapadas, atrAhora: b.atrapadas,
+      dAtr: b.atrapadas - a.atrapadas,
+      nuevo: false, salio: false
+    });
+  });
+  porParque.sort((x, y) => (y.dSc || 0) - (x.dSc || 0) || (y.dAtr || 0) - (x.dAtr || 0));
+  const dSc = Math.round((totScB - totScA) * 100) / 100;
+  const dAtr = totAtrB - totAtrA;
+  let titulo;
+  if (dSc > 0) titulo = "Subió la presión doble (viento × t2).";
+  else if (dSc < 0 && dAtr <= 0) titulo = "Bajó el score doble y no crecieron las atrapadas.";
+  else if (dAtr < 0) titulo = "Bajaron atrapadas en el ranking doble.";
+  else if (dAtr > 0) titulo = "Más atrapadas en parques con viento.";
+  else titulo = "Sin cambios de fondo en doble presión.";
+  const peores = porParque.filter(p => (p.dSc || 0) > 0);
+  const mejores = porParque.filter(p => (p.dSc || 0) < 0);
+  return {
+    ok: true,
+    titulo: titulo,
+    dSc: dSc,
+    dAtr: dAtr,
+    totScAntes: Math.round(totScA * 100) / 100,
+    totScAhora: Math.round(totScB * 100) / 100,
+    totAtrAntes: totAtrA,
+    totAtrAhora: totAtrB,
+    porParque: porParque,
+    peores: peores,
+    mejores: mejores,
+    peor: peores[0] || null,
+    mejor: mejores.length ? mejores[mejores.length - 1] : null,
+    nuevos: porParque.filter(p => p.nuevo),
+    salieron: porParque.filter(p => p.salio)
+  };
+}
+
+function diffTsvRankingDobleTextos(antesTxt, ahoraTxt) {
+  const a = parseTsvRankingDoble(antesTxt);
+  if (!a.ok) return { ok: false, mensaje: "TSV doble anterior: " + (a.mensaje || "inválido") };
+  const b = parseTsvRankingDoble(ahoraTxt);
+  if (!b.ok) return { ok: false, mensaje: "TSV doble actual: " + (b.mensaje || "inválido") };
+  const dif = diffRankingDoble(a.filas, b.filas);
+  if (dif.ok) { dif.nAntes = a.n; dif.nAhora = b.n; }
+  return dif;
+}
+
+function textoDiffRankingDoble(dif) {
+  if (!dif || !dif.ok) return (dif && dif.mensaje) || "Diff doble no válido.";
+  const sig = v => (v > 0 ? "+" : "") + v;
+  const L = [
+    dif.titulo,
+    "Score doble total: " + dif.totScAntes + " → " + dif.totScAhora + " (" + sig(dif.dSc) + ")",
+    "Atrapadas: " + dif.totAtrAntes + " → " + dif.totAtrAhora + " (" + sig(dif.dAtr) + ")",
+    ""
+  ];
+  if (dif.peor) L.push("Empeoró más: " + dif.peor.parque + " sc " + sig(dif.peor.dSc));
+  if (dif.mejor) L.push("Mejoró más: " + dif.mejor.parque + " sc " + sig(dif.mejor.dSc));
+  if (dif.nuevos && dif.nuevos.length) {
+    L.push("Nuevos: " + dif.nuevos.map(p => p.parque).join(", "));
+  }
+  if (dif.salieron && dif.salieron.length) {
+    L.push("Salieron: " + dif.salieron.map(p => p.parque).join(", "));
+  }
+  L.push("", "Parque\tΔ sc doble\tΔ atr\trank");
+  (dif.porParque || []).forEach(p => {
+    const rk = p.rankAntes != null && p.rankAhora != null
+      ? (p.rankAntes + "→" + p.rankAhora)
+      : (p.nuevo ? "nuevo" : (p.salio ? "salió" : "—"));
+    L.push(p.parque + "\t" + sig(p.dSc) + "\t" + sig(p.dAtr) + "\t" + rk);
+  });
+  return L.join("\n");
+}
+
+function htmlDiffRankingDoble(dif) {
+  if (!dif || !dif.ok) {
+    return '<p class="note">' + esc((dif && dif.mensaje) || "Diff no válido.") + "</p>";
+  }
+  const sig = v => (v > 0 ? "+" : "") + v;
+  let h = '<div class="callout' + (dif.dSc > 0 ? " c" : "") + '"><strong>' +
+    esc(dif.titulo) + "</strong> Score doble " + dif.totScAntes + " → " + dif.totScAhora +
+    " (" + sig(dif.dSc) + ").</div>";
+  if (dif.peor) {
+    h += '<p class="note">Empeoró más: <b>' + esc(dif.peor.parque) + "</b> sc " +
+      sig(dif.peor.dSc) + ".</p>";
+  }
+  if (dif.mejor) {
+    h += '<p class="note">Mejoró más: <b>' + esc(dif.mejor.parque) + "</b> sc " +
+      sig(dif.mejor.dSc) + ".</p>";
+  }
+  return h;
+}
+
+const KEY_RANK_DOBLE = "tablero-rank-doble";
+
+function packRankingDobleLocal(filas, fecha) {
+  return {
+    v: 1,
+    tipo: "tablero-rank-doble",
+    fecha: fecha || (typeof isoDia === "function" ? isoDia(new Date()) : null) || new Date().toISOString().slice(0, 10),
+    filas: (filas || []).map(r => ({
+      rank: r.rank,
+      parque: String(r.parque || "").slice(0, 80),
+      atrapadas: r.atrapadas || 0,
+      scoreT2: r.scoreT2 || 0,
+      standbyVientoH: r.standbyVientoH || 0,
+      scoreDoble: r.scoreDoble || 0,
+      doble: !!r.doble
+    }))
+  };
+}
+
+function guardarRankingDobleLocal(filas, fecha) {
+  try {
+    localStorage.setItem(KEY_RANK_DOBLE, JSON.stringify(packRankingDobleLocal(filas, fecha)));
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, mensaje: "No se pudo guardar ranking doble." };
+  }
+}
+
+function cargarRankingDobleLocal() {
+  try {
+    const raw = localStorage.getItem(KEY_RANK_DOBLE);
+    if (!raw) return { ok: false, mensaje: "Sin ranking doble guardado." };
+    const o = JSON.parse(raw);
+    if (!o || o.tipo !== "tablero-rank-doble" || !Array.isArray(o.filas)) {
+      return { ok: false, mensaje: "Pack de ranking doble no válido." };
+    }
+    return { ok: true, pack: o, filas: o.filas, fecha: o.fecha };
+  } catch (e) {
+    return { ok: false, mensaje: "Pack de ranking doble corrupto." };
+  }
+}
+
 /**
  * Diff directo entre dos textos TSV (p. ej. el del correo GS de dos semanas).
  * No requiere planilla cargada: solo conteos exportados.
@@ -3311,8 +3581,12 @@ function render() {
         <button type="button" id="btnUmbralDoble" style="font-size:12px;margin-left:4px">Aplicar</button>
       </p>`;
       h += `<p class="note" style="margin:6px 0">
-        <button type="button" id="btnTsvDoble" style="font-size:12px" title="TSV del ranking doble (viento+t2) para Sheets">Exportar ranking doble .tsv</button>
-        <span class="stat-line" id="tsvDobleMsg"></span></p>`;
+        <button type="button" id="btnTsvDoble" style="font-size:12px" title="TSV del ranking doble (viento+t2) para Sheets. También se guarda para «vs última».">Exportar ranking doble .tsv</button>
+        <label class="btn" for="fileRankDobleTsv" tabindex="0" style="font-size:12px;margin-left:6px;cursor:pointer" title="Compará un TSV doble anterior con el actual">Comparar doble .tsv</label>
+        <input type="file" id="fileRankDobleTsv" accept=".tsv,.txt,.csv" style="display:none">
+        <button type="button" id="btnDobleVsUltima" style="font-size:12px;margin-left:6px" title="Compara con el último ranking doble guardado en este navegador">vs última doble</button>
+        <span class="stat-line" id="tsvDobleMsg"></span>
+        <div id="rankDobleDiff"></div></p>`;
       h += tabla(
         [{ t: "Parque" }, { t: "Atrap. t2", num: true }, { t: "Score t2", num: true },
          { t: "Standby viento", num: true }, { t: "Score doble", num: true }, { t: "Eventos", num: true }],
@@ -3458,10 +3732,57 @@ function render() {
     $("#btnTsvDoble").onclick = () => {
       const cr = window.__cruceVientoT2 || cruzarVientoStandbyHuecoT2(filas, met.resumen, {});
       const tsv = tsvRankingDoble(cr);
-      bajar(`ranking-doble-${isoDia(new Date()) || "hoy"}.tsv`, "\uFEFF" + tsv, "text/tab-separated-values");
+      const dia = isoDia(new Date()) || "hoy";
+      bajar(`ranking-doble-${dia}.tsv`, "\uFEFF" + tsv, "text/tab-separated-values");
+      guardarRankingDobleLocal(filasDesdeRankingDoble(cr), dia);
       const msg = $("#tsvDobleMsg");
-      if (msg) msg.textContent = "TSV doble descargado.";
-      setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
+      if (msg) msg.textContent = "TSV doble descargado y guardado para «vs última doble».";
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 3500);
+    };
+  }
+  if ($("#btnDobleVsUltima")) {
+    $("#btnDobleVsUltima").onclick = () => {
+      const prev = cargarRankingDobleLocal();
+      const msg = $("#tsvDobleMsg");
+      const out = $("#rankDobleDiff");
+      if (!prev.ok) {
+        if (msg) msg.textContent = (prev.mensaje || "Sin ranking doble.") + " Exportá un .tsv antes.";
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
+        return;
+      }
+      const cr = window.__cruceVientoT2 || cruzarVientoStandbyHuecoT2(filas, met.resumen, {});
+      const actual = filasDesdeRankingDoble(cr);
+      const dif = diffRankingDoble(prev.filas, actual);
+      if (out) out.innerHTML = htmlDiffRankingDoble(dif);
+      if (msg) msg.textContent = dif.ok
+        ? (dif.titulo + " (vs " + (prev.fecha || "guardado") + ")")
+        : (dif.mensaje || "Error");
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 5000);
+    };
+  }
+  if ($("#fileRankDobleTsv")) {
+    $("#fileRankDobleTsv").onchange = async e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!f) return;
+      const msg = $("#tsvDobleMsg");
+      const out = $("#rankDobleDiff");
+      try {
+        const txt = await f.text();
+        const parsed = parseTsvRankingDoble(txt);
+        if (!parsed.ok) {
+          if (msg) msg.textContent = parsed.mensaje || "TSV doble no válido.";
+          return;
+        }
+        const cr = window.__cruceVientoT2 || cruzarVientoStandbyHuecoT2(filas, met.resumen, {});
+        const actual = filasDesdeRankingDoble(cr);
+        const dif = diffRankingDoble(parsed.filas, actual);
+        if (out) out.innerHTML = htmlDiffRankingDoble(dif);
+        if (msg) msg.textContent = dif.ok ? dif.titulo : (dif.mensaje || "Error");
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 5000);
+      } catch (err) {
+        if (msg) msg.textContent = "No se pudo leer el archivo.";
+      }
     };
   }
   if ($("#btnUmbralDoble")) {

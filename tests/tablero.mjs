@@ -78,6 +78,9 @@ globalThis.__T = {
   parseTsvRankingT2, filasDesdeRankingT2, diffRankingT2, diffTsvRankingT2Textos,
   textoDiffRankingT2, htmlDiffRankingT2, bloqueDiffRankingInforme, cruzarVientoStandbyHuecoT2,
   scoreDoblePresion, mdCruceVientoT2, htmlCruceVientoT2, tsvRankingDoble,
+  filasDesdeRankingDoble, parseTsvRankingDoble, diffRankingDoble,
+  diffTsvRankingDobleTextos, textoDiffRankingDoble, htmlDiffRankingDoble,
+  packRankingDobleLocal, guardarRankingDobleLocal, cargarRankingDobleLocal, KEY_RANK_DOBLE,
   alertaDoblePresion, leerUmbralDobleN, leerUmbralScoreDoble, guardarUmbralDoble,
   packContextoOperativo, cargarConteoOsmPreferencias, KEY_CONTEO_OSM,
   parseContextoOperativo, diffContextosOperativos, htmlDiffContextos,
@@ -957,6 +960,29 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("tsv doble cab", tsvD.startsWith("rank\tparque"), true);
   eq("tsv doble Echo", /PE Echo/.test(tsvD), true);
   eq("tsv doble score_doble col", /score_doble/.test(tsvD), true);
+  const filD = T.filasDesdeRankingDoble(crV);
+  eq("filas doble n", filD.length >= 1, true);
+  const pD = T.parseTsvRankingDoble(tsvD);
+  eq("parse tsv doble ok", pD.ok, true);
+  eq("parse tsv doble parque", pD.filas[0].parque, filD[0].parque);
+  const filD2 = filD.map((r, i) => i === 0
+    ? Object.assign({}, r, { scoreDoble: (r.scoreDoble || 0) + 5, atrapadas: (r.atrapadas || 0) + 1 })
+    : r);
+  const dDob = T.diffRankingDoble(filD, filD2);
+  eq("diff doble ok", dDob.ok, true);
+  eq("diff doble dSc >0", dDob.dSc > 0, true);
+  eq("texto diff doble", /Score doble total/.test(T.textoDiffRankingDoble(dDob)), true);
+  eq("html diff doble", /callout/.test(T.htmlDiffRankingDoble(dDob)), true);
+  const dTxtDob = T.diffTsvRankingDobleTextos(tsvD, T.tsvRankingDoble({
+    filas: crV.filas.map((r, i) => i === 0
+      ? Object.assign({}, r, { scoreDoble: r.scoreDoble + 3 })
+      : r)
+  }));
+  eq("diff tsv textos doble", dTxtDob.ok, true);
+  localStorage.removeItem(T.KEY_RANK_DOBLE);
+  eq("guardar doble local", T.guardarRankingDobleLocal(filD, "2026-07-26").ok, true);
+  eq("cargar doble local", T.cargarRankingDobleLocal().ok, true);
+  eq("cargar doble fecha", T.cargarRankingDobleLocal().fecha, "2026-07-26");
 
   T.guardarUmbralDoble(1, 5);
   const al = T.alertaDoblePresion(crV, 1, 5);
