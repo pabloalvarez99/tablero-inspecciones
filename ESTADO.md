@@ -5,58 +5,50 @@
 | URL | Qué |
 |-----|-----|
 | https://tablero-iner.vercel.app | Tablero (prod #55; `main` adelante; free tier sin cupo diario) |
-| Avance | **Pack diario + diff packs** · heatmap nDoble · diff contextos/doble |
-| mapa-3d | Pausar vientos · **Δ OSM negativa** · TSV auto · link checklist |
-| Checklist | Ítem Cobertura mapa si nOsm=0 |
-| Correo GS | [Acceso] · [Cobertura] · **[Doble↑]** · KPI ent/% zoom |
+| Proyección | TSV estimación campaña global + por parque |
+| Clima | Cruce pronóstico × cola t2 + TSV |
+| Avance | Pack diario · **auto-pack al salir** · **vs última pack** |
+| Correo GS | [Acceso] · [Cobertura] · [Doble↑] · diff ranking doble · TSV campaña |
 
 ## Pruebas
 
 ```
 node tests/todas.mjs
-→ 873 ok (407 tablero + 165 sheets + 220 mapa + 27 checklist + 33 xlsx + 21 clima)
+→ 905 ok (426 tablero + 178 sheets + 220 mapa + 27 checklist + 33 xlsx + 21 clima)
 ```
 
 ## Deploy
 
-- `main` #78–88 en GitHub (`16e1688`). Redeploy cuando Vercel free permita.
-- **Re-copiar `Codigo.gs`** al workbook (asunto + prefijos + NDOBLE_PREV).
+- `main` #89–92. Redeploy cuando Vercel free permita.
+- **Re-copiar `Codigo.gs`** (TSV campaña + RANK_DOBLE_PREV).
 
-## Entregado esta sesión (#78–88)
+## Entregado esta ronda (#89–92)
 
 | # | Mejora |
 |---|--------|
-| 78 | Pausar cola de vientos + contexto del día con OSM + TSV auto OSM país |
-| 79 | GS: KPI entrada/traslado + **[Acceso]** |
-| 80 | Diff de contextos del día (nDoble, t2, OSM) |
-| 81 | Checklist pre-vuelo: ítem sin OSM + link desde mapa |
-| 82 | Heatmap calendario nDoble (28 d) |
-| 83 | GS: **[Cobertura]** + KPI `% zoom` |
-| 84 | Diff ranking doble (TSV / vs última) |
-| 85 | GS: snapshot nDoble + **[Doble↑]** si sube ≥2 |
-| 86 | Mapa: filtro **Solo Δ OSM negativa** |
-| 87 | **Pack diario** (contexto + ranking t2 + doble + hist) |
-| 88 | UI **Diff packs** diarios en Avance |
+| 89 | TSV estimación de campaña (global + por parque) tablero + GS |
+| 90 | GS: diff ranking doble por parque (RANK_DOBLE_PREV) |
+| 91 | Cruce pronóstico Open-Meteo × cola t2 + TSV |
+| 92 | **Auto-pack diario al salir** + **vs última pack** |
 
 ## Siguiente cola
 
-1. Estimador de campaña: export a TSV  
-2. Diff score doble por parque en correo GS  
-3. Pronóstico Open-Meteo × parques con atrasadas  
-4. Badge delta nDoble en lista mapa  
+1. Badge delta nDoble en lista mapa  
+2. Prefijo [Doble↑] en hoja `_Resumen`  
+3. Alerta clima si scoreRiesgo ≥ umbral  
+4. Incluir estimación de campaña en pack diario  
 
 ### Ideas nuevas
 
-1. Prefijo [Doble↑] también en hoja `_Resumen`.  
-2. Auto-guardar pack diario al cerrar pestaña (solo conteos).  
-3. Heatmap de contaminadas cruzado con nDoble por día.  
+1. Ordenar sitios de clima por score de cruce al refrescar.  
+2. Diff packs incluye estimación de cola residual.  
+3. Snapshot GS de entrada mediana (Δ acceso entre correos).  
 
 ### API / fuente
 
-- **CNE / Coordinador Eléctrico** (MW eólicos Chile).  
-- Open-Meteo archive + forecast.  
-- Overpass.  
-- PropertiesService (`RANK_T2_PREV`, `NDOBLE_PREV`).
+- Open-Meteo forecast + archive.  
+- CNE / Coordinador Eléctrico (MW eólicos Chile).  
+- PropertiesService: `RANK_T2_PREV`, `NDOBLE_PREV`, `RANK_DOBLE_PREV`.
 
 ```bash
 cd C:\Users\Administrator\Desktop\tablero-iner

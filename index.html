@@ -2427,6 +2427,55 @@ function autoGuardarRankingAlSalir(estado) {
   return g.ok ? { ok: true, n: filas.length, fecha: dia } : { ok: false, motivo: "error" };
 }
 
+const KEY_AUTO_PACK_DIARIO = "tablero-auto-pack-diario";
+const KEY_PACK_DIARIO_LOCAL = "tablero-pack-diario-local";
+
+/**
+ * Auto-guarda pack diario (solo conteos) al salir si el usuario lo activó.
+ * Cambia decisión: al volver se puede «vs última pack» sin haber exportado a mano.
+ */
+function autoGuardarPackDiarioAlSalir(estado) {
+  let on = false;
+  try { on = localStorage.getItem(KEY_AUTO_PACK_DIARIO) === "1"; } catch (e) { return { ok: false, motivo: "storage" }; }
+  if (!on) return { ok: false, motivo: "off" };
+  if (!estado || !estado.met) return { ok: false, motivo: "sin-datos" };
+  const pack = packDiarioOperativo({
+    snap: typeof instantanea === "function" ? instantanea() : null,
+    sla: (estado.opt && estado.opt.sla) || 14,
+    incluirHist: true
+  });
+  if (!pack || !pack.ok) return { ok: false, motivo: "pack" };
+  try {
+    localStorage.setItem(KEY_PACK_DIARIO_LOCAL, JSON.stringify(pack));
+    return { ok: true, fecha: pack.exportado };
+  } catch (e) {
+    return { ok: false, motivo: "error" };
+  }
+}
+
+function cargarPackDiarioLocal() {
+  try {
+    const raw = localStorage.getItem(KEY_PACK_DIARIO_LOCAL);
+    if (!raw) return { ok: false, mensaje: "Sin pack diario guardado." };
+    return parsePackDiario(raw);
+  } catch (e) {
+    return { ok: false, mensaje: "Pack diario local corrupto." };
+  }
+}
+
+function leerAutoPackDiario() {
+  try { return localStorage.getItem(KEY_AUTO_PACK_DIARIO) === "1"; } catch (e) { return false; }
+}
+
+function guardarAutoPackDiario(on) {
+  try {
+    localStorage.setItem(KEY_AUTO_PACK_DIARIO, on ? "1" : "0");
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 /** HTML del diff de ranking (solo conteos; sin personas ni observaciones). */
 function htmlDiffRankingT2(dif) {
   if (!dif || !dif.ok) {
@@ -3519,6 +3568,10 @@ function render() {
     <button type="button" id="btnSnapAvance" style="margin-left:10px;font-size:12px" title="Guarda conteos (incl. score t2 y nDoble) para comparar después. Sin filas ni personas.">Guardar instantánea</button>
     <button type="button" id="btnContextoOp" style="margin-left:6px;font-size:12px" title="Descarga instantánea + conteos (nDoble). Solo números, sin planilla.">Contexto del día</button>
     <button type="button" id="btnPackDiario" style="margin-left:6px;font-size:12px" title="Un JSON: contexto + ranking t2 + ranking doble + hist nDoble. Sin planilla.">Pack diario</button>
+    <label style="margin-left:8px;font-size:11px;cursor:pointer" title="Al cerrar, guarda pack diario (solo conteos) en este navegador para «vs última pack».">
+      <input type="checkbox" id="chkAutoPackDiario"> Auto-pack al salir
+    </label>
+    <button type="button" id="btnPackVsUltima" style="margin-left:4px;font-size:11px" title="Compara el pack actual con el último auto-guardado.">vs última pack</button>
     <label style="margin-left:8px;font-size:11px;cursor:pointer" for="filePackAntes" title="Pack diario anterior">Pack antes…</label>
     <input type="file" id="filePackAntes" accept=".json,application/json" style="display:none">
     <label style="margin-left:4px;font-size:11px;cursor:pointer" for="filePackAhora" title="Pack diario actual">Pack ahora…</label>
@@ -3885,6 +3938,7 @@ function render() {
         return;
       }
       bajar(`pack-diario-${pack.exportado}.json`, JSON.stringify(pack, null, 1), "application/json");
+      try { localStorage.setItem(KEY_PACK_DIARIO_LOCAL, JSON.stringify(pack)); } catch (e) { /* */ }
       if (msg) {
         const nT2 = pack.rankingT2 && pack.rankingT2.filas ? pack.rankingT2.filas.length : 0;
         const nDob = pack.rankingDoble && pack.rankingDoble.filas ? pack.rankingDoble.filas.length : 0;
@@ -3892,6 +3946,53 @@ function render() {
           " (t2:" + nT2 + " · doble:" + nDob +
           (pack.contexto.conteoOsm ? " · OSM" : "") + ").";
       }
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 5000);
+    };
+  }
+  if ($("#chkAutoPackDiario")) {
+    $("#chkAutoPackDiario").checked = leerAutoPackDiario();
+    $("#chkAutoPackDiario").onchange = () => {
+      guardarAutoPackDiario($("#chkAutoPackDiario").checked);
+      const msg = $("#snapAvanceMsg");
+      if (msg) {
+        msg.textContent = $("#chkAutoPackDiario").checked
+          ? "Auto-pack al salir: activo (solo conteos en este navegador)."
+          : "Auto-pack al salir: desactivado.";
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 3500);
+      }
+    };
+  }
+  if ($("#btnPackVsUltima")) {
+    $("#btnPackVsUltima").onclick = () => {
+      const msg = $("#snapAvanceMsg");
+      const out = $("#diffPackOut");
+      const prev = cargarPackDiarioLocal();
+      if (!prev.ok) {
+        if (msg) msg.textContent = prev.mensaje + " Exportá un pack o activá auto-pack.";
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
+        return;
+      }
+      const ahora = packDiarioOperativo({ snap: instantanea(), sla: opt.sla });
+      if (!ahora.ok) {
+        if (msg) msg.textContent = ahora.mensaje || "Sin pack actual.";
+        return;
+      }
+      const dif = diffPackDiario(prev.pack, ahora);
+      if (!dif.ok) {
+        if (msg) msg.textContent = dif.mensaje || "Error al comparar.";
+        return;
+      }
+      let h = "";
+      if (dif.contexto && dif.contexto.ok) h += htmlDiffContextos(dif.contexto);
+      if (dif.rankingT2 && dif.rankingT2.ok) {
+        h += '<p class="note" style="margin-top:8px"><b>Ranking t2:</b> ' +
+          esc(dif.rankingT2.titulo) + ".</p>";
+      }
+      if (dif.rankingDoble && dif.rankingDoble.ok) {
+        h += htmlDiffRankingDoble(dif.rankingDoble);
+      }
+      if (out) out.innerHTML = h || '<p class="note">' + esc(dif.titulo) + "</p>";
+      if (msg) msg.textContent = dif.titulo + " (vs pack " + (prev.pack.exportado || "") + ")";
       setTimeout(() => { if (msg) msg.textContent = ""; }, 5000);
     };
   }
@@ -7590,10 +7691,13 @@ if ($("#btnDiffRankLibre")) {
   $("#btnDiffRankLibre").onclick = () => pintarDiffRankLibre();
 }
 
-/* Auto-guardar ranking t2 al salir (opt-in; solo conteos en este navegador). */
+/* Auto-guardar ranking t2 y pack diario al salir (opt-in; solo conteos). */
 function onPageHideRank() {
   try {
-    if (typeof ESTADO !== "undefined" && ESTADO) autoGuardarRankingAlSalir(ESTADO);
+    if (typeof ESTADO !== "undefined" && ESTADO) {
+      autoGuardarRankingAlSalir(ESTADO);
+      autoGuardarPackDiarioAlSalir(ESTADO);
+    }
   } catch (e) { /* no bloquear cierre */ }
 }
 addEventListener("pagehide", onPageHideRank);

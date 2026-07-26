@@ -86,6 +86,8 @@ globalThis.__T = {
   alertaDoblePresion, leerUmbralDobleN, leerUmbralScoreDoble, guardarUmbralDoble,
   packContextoOperativo, cargarConteoOsmPreferencias, KEY_CONTEO_OSM,
   packDiarioOperativo, parsePackDiario, diffPackDiario,
+  autoGuardarPackDiarioAlSalir, cargarPackDiarioLocal,
+  leerAutoPackDiario, guardarAutoPackDiario, KEY_AUTO_PACK_DIARIO, KEY_PACK_DIARIO_LOCAL,
   parseContextoOperativo, diffContextosOperativos, htmlDiffContextos,
   sparkNDoble, registrarNDobleHist, leerNDobleHist, tsvNDobleHist,
   serieNDoblePorDia, celdasHeatmapNDoble, htmlHeatmapNDoble,
@@ -1218,6 +1220,16 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("diff pack doble", dPd.rankingDoble && dPd.rankingDoble.ok, true);
   eq("parse pack", T.parsePackDiario(JSON.stringify(pdA)).ok, true);
   eq("parse pack basura", T.parsePackDiario("{}").ok, false);
+
+  // Auto-pack diario
+  localStorage.removeItem(T.KEY_AUTO_PACK_DIARIO);
+  localStorage.removeItem(T.KEY_PACK_DIARIO_LOCAL);
+  eq("auto pack off", T.autoGuardarPackDiarioAlSalir({ met: {} }).motivo, "off");
+  eq("guardar auto flag", T.guardarAutoPackDiario(true), true);
+  eq("leer auto flag", T.leerAutoPackDiario(), true);
+  localStorage.setItem(T.KEY_PACK_DIARIO_LOCAL, JSON.stringify(pdA));
+  eq("cargar pack local", T.cargarPackDiarioLocal().ok, true);
+  T.guardarAutoPackDiario(false);
 }
 
 console.log("— informe en markdown y HTML con heatmap —");
