@@ -1608,6 +1608,261 @@ function tsvRankingT2(resumen, sla) {
       .join("\t")).join("\n");
 }
 
+/** Filas normalizadas desde el ranking en memoria (misma forma que parseTsvRankingT2). */
+function filasDesdeRankingT2(rk) {
+  return (rk || []).map((r, i) => ({
+    rank: i + 1,
+    parque: String(r.parque || "").trim(),
+    atrapadas: r.atrapadaT2 != null ? r.atrapadaT2 : (r.atrapadas || 0),
+    medDias: r.medDiasT2 != null ? r.medDiasT2 : (r.medDias != null ? r.medDias : null),
+    score: r.score != null ? r.score : 0
+  }));
+}
+
+/**
+ * Lee un TSV exportado por tsvRankingT2 (o compatible: rank/parque/atrapadas/med_dias/score).
+ * Acepta BOM, tabs o comas, y cabeceras en minúsculas.
+ */
+function parseTsvRankingT2(texto) {
+  if (texto == null || !String(texto).trim()) {
+    return { ok: false, mensaje: "TSV vacío." };
+  }
+  const bruto = String(texto).replace(/^\uFEFF/, "").trim();
+  const lineas = bruto.split(/\r?\n/).filter(l => l.trim());
+  if (!lineas.length) return { ok: false, mensaje: "TSV vacío." };
+
+  const sep = lineas[0].includes("\t") ? "\t" : (lineas[0].includes(";") ? ";" : ",");
+  const partes0 = lineas[0].split(sep).map(c => c.trim().toLowerCase().replace(/\s+/g, "_"));
+  const esCab = partes0.some(c => /^(rank|#|puesto|parque|atrapadas?|score|sc|med)/.test(c));
+  let cab = esCab ? partes0 : ["rank", "parque", "atrapadas", "med_dias", "score"];
+  const start = esCab ? 1 : 0;
+
+  const ixDe = (preds) => {
+    for (let i = 0; i < cab.length; i++) {
+      if (preds.some(p => p.test(cab[i]))) return i;
+    }
+    return -1;
+  };
+  const ix = {
+    rank: ixDe([/^rank$/, /^#$/, /^puesto$/]),
+    parque: ixDe([/^parque$/, /^park$/, /^nombre$/]),
+    atrapadas: ixDe([/^atrapadas?$/, /^n$/, /^hueco$/]),
+    med: ixDe([/^med_dias$/, /^med\.?dias$/, /^mediana$/, /^med$/]),
+    score: ixDe([/^score$/, /^sc$/, /^score_t2$/])
+  };
+  if (ix.parque < 0) {
+    // Cabecera atípica: asumir orden canónico.
+    if (cab.length >= 2) {
+      ix.parque = 1;
+      if (ix.rank < 0) ix.rank = 0;
+      if (ix.atrapadas < 0 && cab.length > 2) ix.atrapadas = 2;
+      if (ix.med < 0 && cab.length > 3) ix.med = 3;
+      if (ix.score < 0 && cab.length > 4) ix.score = 4;
+    } else {
+      return { ok: false, mensaje: "Falta columna parque en el TSV." };
+    }
+  }
+
+  const filas = [];
+  for (let i = start; i < lineas.length; i++) {
+    const cols = lineas[i].split(sep);
+    const parque = String(cols[ix.parque] != null ? cols[ix.parque] : "").trim();
+    if (!parque || /^parque$/i.test(parque)) continue;
+    const num = (j) => {
+      if (j < 0 || cols[j] == null || String(cols[j]).trim() === "") return null;
+      const n = Number(String(cols[j]).replace(",", ".").trim());
+      return Number.isFinite(n) ? n : null;
+    };
+    const atrapadas = Math.max(0, Math.round(num(ix.atrapadas) || 0));
+    const medDias = num(ix.med);
+    const score = num(ix.score);
+    const rank = num(ix.rank);
+    filas.push({
+      rank: rank != null ? Math.round(rank) : filas.length + 1,
+      parque,
+      atrapadas,
+      medDias: medDias,
+      score: score != null ? Math.round(score * 100) / 100 : atrapadas
+    });
+  }
+  if (!filas.length) return { ok: false, mensaje: "Sin filas de ranking en el TSV." };
+  return { ok: true, filas, n: filas.length };
+}
+
+/**
+ * Diff puro entre dos rankings t2 (filas de parseTsvRankingT2 / filasDesdeRankingT2).
+ * Empareja por nombre de parque (case-insensitive). Sirve para ver qué se desatrascó
+ * o se empeoró entre dos exportaciones semanales sin reabrir la planilla entera.
+ */
+function diffRankingT2(antes, ahora) {
+  if (!Array.isArray(antes) || !Array.isArray(ahora)) {
+    return { ok: false, mensaje: "Se esperan dos listas de ranking." };
+  }
+  const clave = p => String(p || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const mapA = new Map();
+  antes.forEach((r, i) => {
+    const k = clave(r.parque);
+    if (!k) return;
+    mapA.set(k, {
+      parque: r.parque,
+      rank: r.rank != null ? r.rank : i + 1,
+      atrapadas: r.atrapadas || 0,
+      medDias: r.medDias != null ? r.medDias : null,
+      score: r.score != null ? r.score : 0
+    });
+  });
+  const mapB = new Map();
+  ahora.forEach((r, i) => {
+    const k = clave(r.parque);
+    if (!k) return;
+    mapB.set(k, {
+      parque: r.parque,
+      rank: r.rank != null ? r.rank : i + 1,
+      atrapadas: r.atrapadas || 0,
+      medDias: r.medDias != null ? r.medDias : null,
+      score: r.score != null ? r.score : 0
+    });
+  });
+
+  const claves = [...new Set([...mapA.keys(), ...mapB.keys()])];
+  const porParque = claves.map(k => {
+    const a = mapA.get(k), b = mapB.get(k);
+    if (!a) {
+      return {
+        parque: b.parque, nuevo: true,
+        atrAntes: 0, atrAhora: b.atrapadas, dAtr: b.atrapadas,
+        scAntes: 0, scAhora: b.score, dSc: b.score,
+        rankAntes: null, rankAhora: b.rank, dRank: null,
+        medAntes: null, medAhora: b.medDias
+      };
+    }
+    if (!b) {
+      return {
+        parque: a.parque, salio: true,
+        atrAntes: a.atrapadas, atrAhora: 0, dAtr: -a.atrapadas,
+        scAntes: a.score, scAhora: 0, dSc: -a.score,
+        rankAntes: a.rank, rankAhora: null, dRank: null,
+        medAntes: a.medDias, medAhora: null
+      };
+    }
+    return {
+      parque: b.parque,
+      atrAntes: a.atrapadas, atrAhora: b.atrapadas, dAtr: b.atrapadas - a.atrapadas,
+      scAntes: a.score, scAhora: b.score, dSc: Math.round((b.score - a.score) * 100) / 100,
+      rankAntes: a.rank, rankAhora: b.rank,
+      dRank: (a.rank != null && b.rank != null) ? b.rank - a.rank : null,
+      medAntes: a.medDias, medAhora: b.medDias
+    };
+  }).sort((x, y) => (y.dSc || 0) - (x.dSc || 0) || (y.dAtr || 0) - (x.dAtr || 0));
+
+  const sum = (arr, f) => arr.reduce((s, r) => s + (f(r) || 0), 0);
+  const totAtrAntes = sum(antes, r => r.atrapadas);
+  const totAtrAhora = sum(ahora, r => r.atrapadas);
+  const totScAntes = Math.round(sum(antes, r => r.score) * 100) / 100;
+  const totScAhora = Math.round(sum(ahora, r => r.score) * 100) / 100;
+  const dAtr = totAtrAhora - totAtrAntes;
+  const dSc = Math.round((totScAhora - totScAntes) * 100) / 100;
+
+  const empeoraron = porParque.filter(p => (p.dAtr > 0 || p.dSc > 0) && !p.salio);
+  const mejoraron = porParque.filter(p => (p.dAtr < 0 || p.dSc < 0) && !p.nuevo);
+  const nuevos = porParque.filter(p => p.nuevo);
+  const salieron = porParque.filter(p => p.salio);
+
+  let titulo;
+  if (dAtr < 0 && dSc <= 0) titulo = "El ranking mejoró: bajaron atrapadas t2.";
+  else if (dAtr > 0 || dSc > 0) titulo = "El ranking empeoró: creció el hueco t2.";
+  else if (empeoraron.length && mejoraron.length) titulo = "Hubo movimientos mixtos entre parques.";
+  else titulo = "Sin cambios de fondo en el ranking t2.";
+
+  // Peor movimiento: mayor subida de score (prioridad creció = hay que mirar primero).
+  const peor = empeoraron.length ? empeoraron[0] : null;
+  const mejor = mejoraron.length
+    ? mejoraron.slice().sort((a, b) => (a.dSc || 0) - (b.dSc || 0) || (a.dAtr || 0) - (b.dAtr || 0))[0]
+    : null;
+
+  return {
+    ok: true, titulo,
+    totAtrAntes, totAtrAhora, dAtr,
+    totScAntes, totScAhora, dSc,
+    nAntes: antes.length, nAhora: ahora.length,
+    porParque, empeoraron, mejoraron, nuevos, salieron,
+    peor, mejor
+  };
+}
+
+/** Texto plano del diff (copiable a chat/correo; sin filas de planilla). */
+function textoDiffRankingT2(dif) {
+  if (!dif || !dif.ok) return (dif && dif.mensaje) || "Diff no válido.";
+  const sig = v => (v > 0 ? "+" : "") + v;
+  const lineas = [
+    dif.titulo,
+    "Atrapadas: " + dif.totAtrAntes + " → " + dif.totAtrAhora + " (" + sig(dif.dAtr) + ")",
+    "Score total: " + dif.totScAntes + " → " + dif.totScAhora + " (" + sig(dif.dSc) + ")",
+    ""
+  ];
+  if (dif.peor) {
+    lineas.push("Empeoró más: " + dif.peor.parque + " atr " + sig(dif.peor.dAtr) +
+      ", sc " + sig(dif.peor.dSc));
+  }
+  if (dif.mejor) {
+    lineas.push("Mejoró más: " + dif.mejor.parque + " atr " + sig(dif.mejor.dAtr) +
+      ", sc " + sig(dif.mejor.dSc));
+  }
+  if (dif.nuevos.length) {
+    lineas.push("Nuevos en ranking: " + dif.nuevos.map(p => p.parque).join(", "));
+  }
+  if (dif.salieron.length) {
+    lineas.push("Salieron (0 atrapadas): " + dif.salieron.map(p => p.parque).join(", "));
+  }
+  lineas.push("", "Parque\tΔ atr\tΔ sc\trank");
+  dif.porParque.forEach(p => {
+    const rk = p.rankAntes != null && p.rankAhora != null
+      ? (p.rankAntes + "→" + p.rankAhora)
+      : (p.nuevo ? "nuevo" : (p.salio ? "salió" : "—"));
+    lineas.push(p.parque + "\t" + sig(p.dAtr) + "\t" + sig(p.dSc) + "\t" + rk);
+  });
+  return lineas.join("\n");
+}
+
+/** HTML del diff de ranking (solo conteos; sin personas ni observaciones). */
+function htmlDiffRankingT2(dif) {
+  if (!dif || !dif.ok) {
+    return `<div class="callout c">${esc((dif && dif.mensaje) || "Diff no válido.")}</div>`;
+  }
+  const sig = v => (v > 0 ? "+" : "") + v;
+  const chipDelta = (v, inv) => {
+    if (!v) return `<span class="chip i">=</span>`;
+    const bueno = inv ? v < 0 : v > 0;
+    return `<span class="chip ${bueno ? "o" : "a"}">${sig(v)}</span>`;
+  };
+  let h = `<div class="callout ${dif.dAtr > 0 || dif.dSc > 0 ? "c" : ""}" style="margin-top:10px">
+    <strong>${esc(dif.titulo)}</strong>
+    Atrapadas ${dif.totAtrAntes} → ${dif.totAtrAhora} (${sig(dif.dAtr)});
+    score ${dif.totScAntes} → ${dif.totScAhora} (${sig(dif.dSc)}).
+    ${dif.peor ? ` Empeoró más: <b>${esc(dif.peor.parque)}</b> (${sig(dif.peor.dAtr)} atr).` : ""}
+    ${dif.mejor ? ` Mejoró más: <b>${esc(dif.mejor.parque)}</b> (${sig(dif.mejor.dAtr)} atr).` : ""}
+    <button type="button" id="btnCopiarDiffRank" style="font-size:12px;margin-left:8px">Copiar diff</button>
+  </div>`;
+  const filas = dif.porParque.slice(0, 20).map(p => [
+    esc(p.parque) + (p.nuevo ? ' <span class="chip c">nuevo</span>' : "") +
+      (p.salio ? ' <span class="chip i">salió</span>' : ""),
+    p.atrAntes + " → " + p.atrAhora,
+    chipDelta(p.dAtr, true),
+    p.scAntes + " → " + p.scAhora,
+    chipDelta(p.dSc, true),
+    p.rankAntes != null && p.rankAhora != null
+      ? (p.rankAntes + " → " + p.rankAhora)
+      : (p.nuevo ? "nuevo" : (p.salio ? "—" : "—"))
+  ]);
+  h += tabla(
+    [{ t: "Parque" }, { t: "Atrapadas" }, { t: "Δ atr", num: true },
+     { t: "Score" }, { t: "Δ sc", num: true }, { t: "Rank" }],
+    filas,
+    { vacio: "Sin parques en el diff." }
+  );
+  return h;
+}
+
 /**
  * Resumen del hueco Worker → Zoomable sobre el estado actual por turbina.
  * atrapada ≈ Worker×WTG − Zoomable cuando hay columna Worker (o inspeccionadas sin Zoomable si no).
@@ -2670,7 +2925,10 @@ function render() {
       <em>dónde conviene empujar la subida a Zoomable hoy</em>.
       <button type="button" id="btnCopiarRankT2" style="font-size:12px;margin-left:8px">Copiar ranking</button>
       <button type="button" id="btnTsvRankT2" style="font-size:12px;margin-left:6px" title="TSV para pegar en Sheets">Exportar ranking .tsv</button>
-      <span class="stat-line" id="rankT2Msg"></span></p>`;
+      <label class="btn" for="fileRankTsv" tabindex="0" style="font-size:12px;margin-left:6px;cursor:pointer" title="Compará un TSV exportado antes con el ranking actual. Solo conteos, sin planilla.">Comparar con .tsv</label>
+      <input type="file" id="fileRankTsv" accept=".tsv,.txt,.csv" style="display:none">
+      <span class="stat-line" id="rankT2Msg"></span></p>
+      <div id="rankT2Diff"></div>`;
     h += tabla(
       [{ t: "#" }, { t: "Parque" }, { t: "Atrapadas", num: true }, { t: "Med. días", num: true },
        { t: "Score", num: true }],
@@ -2764,6 +3022,47 @@ function render() {
       const msg = $("#rankT2Msg");
       if (msg) msg.textContent = "TSV descargado.";
       setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
+    };
+  }
+  if ($("#fileRankTsv")) {
+    $("#fileRankTsv").onchange = e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      const msg = $("#rankT2Msg");
+      const box = $("#rankT2Diff");
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        const parsed = parseTsvRankingT2(r.result);
+        if (!parsed.ok) {
+          if (msg) msg.textContent = parsed.mensaje || "TSV no válido.";
+          if (box) box.innerHTML = "";
+          return;
+        }
+        const actual = filasDesdeRankingT2(rankingDesatascarT2(met.resumen, opt.sla));
+        const dif = diffRankingT2(parsed.filas, actual);
+        if (!dif.ok) {
+          if (msg) msg.textContent = dif.mensaje || "No se pudo comparar.";
+          return;
+        }
+        if (msg) msg.textContent = "Comparado con " + f.name + ".";
+        if (box) box.innerHTML = htmlDiffRankingT2(dif);
+        const btnCopy = $("#btnCopiarDiffRank");
+        if (btnCopy) {
+          btnCopy.onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(textoDiffRankingT2(dif));
+              if (msg) msg.textContent = "Diff copiado.";
+            } catch (err) {
+              if (msg) msg.textContent = "No se pudo copiar el diff.";
+            }
+            setTimeout(() => { if (msg) msg.textContent = ""; }, 3000);
+          };
+        }
+        setTimeout(() => { if (msg) msg.textContent = ""; }, 4000);
+      };
+      r.onerror = () => { if (msg) msg.textContent = "No se pudo leer el archivo."; };
+      r.readAsText(f, "utf-8");
     };
   }
   if ($("#btnSnapAvance")) {

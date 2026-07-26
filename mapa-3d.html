@@ -186,6 +186,7 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   <label class="chk"><input type="checkbox" id="chkSolo"> Solo pendientes</label>
   <label class="chk" title="En vista país: oculta parques al día (0 atrasadas). Ayuda a ver dónde hay cola de subida."><input type="checkbox" id="chkSoloAtrasadas"> Solo con atrasadas</label>
   <label class="chk" title="Solo parques en zonas de viento regional alto o muy alto (proxy ~100 m)."><input type="checkbox" id="chkVientoAlto"> Solo viento alto</label>
+  <button type="button" class="b" id="btnPresetAtrasoViento" title="Un clic: solo parques con atrasadas y en zona de viento alto o muy alto. Prioriza dónde el clima puede volver a retrasar la cola.">Atrasadas + viento</button>
 
   <div class="sep"></div>
   <h4 style="margin-top:12px">Consultar</h4>
@@ -2312,6 +2313,28 @@ if ($("#chkVientoAlto")) {
   $("#chkVientoAlto").onchange = () => {
     if (VISTA_PAIS) colocarPinsPais();
   };
+}
+/**
+ * Preset de un clic: atrasadas ∩ viento alto.
+ * Cambia decisión: muestra solo parques con cola donde el viento regional
+ * ya es hostil (más riesgo de re-atraso).
+ */
+function aplicarPresetAtrasoViento() {
+  const a = $("#chkSoloAtrasadas");
+  const v = $("#chkVientoAlto");
+  if (a) a.checked = true;
+  if (v) v.checked = true;
+  if (!VISTA_PAIS) {
+    // Activar vista país si aún no está: el preset solo aplica allí.
+    if (typeof toggleVistaPais === "function") toggleVistaPais();
+    else avisar("Activá Vista país para usar el preset.");
+  } else {
+    colocarPinsPais();
+  }
+  avisar("Filtro: atrasadas + viento alto.", 4000);
+}
+if ($("#btnPresetAtrasoViento")) {
+  $("#btnPresetAtrasoViento").onclick = aplicarPresetAtrasoViento;
 }
 $("#btnOsm").onclick = toggleOsm;
 function syncBotonesOffset() {

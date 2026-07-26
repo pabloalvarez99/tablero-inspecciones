@@ -143,6 +143,13 @@ console.log("— viento medio regional (proxy GWA) —");
   eq("solo viento deja alto", M.debeMostrarPinPais(rAlto, { soloVientoAlto: true }), true);
   eq("solo viento deja muy_alto", M.debeMostrarPinPais(rMag, { soloVientoAlto: true }), true);
   eq("ambos filtros", M.debeMostrarPinPais(rMag, { soloAtrasadas: true, soloVientoAlto: true }), true);
+  // Preset «atrasadas + viento»: misma conjunción que el botón de un clic.
+  eq("preset oculta al día aunque viento alto", M.debeMostrarPinPais(
+    { atrasadas: 0, vientoClase: "alto" }, { soloAtrasadas: true, soloVientoAlto: true }), false);
+  eq("preset oculta atrasado con viento medio", M.debeMostrarPinPais(
+    { atrasadas: 3, vientoClase: "medio" }, { soloAtrasadas: true, soloVientoAlto: true }), false);
+  eq("preset deja atrasado + muy_alto", M.debeMostrarPinPais(
+    { atrasadas: 2, vientoClase: "muy_alto" }, { soloAtrasadas: true, soloVientoAlto: true }), true);
   eq("null no muestra", M.debeMostrarPinPais(null, {}), false);
 }
 

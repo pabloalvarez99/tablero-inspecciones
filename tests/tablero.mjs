@@ -70,6 +70,7 @@ globalThis.__T = {
   csvPronosticoDual, instantaneaClima, contrastarInstantaneasClima,
   parseWorker, enAppCaptura, estacionCadena, resumenHuecoT2, csvHuecoT2,
   scoreDesatascarT2, rankingDesatascarT2, textoRankingT2, tsvRankingT2, informeHuecoT2Html,
+  parseTsvRankingT2, filasDesdeRankingT2, diffRankingT2, textoDiffRankingT2, htmlDiffRankingT2,
   diffInstantaneas, scoreTotalT2,
   CAUSAS_USER,
   demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
@@ -792,6 +793,54 @@ console.log("— hueco Worker → Zoomable (t2) —");
   eq("tsv dos filas", tsv.trim().split("\n").length, 3);
   eq("tsv Echo primero", /PE Echo/.test(tsv.split("\n")[1]), true);
   eq("tsv vacío seguro", T.tsvRankingT2([], 14).startsWith("rank\t"), true);
+
+  // Parse + diff de dos TSV de ranking (exportación semanal vs actual)
+  const parseVacio = T.parseTsvRankingT2("");
+  eq("parse tsv vacío", parseVacio.ok, false);
+  const parseOk = T.parseTsvRankingT2(tsv);
+  eq("parse tsv ok", parseOk.ok, true);
+  eq("parse 2 filas", parseOk.n, 2);
+  eq("parse Echo atrapadas", parseOk.filas[0].atrapadas, 19);
+  eq("parse con BOM", T.parseTsvRankingT2("\uFEFF" + tsv).ok, true);
+  const tsvComma = "rank,parque,atrapadas,med_dias,score\n1,PE A,5,10,8.5\n2,PE B,2,3,2.4\n";
+  eq("parse csv-like", T.parseTsvRankingT2(tsvComma).filas[0].parque, "PE A");
+  eq("parse score decimal", T.parseTsvRankingT2(tsvComma).filas[0].score, 8.5);
+
+  const antesRk = [
+    { parque: "PE Echo", atrapadas: 19, medDias: 20, score: 46.14, rank: 1 },
+    { parque: "PE Costa", atrapadas: 3, medDias: 5, score: 4.07, rank: 2 },
+    { parque: "PE Sur", atrapadas: 4, medDias: 8, score: 6.29, rank: 3 }
+  ];
+  const ahoraRk = [
+    { parque: "PE Echo", atrapadas: 8, medDias: 12, score: 14.86, rank: 1 },
+    { parque: "PE Norte", atrapadas: 6, medDias: 4, score: 7.71, rank: 2 },
+    { parque: "PE Costa", atrapadas: 5, medDias: 6, score: 7.14, rank: 3 }
+  ];
+  const dRk = T.diffRankingT2(antesRk, ahoraRk);
+  eq("diff rank ok", dRk.ok, true);
+  eq("diff rank dAtr total", dRk.dAtr, (8 + 6 + 5) - (19 + 3 + 4));
+  eq("diff Echo mejoró atr", dRk.porParque.find(p => p.parque === "PE Echo").dAtr, -11);
+  eq("diff Costa empeoró", dRk.porParque.find(p => p.parque === "PE Costa").dAtr, 2);
+  eq("diff Sur salió", dRk.salieron.some(p => p.parque === "PE Sur"), true);
+  eq("diff Norte nuevo", dRk.nuevos.some(p => p.parque === "PE Norte"), true);
+  eq("diff título mejora o mixto", /mejoró|mixtos|empeoró|cambios/i.test(dRk.titulo), true);
+  const filasAct = T.filasDesdeRankingT2([
+    { parque: "X", atrapadaT2: 2, medDiasT2: 3, score: 2.4 }
+  ]);
+  eq("filasDesde rank 1", filasAct[0].rank, 1);
+  eq("filasDesde atr", filasAct[0].atrapadas, 2);
+  const txtDiff = T.textoDiffRankingT2(dRk);
+  eq("texto diff título", txtDiff.includes(dRk.titulo), true);
+  eq("texto diff Echo", /PE Echo/.test(txtDiff), true);
+  eq("texto diff sin html", !/</.test(txtDiff), true);
+  const htmlDiff = T.htmlDiffRankingT2(dRk);
+  eq("html diff callout", /callout/.test(htmlDiff), true);
+  eq("html diff Echo", /PE Echo/.test(htmlDiff), true);
+  eq("diff basura arrays", T.diffRankingT2(null, ahoraRk).ok, false);
+  // Round-trip: tsv → parse → diff consigo = cero
+  const same = T.diffRankingT2(parseOk.filas, parseOk.filas);
+  eq("diff idéntico dAtr 0", same.dAtr, 0);
+  eq("diff idéntico dSc 0", same.dSc, 0);
 
   const htmlT2 = T.informeHuecoT2Html(bT2.filas, mT2, opt);
   eq("html t2 doctype", /<!doctype html>/i.test(htmlT2), true);
