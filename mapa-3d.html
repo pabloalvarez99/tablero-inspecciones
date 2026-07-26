@@ -109,6 +109,23 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
   background:var(--panel);border:1px solid var(--rule);border-radius:var(--r);
   padding:9px 15px;font-size:12.5px;display:none;max-width:min(560px,92vw)}
 #aviso.on{display:block}
+#ajustes{position:absolute;inset:0;z-index:45;display:grid;place-items:center;
+  background:rgba(10,14,19,.94);padding:24px;overflow:auto}
+#ajustes .caja{max-width:520px;width:100%}
+#ajustes h2{font-family:var(--display);font-size:20px;margin:0 0 8px;
+  letter-spacing:.02em;font-variation-settings:"wdth" 88}
+#ajustes p{color:var(--muted);font-size:13.5px;line-height:1.6;margin:0 0 16px}
+#ajustes .est{background:var(--panel-2);border:1px solid var(--rule);border-radius:var(--r);
+  padding:11px 14px;margin-bottom:16px;font-size:12.5px;line-height:1.9}
+#ajustes .est .r{display:flex;justify-content:space-between;gap:12px}
+#ajustes .est .r span{color:var(--muted)}
+#ajustes .campo{margin-bottom:14px}
+#ajustes .campo label{display:block;font-family:var(--data);font-size:10px;color:var(--muted);
+  letter-spacing:.1em;text-transform:uppercase;margin-bottom:5px}
+#ajustes input{width:100%;background:var(--ink);color:var(--text);border:1px solid var(--rule);
+  border-radius:var(--r);padding:9px 11px;font-size:13px;font-family:var(--data)}
+#ajustes small{display:block;color:var(--faint);font-size:11.5px;margin-top:6px;line-height:1.55}
+#ajustes .fila{display:flex;gap:9px;flex-wrap:wrap}
 [hidden]{display:none!important}
 @media (max-width:860px){
   #ctrl{width:auto;left:16px;right:16px;top:56px;max-height:44vh}
@@ -192,6 +209,26 @@ button.b:disabled{opacity:.42;cursor:not-allowed}
 
 <div id="cargando">cargando…</div>
 <div id="aviso"></div>
+
+<div id="ajustes" hidden>
+  <div class="caja">
+    <h2>Claves y Map ID</h2>
+    <p>Las claves viven en el servidor y no se pueden editar desde aquí. El <b>Map ID</b> sí:
+       si lo pegas, se guarda en este navegador y activa los tiles fotorrealistas al instante.</p>
+    <div class="est" id="estado"></div>
+    <div class="campo">
+      <label for="inMapId">Map ID</label>
+      <input id="inMapId" type="text" placeholder="a1b2c3d4e5f6g7h8" autocomplete="off" spellcheck="false">
+      <small>Google Cloud › Google Maps Platform › Map Management. Tipo JavaScript, vectorial,
+             con inclinación y rotación activadas.</small>
+    </div>
+    <div class="fila">
+      <button class="b go" id="btnGuardarMapId">Guardar y aplicar</button>
+      <button class="b" id="btnQuitarMapId">Quitar</button>
+      <button class="b" id="btnCerrarAj">Cerrar</button>
+    </div>
+  </div>
+</div>
 
 <script>
 "use strict";
@@ -789,12 +826,22 @@ function cargarGoogle(clave) {
   if (googleCargado) return googleCargado;
   googleCargado = new Promise((res, rej) => {
     if (window.google && google.maps) return res();
+    // Google avisa por consola de los errores de clave, pero no los propaga al
+    // script: hay que interceptar su callback de error para poder explicarlos.
+    window.gm_authFailure = () => rej(new Error(
+      "la clave fue rechazada. Revisa que el dominio esté en los referentes permitidos " +
+      "y que la facturación esté activa."));
+
+    // Etiqueta clásica con las librerías en la URL. El cargador moderno
+    // (importLibrary) requiere el bootstrap inline de Google, que la CSP de
+    // esta página no permite sin abrir más la política.
     const s = document.createElement("script");
-    s.src = "https://maps.googleapis.com/maps/api/js?v=weekly&key=" + encodeURIComponent(clave);
+    s.src = "https://maps.googleapis.com/maps/api/js?v=weekly"
+          + "&libraries=marker&key=" + encodeURIComponent(clave);
     s.async = true;
     s.onload = () => res();
     s.onerror = () => rej(new Error("no se pudo cargar el SDK de Google Maps"));
-    setTimeout(() => { if (!(window.google && google.maps)) rej(new Error("la clave no respondió")); }, 10000);
+    setTimeout(() => { if (!(window.google && google.maps)) rej(new Error("la clave no respondió")); }, 12000);
     document.head.appendChild(s);
   });
   return googleCargado;
@@ -830,16 +877,31 @@ async function arrancarGoogle(tipo) {
       avisar("Falta el <b>Map ID</b> para los tiles fotorrealistas. Se muestra satélite con inclinación.", 7000);
     }
 
+    // Los marcadores avanzados necesitan Map ID. Sin él se usan los clásicos,
+    // que siguen funcionando aunque estén marcados como obsoletos.
+    const lib = google.maps.marker;
+    const avanzados = !!op.mapId && !!(lib && lib.AdvancedMarkerElement);
     const info = new google.maps.InfoWindow();
-    const sla = DATOS.sla || 14;
+
     for (const t of PARQUE.turbinas) {
       const col = t.estado === "ok" ? "#32D296" : t.estado === "venc" ? "#FF5C50" : "#F2B134";
-      const m = new google.maps.Marker({
-        position: { lat: t.lat, lng: t.lon }, map: MAPA, title: t.wtg,
-        icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8.5, fillColor: col,
-                fillOpacity: 0.95, strokeColor: "#0A0E13", strokeWeight: 2 }
-      });
-      m.addListener("click", () => {
+      let m;
+      if (avanzados) {
+        const punto = document.createElement("div");
+        punto.style.cssText = `width:15px;height:15px;border-radius:50%;background:${col};` +
+          `border:2px solid #0A0E13;box-shadow:0 0 0 1px rgba(255,255,255,.25),0 2px 7px rgba(0,0,0,.5);` +
+          `cursor:pointer`;
+        m = new lib.AdvancedMarkerElement({
+          map: MAPA, position: { lat: t.lat, lng: t.lon }, title: t.wtg, content: punto
+        });
+      } else {
+        m = new google.maps.Marker({
+          position: { lat: t.lat, lng: t.lon }, map: MAPA, title: t.wtg,
+          icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8.5, fillColor: col,
+                  fillOpacity: 0.95, strokeColor: "#0A0E13", strokeWeight: 2 }
+        });
+      }
+      m.addListener(avanzados ? "gmp-click" : "click", () => {
         const et = t.estado === "ok" ? "en plataforma" : t.estado === "venc" ? "vencida" : "esperando";
         info.setContent(
           `<div style="font-family:system-ui;font-size:13px;color:#111;line-height:1.6">
@@ -847,7 +909,7 @@ async function arrancarGoogle(tipo) {
              Estado: <b>${et}</b>${t.estado === "ok" ? "" : `<br>${t.dias || 0} días de espera`}<br>
              <span style="color:#666;font-size:11.5px">${t.lat.toFixed(4)}, ${t.lon.toFixed(4)}</span>
            </div>`);
-        info.open(MAPA, m);
+        info.open({ map: MAPA, anchor: m });
         mostrarFicha(Object.assign({}, t, { elev: alturaEn(t.lat, t.lon) }));
       });
     }
@@ -915,15 +977,53 @@ $("#btnCentrar").onclick = () => {
 };
 $("#btnEntorno").onclick = verEntorno;
 $("#btnRuta").onclick = verAcceso;
-$("#btnClave").onclick = () => {
-  avisar(`Las claves viven en el servidor, no aquí. ` +
-    `Google JS: <b>${CFG.mapsKey ? "configurada" : "ausente"}</b> · ` +
-    `Map ID: <b>${CFG.mapId ? "configurado" : "ausente"}</b> · ` +
-    `Servicios: <b>${CFG.servicios.elevacion ? "activos" : "ausentes"}</b>`, 8000);
+/* ── Ajustes: el Map ID se puede pegar aquí ────────────────────
+   Google no expone API para crear ni listar Map IDs, así que no hay forma
+   de descubrirlo automáticamente. Pegarlo aquí lo activa al instante sin
+   tener que redesplegar. */
+function pintarAjustes() {
+  const si = v => v ? `<b style="color:var(--nominal)">sí</b>` : `<b style="color:var(--alarm)">no</b>`;
+  $("#estado").innerHTML =
+    `<div class="r"><span>Clave de Google JavaScript</span>${si(!!CFG.mapsKey)}</div>
+     <div class="r"><span>Map ID · tiles fotorrealistas</span>${si(!!CFG.mapId)}</div>
+     <div class="r"><span>Elevación y rutas</span>${si(!!CFG.servicios.rutas)}</div>
+     <div class="r"><span>Calidad del aire</span>${si(!!CFG.servicios.calidadAire)}</div>
+     <div class="r"><span>Street View</span>${si(!!CFG.servicios.calles)}</div>`;
+  $("#inMapId").value = CFG.mapId || "";
+  $("#ajustes").hidden = false;
+  setTimeout(() => $("#inMapId").focus(), 30);
+}
+
+$("#btnClave").onclick = pintarAjustes;
+$("#btnCerrarAj").onclick = () => { $("#ajustes").hidden = true; };
+$("#btnGuardarMapId").onclick = async () => {
+  const v = $("#inMapId").value.trim();
+  if (!v) { avisar("Pega un Map ID o pulsa Quitar."); return; }
+  try { localStorage.setItem("mapa3d-mapid", v); } catch (e) { /* modo privado */ }
+  CFG.mapId = v;
+  $("#ajustes").hidden = true;
+  // Google cachea el mapa por Map ID: hay que reconstruirlo entero.
+  MAPA = null; $("#mapa").innerHTML = "";
+  $("#selMotor").value = "google3d";
+  await aplicarMotor();
+  avisar("Map ID aplicado. Si el mapa no cambia, revisa que sea vectorial y con inclinación.", 7000);
+};
+$("#btnQuitarMapId").onclick = async () => {
+  try { localStorage.removeItem("mapa3d-mapid"); } catch (e) { /* ignorar */ }
+  CFG.mapId = null;
+  $("#inMapId").value = "";
+  $("#ajustes").hidden = true;
+  MAPA = null; $("#mapa").innerHTML = "";
+  await aplicarMotor();
 };
 
 addEventListener("keydown", e => {
-  if (e.key === "Escape") { SEL = null; $("#ficha").classList.remove("on"); $("#windy").classList.remove("on"); }
+  if (e.key !== "Escape") return;
+  if (!$("#ajustes").hidden) { $("#ajustes").hidden = true; return; }
+  SEL = null; $("#ficha").classList.remove("on"); $("#windy").classList.remove("on");
+});
+$("#inMapId").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); $("#btnGuardarMapId").click(); }
 });
 
 /* ── Inicio ────────────────────────────────────────────────── */
@@ -939,6 +1039,13 @@ addEventListener("keydown", e => {
     if (r.ok) CFG = await r.json();
   } catch (e) { /* sin servidor: solo motor propio */ }
 
+  // Un Map ID pegado a mano manda sobre el del servidor: sirve para probar
+  // sin redesplegar, y para que cada persona use el suyo.
+  try {
+    const local = localStorage.getItem("mapa3d-mapid");
+    if (local) CFG.mapId = local;
+  } catch (e) { /* ignorar */ }
+
   const hayGoogle = !!CFG.mapsKey;
   $("#selMotor").querySelectorAll("option").forEach(o => {
     if (o.value !== "propio") o.disabled = !hayGoogle;
@@ -947,8 +1054,18 @@ addEventListener("keydown", e => {
   $("#btnRuta").disabled = !CFG.servicios.rutas;
 
   if (DATOS.muestra) {
-    avisar("Mostrando un <b>parque de muestra</b>. Desde el tablero, pulsa " +
-           "<b>Ver en mapa 3D</b> para traer los datos reales.", 8000);
+    const motivo = (location.search.match(/[?&]aviso=([a-z-]+)/) || [])[1];
+    const texto = {
+      "sin-datos": "Mostrando un <b>parque de muestra</b>. En el tablero, carga los datos " +
+                   "(o pulsa <b>Datos de ejemplo</b>) y vuelve aquí para ver los tuyos.",
+      "sin-coordenadas": "Mostrando un <b>parque de muestra</b>: la planilla no trae " +
+                   "<b>latitud y longitud</b> por turbina. Mapea esas dos columnas en el tablero. " +
+                   "Sin coordenadas reales el mapa pondría las turbinas donde no están.",
+      "sin-espacio": "No se pudo guardar el traspaso: el navegador no tiene espacio. " +
+                   "Se muestra un parque de muestra."
+    }[motivo] || "Mostrando un <b>parque de muestra</b>. Desde el tablero, pulsa " +
+                 "<b>Mapa 3D</b> para traer los datos reales.";
+    avisar(texto, 11000);
   }
 
   // Google fotorrealista si está disponible; si no, el motor propio.

@@ -1,0 +1,215 @@
+import fs from "node:fs";
+
+let src = fs.readFileSync("C:/Users/Administrator/Desktop/tablero-iner/apps-script/Codigo.gs", "utf8");
+
+/* ── Stubs de Google Apps Script ─────────────────────────── */
+let HOJAS = {};
+let ESCRITO = {};
+let CORREOS = [];
+let TOASTS = [];
+
+function hojaFalsa(nombre, datos) {
+  return {
+    nombre,
+    getDataRange: () => ({ getValues: () => datos }),
+    getLastRow: () => datos.length,
+    getLastColumn: () => Math.max(...datos.map(r => r.length)),
+    clear() { return this; },
+    setFrozenRows() { return this; },
+    autoResizeColumns() { return this; },
+    autoResizeColumn() { return this; },
+    setColumnWidth() { return this; },
+    setConditionalFormatRules(r) { ESCRITO[nombre + ":reglas"] = r.length; return this; },
+    getRange(...a) {
+      const key = nombre + ":" + a.join(",");
+      return {
+        setValues(v) { ESCRITO[key] = v; return this; },
+        setValue(v) { ESCRITO[key] = v; return this; },
+        setFontWeight() { return this; }, setBackground() { return this; },
+        setFontColor() { return this; }, setFontSize() { return this; },
+        setDataValidation() { return this; },
+      };
+    },
+  };
+}
+
+const SpreadsheetApp = {
+  getActiveSpreadsheet: () => ({
+    getSheetByName: n => HOJAS[n] || null,
+    insertSheet: n => (HOJAS[n] = hojaFalsa(n, [])),
+    toast: (m, t) => TOASTS.push(t + ": " + m),
+  }),
+  getUi: () => ({
+    createMenu: () => { const m = { addItem: () => m, addSeparator: () => m, addToUi: () => m }; return m; },
+    alert: () => "YES", ButtonSet: { YES_NO: 1, OK: 2 }, Button: { YES: "YES" },
+  }),
+  newConditionalFormatRule: () => {
+    const b = { whenFormulaSatisfied: () => b, setBackground: () => b, setRanges: () => b, build: () => ({}) };
+    return b;
+  },
+  newDataValidation: () => {
+    const b = { requireValueInList: () => b, setAllowInvalid: () => b, setHelpText: () => b, build: () => ({}) };
+    return b;
+  },
+};
+
+const Utilities = {
+  formatDate: (d, tz, fmt) => {
+    const p = n => String(n).padStart(2, "0");
+    return fmt.replace("dd", p(d.getDate())).replace("MM", p(d.getMonth() + 1)).replace("yyyy", d.getFullYear());
+  },
+};
+const Session = { getEffectiveUser: () => ({ getEmail: () => "prueba@ejemplo.com" }) };
+const MailApp = { sendEmail: o => CORREOS.push(o) };
+const ScriptApp = {
+  getProjectTriggers: () => [],
+  newTrigger: () => { const t = { timeBased: () => t, atHour: () => t, everyDays: () => t, create: () => {} }; return t; },
+  deleteTrigger: () => {},
+};
+
+src += `
+globalThis.__G = { leerDetalle_, validar_, calcular_, aFecha_, aMinutos_, clasificar_,
+                   claveParque_, normalizarWtg_, mapearColumnas_, minutosDelTexto_,
+                   validarAhora, construirResumen, enviarResumen, CFG };`;
+
+const run = new Function("SpreadsheetApp", "Utilities", "Session", "MailApp", "ScriptApp", src);
+try { run(SpreadsheetApp, Utilities, Session, MailApp, ScriptApp); }
+catch (e) { console.error("FALLO AL CARGAR:", e); process.exit(1); }
+
+const G = globalThis.__G;
+console.log("Codigo.gs cargado sin errores\n");
+
+let ok = 0, fail = 0;
+const eq = (n, real, esp) => {
+  const a = JSON.stringify(real), b = JSON.stringify(esp);
+  if (a === b) { ok++; console.log(`  ok   ${n}`); }
+  else { fail++; console.log(`  FALLA ${n}\n        esperado ${b}\n        real     ${a}`); }
+};
+
+/* ── Hoja de prueba con los bugs reales de la planilla ───── */
+const H = new Date(); H.setHours(0, 0, 0, 0);
+const dm = n => { const d = new Date(H.getTime() - n * 86400000); return `${String(d.getDate()).padStart(2,"0")}/${String(d.getMonth()+1).padStart(2,"0")}/${d.getFullYear()}`; };
+
+HOJAS["Detalle WTG"] = hojaFalsa("Detalle WTG", [
+  ["Auditoría de inspecciones", "", "", "", "", ""],           // título suelto arriba
+  ["row_id", "Parque", "WTG", "Fecha de Inspección", "Zoomable", "Stand by", "Observaciones"],
+  ["a1", "PE Alfa", "1",  dm(40), dm(26), "0:00", ""],
+  ["a2", "PE Alfa", "2",  dm(38), dm(26), "0:00", ""],
+  ["a3", "PE Alfa", "3",  dm(36), dm(26), "0:00", ""],
+  ["b1", "PE Beta", "1",  dm(20), "",     "4:25", "Niebla sin STOP"],
+  ["b2", "PE Beta", "2",  dm(20), "",     "4:25", "Niebla sin STOP"],   // standby repetido
+  ["b3", "PE Beta", "3",  dm(20), "",     "4:25", "Niebla sin STOP"],   // idem
+  ["b4", "PE Beta", "4",  dm(9),  "",     "3:00", "STANDBY POR RENOVACION GWO"],
+  ["b5", "PE Beta", "5",  dm(2),  "",     "0:00", ""],
+  ["c1", "pe beta", "6",  dm(3),  "",     "0:00", ""],                  // grafía distinta
+  ["d1", "PE Gama", "1",  dm(5),  dm(12), "0:00", ""],                  // fechas invertidas
+  ["e1", "PE Alfa", "1",  dm(40), dm(26), "0:00", ""],                  // duplicado exacto
+  ["f1", "PE Delta","1",  dm(6),  "",     "5:00", "esperando confirmacion"],  // sin causa
+  ["TOTAL", "", "", "", "", "", ""],                                    // fila resumen
+]);
+
+console.log("— lectura —");
+const d = G.leerDetalle_();
+eq("filas de datos leídas", d.filas.length, 12);
+eq("fila de resumen apartada", d.resumen.length, 1);
+eq("encabezado detectado bajo el título", d.mapa.parque, 1);
+eq("columna zoomable mapeada", d.mapa.zoomable, 4);
+eq("columna observaciones mapeada", d.mapa.obs, 6);
+eq("numero de fila real de la primera", d.filas[0].nFila, 3);
+
+console.log("— conversion —");
+eq("fecha dia/mes/año", G.aFecha_("08/06/2026").getDate(), 8);
+eq("mes correcto", G.aFecha_("08/06/2026").getMonth() + 1, 6);
+eq("basura", G.aFecha_("nada"), null);
+eq("duracion 4:25", G.aMinutos_("4:25"), 265);
+eq("duracion 31:05:00", G.aMinutos_("31:05:00"), 1865);
+eq("wtg normalizada", G.normalizarWtg_("WTG 6"), "WTG-06");
+eq("wtg desde numero", G.normalizarWtg_("6"), "WTG-06");
+eq("clave de parque tolera espacio", G.claveParque_("PE Beta "), G.claveParque_("PE Beta"));
+eq("clave conserva digitos", G.claveParque_("Genoveva1") === G.claveParque_("Genoveva2"), false);
+
+console.log("— clasificador —");
+eq("niebla", G.clasificar_("Niebla sin STOP"), "NIEBLA");
+eq("gwo", G.clasificar_("STANDBY POR RENOVACION GWO"), "CAPACITACION_GWO");
+eq("bajo viento antes que viento", G.clasificar_("BAJO VIENTO PARA BLOQUEO HIDRAULICO"), "VIENTO_BAJO");
+eq("desconocido", G.clasificar_("esperando confirmacion"), "OTRO");
+eq("rango horario", G.minutosDelTexto_("09:00HS A 11:30HS por viento"), 150);
+
+console.log("— validacion —");
+const errs = G.validar_(d);
+const tipos = {};
+errs.forEach(e => { tipos[e[2]] = (tipos[e[2]] || 0) + 1; });
+console.log("    " + Object.keys(tipos).map(k => k + "=" + tipos[k]).join(" · "));
+eq("duplicado detectado", tipos.DUPLICADO, 1);
+eq("fechas invertidas detectadas", tipos.FECHAS_INVERTIDAS, 1);
+eq("standby repetido detectado", tipos.STANDBY_REPETIDO, 1);
+eq("standby sin causa detectado", tipos.STANDBY_SIN_CAUSA, 1);
+eq("fila resumen detectada", tipos.FILA_RESUMEN, 1);
+eq("grafia multiple detectada", tipos.PARQUE_MULTIPLE_GRAFIA, 1);
+eq("errores primero", errs[0][1], "error");
+
+console.log("— metricas —");
+const m = G.calcular_(d);
+console.log("    " + m.resumen.map(r => `${r.parque}:${r.total}/${r.zoom}`).join(" · "));
+eq("PE Beta unificado pese a la grafia", m.resumen.filter(r => /beta/i.test(r.parque)).length, 1);
+eq("turbinas unicas", m.totWtg, 11);   // Alfa 3 + Beta 6 + Gama 1 + Delta 1; el duplicado no suma
+eq("standby sin contar de mas", Math.round(m.totStandby), 265 + 180 + 300);
+eq("planificable aislado", Math.round(m.planificable), 180);
+eq("suma de tramos = pendientes", m.buckets.reduce((a, b) => a + b.wtg.length, 0), m.totPend);
+
+console.log("— paridad con el tablero: lote y reinspeccion —");
+// Campaña de 20 días, lote subido 5 días después de la última inspección.
+// Lectura ingenua de la turbina 1 = 25 días. Latencia real = 5.
+HOJAS["Detalle WTG"] = hojaFalsa("Detalle WTG", [
+  ["Parque", "WTG", "Fecha de Inspección", "Zoomable"],
+  ["PE Lote", "1", "01/06/2026", "26/06/2026"],
+  ["PE Lote", "2", "10/06/2026", "26/06/2026"],
+  ["PE Lote", "3", "21/06/2026", "26/06/2026"],
+  ["PE Lote", "1", "05/06/2026", "26/06/2026"],   // reinspección de la turbina 1
+]);
+const d2 = G.leerDetalle_();
+const m2 = G.calcular_(d2);
+eq("un solo lote", m2.lotes.length, 1);
+eq("tres turbinas en el lote", m2.lotes[0].n, 3);
+eq("campaña de 20 días", m2.lotes[0].campana, 20);
+eq("latencia real de 5 días", m2.lotes[0].latencia, 5);
+eq("una reinspección", m2.reinspecciones, 1);
+eq("cuatro vuelos reales", m2.vuelos, 4);
+eq("tres turbinas únicas", m2.totWtg, 3);
+
+CORREOS.length = 0;
+G.enviarResumen();
+eq("el correo muestra la latencia por lote", /Latencia de subida, por lote/.test(CORREOS[0].htmlBody), true);
+eq("el correo explica por qué no por turbina", /suma los días de campaña/.test(CORREOS[0].htmlBody), true);
+eq("el correo reporta la reinspección", /reinspección\(es\)/.test(CORREOS[0].htmlBody), true);
+eq("el correo da los vuelos reales", /vuelos reales son/.test(CORREOS[0].htmlBody), true);
+
+// Restaurar la hoja original para las pruebas de salida
+HOJAS["Detalle WTG"] = hojaFalsa("Detalle WTG", [
+  ["Auditoría de inspecciones", "", "", "", "", ""],
+  ["row_id", "Parque", "WTG", "Fecha de Inspección", "Zoomable", "Stand by", "Observaciones"],
+  ["a1", "PE Alfa", "1",  dm(40), dm(26), "0:00", ""],
+  ["b1", "PE Beta", "1",  dm(20), "",     "4:25", "Niebla sin STOP"],
+  ["b2", "PE Beta", "2",  dm(20), "",     "4:25", "Niebla sin STOP"],
+  ["b4", "PE Beta", "4",  dm(9),  "",     "3:00", "STANDBY POR RENOVACION GWO"],
+  ["TOTAL", "", "", "", "", "", ""],
+]);
+CORREOS.length = 0;
+
+console.log("— salida —");
+G.validarAhora();
+eq("hoja _Errores creada", !!HOJAS["_Errores"], true);
+eq("encabezado escrito", ESCRITO["_Errores:1,1,1,4"][0][0], "Fila");
+eq("formato condicional aplicado", ESCRITO["_Errores:reglas"], 3);
+
+G.construirResumen();
+eq("hoja _Resumen creada", !!HOJAS["_Resumen"], true);
+
+G.enviarResumen();
+eq("un correo enviado", CORREOS.length, 1);
+eq("destinatario por defecto", CORREOS[0].to, "prueba@ejemplo.com");
+eq("asunto con pendientes", /pendientes/.test(CORREOS[0].subject), true);
+eq("cuerpo menciona lo planificable", /agendan/.test(CORREOS[0].htmlBody), true);
+
+console.log(`\n${ok} pruebas ok, ${fail} fallas`);
+process.exit(fail ? 1 : 0);

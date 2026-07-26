@@ -3601,9 +3601,34 @@ $("#theme").onclick = () => {
 $("#btnDemo").onclick = () => {
   const H = hoy();
   const dm = n => fmtFecha(new Date(H.getTime() - n * DIA_MS));
-  const L = ["Parque\tNombre WTG\tFecha de Inspección\tZoomable\tFecha Reporte\tIngreso WTG\tSalida WTG\tStand by\tEquipo\tObservaciones"];
-  const add = (p, w, di, dz, dr, hi, ho, sb, eq, ob) =>
-    L.push([p, w, dm(di), dz == null ? "" : dm(dz), dr == null ? "" : dm(dr), hi, ho, sb, eq, ob].join("\t"));
+
+  /* Coordenadas ficticias pero plausibles: cada parque en una zona de viento
+     real, con las turbinas en dos filas separadas ~600 m. Sirven para que el
+     mapa 3D funcione con el ejemplo sin usar ubicaciones de nadie. */
+  const ZONAS = {
+    "PE Norte":      [-22.35, -68.92],   // altiplano
+    "PE Cordillera": [-33.12, -70.61],   // precordillera
+    "PE Valle":      [-36.84, -73.05],   // valle costero
+    "PE Costa":      [-45.86, -67.48],   // meseta patagónica
+    "PE Sur":        [-53.16, -70.92]    // estrecho
+  };
+  const coord = (p, i) => {
+    const z = ZONAS[p] || [-38, -70];
+    const fila = i % 2, col = Math.floor(i / 2);
+    return [
+      (z[0] + (fila * 0.0055 - 0.0027) + Math.sin(i * 2.3) * 0.0008).toFixed(5),
+      (z[1] + (col * 0.0075 - 0.018) + Math.cos(i * 1.7) * 0.0008).toFixed(5)
+    ];
+  };
+  const idx = {};
+
+  const L = ["Parque\tNombre WTG\tFecha de Inspección\tZoomable\tFecha Reporte\tIngreso WTG\tSalida WTG\tStand by\tEquipo\tLatitud\tLongitud\tObservaciones"];
+  const add = (p, w, di, dz, dr, hi, ho, sb, eq, ob) => {
+    idx[p] = (idx[p] || 0);
+    const [la, lo] = coord(p, idx[p]++);
+    L.push([p, w, dm(di), dz == null ? "" : dm(dz), dr == null ? "" : dm(dr),
+            hi, ho, sb, eq, la, lo, ob].join("\t"));
+  };
 
   // Sitio cerrado, reporte dentro del plazo
   for (let i = 1; i <= 8; i++) add("PE Norte", "WTG " + i, 46 - i, 34, 22, "09:2" + (i % 6), "10:1" + (i % 6), "0:00", "Equipo 1", "");
@@ -3629,7 +3654,7 @@ $("#btnDemo").onclick = () => {
   add("PE Sur",   "WTG 1",  8, null, null, "09:00", "09:45", "0:00", "Equipo 1", "SE CANCELO INSPECCION POR PROBLEMAS EN ELEVADOR");
   add("PE Sur",   "WTG 2",  7, null, null, "10:30", "11:20", "3:00", "Equipo 1", "STANDBY EN MAQUINA POR BAJO VIENTO PARA BLOQUEO HIDRAULICO");
   add("PE Sur",   "WTG 3",  3, null, null, "08:45", "09:30", "0:00", "Equipo 1", "");
-  L.push(["TOTAL", "", "", "", "", "", "", "", "", ""].join("\t"));
+  L.push(["TOTAL", "", "", "", "", "", "", "", "", "", "", ""].join("\t"));
 
   ta.value = L.join("\n");
   cargar(ta.value);
@@ -3781,11 +3806,11 @@ document.addEventListener("keydown", e => {
    posiciones: un mapa con turbinas donde no están es peor que no tenerlo.
    ═══════════════════════════════════════════════════════════════════ */
 
+/** Devuelve un motivo si no se pudo traspasar, o null si salió bien. Nunca
+    bloquea: el mapa sabe mostrar un parque de muestra y es mejor llegar allí
+    que quedarse con un aviso. */
 function traspasarAlMapa() {
-  if (!ESTADO) {
-    alert("Primero carga los datos de inspección.");
-    return false;
-  }
+  if (!ESTADO) return "sin-datos";
   const { filas, met, opt } = ESTADO;
   const H = hoy();
   const porParque = new Map();
@@ -3811,26 +3836,21 @@ function traspasarAlMapa() {
     .map(p => ({ nombre: p.nombre, turbinas: [...p.mapa.values()] }))
     .filter(p => p.turbinas.length);
 
-  if (!parques.length) {
-    alert("La planilla no trae latitud y longitud por turbina.\n\n" +
-          "Mapea esas dos columnas arriba y vuelve a intentar. Sin coordenadas reales " +
-          "el mapa mostraría turbinas donde no están, que es peor que no tenerlo.\n\n" +
-          "Se abrirá un parque de muestra.");
-    return false;
-  }
+  if (!parques.length) return "sin-coordenadas";
 
   try {
     localStorage.setItem("tablero-mapa3d", JSON.stringify({ sla: opt.sla, parques }));
-    return true;
+    return null;
   } catch (e) {
-    alert("No se pudo guardar el traspaso: " + e.message);
-    return false;
+    return "sin-espacio";
   }
 }
 
 $("#btnMapa3d").onclick = () => {
-  traspasarAlMapa();
-  location.href = "./mapa-3d.html";
+  const motivo = traspasarAlMapa();
+  // El motivo viaja en la dirección para que el mapa lo explique allí, en vez
+  // de frenar al usuario con un aviso antes de dejarlo ver nada.
+  location.href = "./mapa-3d.html" + (motivo ? "?aviso=" + motivo : "");
 };
 
 /* ── Arranque ────────────────────────────────────────────────── */

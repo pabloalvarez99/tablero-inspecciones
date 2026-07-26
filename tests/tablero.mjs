@@ -1,0 +1,365 @@
+import fs from "node:fs";
+
+const HTML = fs.readFileSync("C:/Users/Administrator/Desktop/tablero-iner/index.html", "utf8");
+const m = HTML.match(/<script>([\s\S]*)<\/script>/);
+if (!m) { console.error("no se encontró el <script>"); process.exit(1); }
+let src = m[1];
+
+/* ── DOM mínimo pero real ─────────────────────────────── */
+class El {
+  constructor(id) {
+    this.id = id; this.innerHTML = ""; this.value = ""; this.checked = false;
+    this.textContent = ""; this.className = ""; this.onclick = null; this.onchange = null;
+    this.dataset = {}; this.style = {}; this.files = [];
+    this._cls = new Set();
+    this.classList = {
+      add: (...c) => c.forEach(x => this._cls.add(x)),
+      remove: (...c) => c.forEach(x => this._cls.delete(x)),
+      contains: c => this._cls.has(c),
+      toggle: c => this._cls.has(c) ? this._cls.delete(c) : this._cls.add(c),
+    };
+  }
+  addEventListener() {} removeEventListener() {} click() {} appendChild() {}
+  closest() { return null; }
+  querySelector(s) { return document.querySelector(this.id + " " + s); }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0 }; }
+  querySelectorAll() { return []; }
+  focus() {} scrollIntoView() {}
+  setAttribute(k, v) { this[k] = v; } getAttribute(k) { return this[k] ?? null; }
+  removeAttribute(k) { delete this[k]; }
+  // El canvas del parque no se ejercita aquí: solo debe no romper la carga.
+  get clientWidth() { return 0; } get clientHeight() { return 0; }
+  getContext() { return null; }
+}
+const REG = new Map();
+const document = {
+  querySelector(s) { if (!REG.has(s)) REG.set(s, new El(s)); return REG.get(s); },
+  querySelectorAll() { return []; },
+  createElement() { return new El("tmp"); },
+  addEventListener() {},
+  documentElement: new El("html"),
+  hidden: false,
+};
+const getComputedStyle = () => ({ getPropertyValue: () => "#000000" });
+const localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+const navigator = { clipboard: { writeText: async () => {} } };
+const URL = { createObjectURL: () => "blob:x", revokeObjectURL: () => {} };
+class Blob { constructor(a) { this.parts = a; } }
+const window = {};
+const matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+const requestAnimationFrame = fn => setTimeout(fn, 0);
+const location = { search: "", href: "file:///test" };
+const FUENTES_STUB = [];
+const fetch = async () => ({ ok: false, status: 0, json: async () => ({}) });
+const print = () => {};
+const clearTimeout_ = clearTimeout;
+const cancelAnimationFrame = () => {};
+const addEventListener = () => {};
+const innerWidth = 1280;
+const performance = { now: () => 0 };
+const setTimeout_ = setTimeout;
+
+src += `
+globalThis.__T = {
+  parseDelimited, sniffDelim, autoMap, construir, validar, metricas,
+  parseFecha, parseDur, clasificar, minutosDelTexto, normWtg, informe, tabla, huellaDe,
+  demo: () => { document.querySelector("#btnDemo").onclick(); return document.querySelector("#raw").value; },
+  setEstado: e => { ESTADO = e; },
+  CAMPOS
+};`;
+
+const run = new Function("document", "localStorage", "navigator", "URL", "Blob", "window",
+                         "matchMedia", "requestAnimationFrame", "location",
+                         "cancelAnimationFrame", "addEventListener", "innerWidth",
+                         "getComputedStyle", src);
+try { run(document, localStorage, navigator, URL, Blob, window, matchMedia, requestAnimationFrame,
+          location, cancelAnimationFrame, addEventListener, innerWidth, getComputedStyle); }
+catch (e) { console.error("FALLO AL CARGAR EL SCRIPT:\n", e); process.exit(1); }
+
+const T = globalThis.__T;
+console.log("script cargado sin errores\n");
+
+/* ── Pruebas unitarias ────────────────────────────────── */
+let ok = 0, fail = 0;
+const eq = (nombre, real, esperado) => {
+  const a = JSON.stringify(real), b = JSON.stringify(esperado);
+  if (a === b) { ok++; console.log(`  ok   ${nombre}`); }
+  else { fail++; console.log(`  FALLA ${nombre}\n        esperado ${b}\n        real     ${a}`); }
+};
+
+console.log("— fechas —");
+const f1 = T.parseFecha("8/6/2026", true);
+eq("8/6/2026 día primero", [f1.getDate(), f1.getMonth() + 1, f1.getFullYear()], [8, 6, 2026]);
+const f2 = T.parseFecha("25-06-2026", true);
+eq("25-06-2026", [f2.getDate(), f2.getMonth() + 1, f2.getFullYear()], [25, 6, 2026]);
+const f3 = T.parseFecha("2026-07-14", true);
+eq("ISO 2026-07-14", [f3.getDate(), f3.getMonth() + 1, f3.getFullYear()], [14, 7, 2026]);
+const f4 = T.parseFecha("14/07/2026", false);   // mes primero, pero 14 > 12 → autocorrige
+eq("14/07/2026 autocorregida", [f4.getDate(), f4.getMonth() + 1], [14, 7]);
+eq("basura", T.parseFecha("no es fecha", true), null);
+eq("vacío", T.parseFecha("", true), null);
+
+console.log("— duraciones —");
+eq("31:05:00 → min", T.parseDur("31:05:00"), 1865);
+eq("43:29:00 → min", T.parseDur("43:29:00"), 2609);
+eq("0:00", T.parseDur("0:00"), 0);
+eq("vacío", T.parseDur(""), 0);
+
+console.log("— clasificador de standby —");
+const c = t => T.clasificar(t).cod;
+eq("viento alto", c("STANDBY POR VIENTO ALTO"), "VIENTO_ALTO");
+eq("bajo viento antes que viento", c("STANDBY EN MAQUINA POR BAJO VIENTO PARA BLOQUEO HIDRAULICO"), "VIENTO_BAJO");
+eq("niebla", c("Niebla sin STOP"), "NIEBLA");
+eq("tormenta antes que viento", c("09:00HS A 11:30HS STANBY POR VIENTO-TORMENTA ELECTRICA"), "TORMENTA_ELECTRICA");
+eq("gwo", c("STANDBY POR RENOVACION GWO"), "CAPACITACION_GWO");
+eq("curso", c("CURSO MANEJO DEFENSIVO GRAL. RODRIGUEZ"), "CAPACITACION_OTRA");
+eq("elevador", c("SE CANCELO INSPECCION EN WTG 17 POR PROBLEMAS EN ELEVADOR"), "ELEVADOR");
+eq("cliente", c("STANDBY POR CLIENTE"), "CLIENTE");
+eq("desconocido", c("esperando confirmacion de la sala"), "OTRO");
+eq("vacío", T.clasificar(""), null);
+
+console.log("— minutos desde el texto —");
+eq("09:00HS A 11:30HS", T.minutosDelTexto("09:00HS A 11:30HS STANBY POR VIENTO"), 150);
+eq("09:40HS A 13:00HS", T.minutosDelTexto("09:40HS A 13:00HS STANDBY EN MAQUINA"), 200);
+eq("08HS A 11HS sin minutos", T.minutosDelTexto("STANDBY POR VIENTO 08HS A 11HS"), 0);
+eq("sin rango", T.minutosDelTexto("Elevador en reparación"), 0);
+
+console.log("— normalización de turbina —");
+eq("WTG 6", T.normWtg("WTG 6"), "WTG-06");
+eq("6", T.normWtg("6"), "WTG-06");
+eq("WTG-06", T.normWtg("WTG-06"), "WTG-06");
+eq("wtg 17", T.normWtg("wtg 17"), "WTG-17");
+
+console.log("— mapeo automático con encabezados reales —");
+const H = ["row_id","Parque","WTG","Fecha de Inspección","Zoomable","Cumple a 7 día","Cumple a 14 dias"];
+const mp = T.autoMap(H);
+eq("parque", mp.parque, 1);
+eq("wtg", mp.wtg, 2);
+eq("fecha", mp.fecha, 3);
+eq("zoomable", mp.zoomable, 4);
+
+const H2 = ["Día","Mes","Año","Parque Eólico","Llegada subestación","Nombre WTG","Pala Inspeccionada","Stand by","Observaciones"];
+const mp2 = T.autoMap(H2);
+eq("parque eólico", mp2.parque, 3);
+eq("nombre wtg", mp2.wtg, 5);
+eq("día suelto", mp2.dia, 0);
+eq("mes suelto", mp2.mes, 1);
+eq("año suelto", mp2.anio, 2);
+eq("stand by", mp2.standby, 7);
+eq("observaciones", mp2.obs, 8);
+eq("palas", mp2.palas, 6);
+
+console.log("— doble conteo: el bug real de la planilla —");
+const tsvDup = [
+  "Parque\tWTG\tFecha de Inspección\tZoomable",
+  "PE Genoveva1\t1\t08/06/2026\t16/07/2026",
+  "PE Genoveva1\t2\t08/06/2026\t16/07/2026",
+  "PE San Luis\t1\t14/07/2026\t21/07/2026",
+  "PE San Luis\t2\t15/07/2026\t21/07/2026",
+  "PE San Luis\t1\t14/07/2026\t21/07/2026",   // repetida, como en la planilla
+  "TOTAL\t\t\t"                                // fila resumen intrusa
+].join("\n");
+const g = T.parseDelimited(tsvDup, "\t");
+const opt = { dayFirst: true, sla: 14, warn: 4, excluirResumen: true, standbyDia: true };
+const b = T.construir(g.slice(1), g[0], T.autoMap(g[0]), opt);
+const errs = T.validar(b.filas, b.excluidas, b.ambiguas, opt);
+const met = T.metricas(b.filas, opt);
+eq("suma ingenua de filas", b.filas.length, 5);
+eq("turbinas únicas (correcto)", met.totWtg, 4);
+eq("duplicado detectado", errs.filter(e => e.cod === "DUPLICADO").length, 1);
+eq("fila resumen detectada", errs.filter(e => e.cod === "FILA_RESUMEN").length, 1);
+eq("parques", met.resumen.length, 2);
+
+console.log("— datos de ejemplo completos —");
+const tsv = T.demo();
+const gg = T.parseDelimited(tsv, T.sniffDelim(tsv));
+const bb = T.construir(gg.slice(1), gg[0], T.autoMap(gg[0]), opt);
+const ee = T.validar(bb.filas, bb.excluidas, bb.ambiguas, opt);
+const mm = T.metricas(bb.filas, opt);
+
+console.log(`    ${bb.filas.length} filas · ${mm.totWtg} turbinas · ${mm.totZoom} en Zoomable · ${mm.totPend} pendientes`);
+console.log(`    hallazgos: ${ee.filter(x=>x.sev==="bad").length} errores, ${ee.filter(x=>x.sev==="warn").length} avisos, ${ee.filter(x=>x.sev==="info").length} info`);
+console.log(`    tipos: ${[...new Set(ee.map(x=>x.cod))].join(", ")}`);
+console.log(`    buckets: ${mm.buckets.map(x=>x.etq+"="+x.wtg.length).join(" · ")}`);
+console.log(`    causas: ${mm.listaCausas.map(x=>x.cod+"="+Math.round(x.min)+"m").join(" · ")}`);
+console.log(`    relojes:`);
+for (const r of mm.resumen) {
+  console.log(`      ${r.parque.padEnd(14)} A=${String(r.relojA ?? "—").padStart(3)}d  peor=${String(r.relojAmax ?? "—").padStart(3)}d  B=${r.relojB ?? (r.relojBCorriendo != null ? r.relojBCorriendo + "d corriendo" : "—")}`);
+}
+
+eq("detecta el duplicado plantado", ee.filter(x => x.cod === "DUPLICADO").length >= 1, true);
+eq("detecta fechas invertidas", ee.filter(x => x.cod === "FECHAS_INVERTIDAS").length >= 1, true);
+eq("detecta standby sin causa", ee.filter(x => x.cod === "STANDBY_SIN_CAUSA").length >= 1, true);
+eq("detecta fila resumen", ee.filter(x => x.cod === "FILA_RESUMEN").length >= 1, true);
+eq("hay pendientes", mm.totPend > 0, true);
+eq("reloj B de PE Cordillera excede el SLA", mm.resumen.find(r => r.parque === "PE Cordillera").relojB > 14, true);
+eq("reloj B de PE Norte dentro del SLA", mm.resumen.find(r => r.parque === "PE Norte").relojB <= 14, true);
+eq("suma de buckets = pendientes con fecha", mm.buckets.reduce((s, x) => s + x.wtg.length, 0), mm.totPend);
+
+console.log("— lote de subida: la campaña no es latencia —");
+// 3 turbinas inspeccionadas en 20 días, todas subidas el mismo día, 5 días después
+// de la última. Latencia real = 5. Lectura ingenua de la turbina 1 = 25.
+const tsvLote = [
+  "Parque\tWTG\tFecha de Inspección\tZoomable",
+  "PE Lote\t1\t01/06/2026\t26/06/2026",
+  "PE Lote\t2\t10/06/2026\t26/06/2026",
+  "PE Lote\t3\t21/06/2026\t26/06/2026"
+].join("\n");
+const gl = T.parseDelimited(tsvLote, "\t");
+const bl = T.construir(gl.slice(1), gl[0], T.autoMap(gl[0]), opt);
+const ml = T.metricas(bl.filas, opt);
+eq("un solo lote", ml.lotes.length, 1);
+eq("3 turbinas en el lote", ml.lotes[0].n, 3);
+eq("campaña de 20 días", ml.lotes[0].campana, 20);
+eq("latencia real 5 días", ml.lotes[0].latencia, 5);
+eq("lectura ingenua peor caso 25 días", ml.resumen[0].relojAmax, 25);
+eq("latencia por lote del parque 5", ml.resumen[0].latLote, 5);
+
+console.log("— reinspección: misma turbina, dos fechas —");
+const tsvRe = [
+  "Parque\tWTG\tFecha de Inspección\tZoomable",
+  "PE Re\t1\t01/06/2026\t10/06/2026",
+  "PE Re\t2\t02/06/2026\t10/06/2026",
+  "PE Re\t1\t05/06/2026\t10/06/2026",   // reinspección de la turbina 1
+  "PE Re\t3\t03/06/2026\t10/06/2026"
+].join("\n");
+const gr = T.parseDelimited(tsvRe, "\t");
+const br = T.construir(gr.slice(1), gr[0], T.autoMap(gr[0]), opt);
+const mr = T.metricas(br.filas, opt);
+eq("3 turbinas únicas", mr.totWtg, 3);
+eq("1 reinspección", mr.reinspecciones, 1);
+eq("4 vuelos reales", mr.vuelos, 4);
+eq("reinspección atribuida al parque", mr.resumen[0].reinsp, 1);
+
+console.log("— standby por jornada frente a suma cruda —");
+const tsvSb = [
+  "Parque\tWTG\tFecha de Inspección\tStand by\tObservaciones",
+  "PE Sb\t1\t20/07/2026\t4:25\tNiebla",
+  "PE Sb\t2\t20/07/2026\t4:25\tNiebla",
+  "PE Sb\t3\t20/07/2026\t4:25\tNiebla"
+].join("\n");
+const gs = T.parseDelimited(tsvSb, "\t");
+const bs = T.construir(gs.slice(1), gs[0], T.autoMap(gs[0]), opt);
+const ms = T.metricas(bs.filas, opt);
+const es = T.validar(bs.filas, bs.excluidas, bs.ambiguas, opt);
+eq("suma cruda triplica", Math.round(ms.sbCrudo), 795);   // 4:25 × 3 = 13:15
+eq("suma por jornada", Math.round(ms.sbPorDia), 265);     // 4:25
+eq("total usa la jornada", Math.round(ms.totStandby), 265);
+eq("standby repetido detectado", es.filter(x => x.cod === "STANDBY_REPETIDO").length, 1);
+
+console.log("— duración derivada de ingreso y salida —");
+const tsvD = [
+  "Parque\tWTG\tFecha de Inspección\tIngreso WTG\tSalida WTG",
+  "PE Dur\t1\t20/07/2026\t09:23\t10:13",
+  "PE Dur\t2\t20/07/2026\t10:18\t11:32",
+  "PE Dur\t3\t20/07/2026\t11:39\t12:27"
+].join("\n");
+const gd = T.parseDelimited(tsvD, "\t");
+const bd = T.construir(gd.slice(1), gd[0], T.autoMap(gd[0]), opt);
+const mdur = T.metricas(bd.filas, opt);
+eq("tres duraciones medidas", mdur.durN, 3);
+eq("mediana 50 min", mdur.durMediana, 50);   // 50, 74, 48 → mediana 50
+
+console.log("— grafías de parque y filas de resumen escondidas —");
+const tsvG = [
+  "row_id\tParque\tWTG\tFecha de Inspección\tZoomable",
+  "g1\tPE Beta\t1\t01/06/2026\t10/06/2026",
+  "g2\tpe beta\t2\t02/06/2026\t10/06/2026",     // misma clave, otra grafía
+  "g3\tPE  Beta\t3\t03/06/2026\t10/06/2026",    // espacio doble
+  "g4\tPE Gama1\t1\t04/06/2026\t10/06/2026",
+  "g5\tPE Gama2\t1\t05/06/2026\t10/06/2026",    // dígito distinto: NO se funde
+  "TOTAL\t\t\t\t"                               // etiqueta fuera de la columna Parque
+].join("\n");
+const gg2 = T.parseDelimited(tsvG, "\t");
+const bg = T.construir(gg2.slice(1), gg2[0], T.autoMap(gg2[0]), opt);
+const eg = T.validar(bg.filas, bg.excluidas, bg.ambiguas, opt);
+const mg = T.metricas(bg.filas, opt);
+eq("tres parques, no cinco", mg.resumen.length, 3);
+eq("Beta unificado con 3 turbinas", mg.resumen.find(r => /beta/i.test(r.parque)).total, 3);
+eq("Gama1 y Gama2 siguen separados", mg.resumen.filter(r => /gama/i.test(r.parque)).length, 2);
+eq("avisa de las grafías", eg.filter(e => e.cod === "PARQUE_MULTIPLE_GRAFIA").length, 1);
+eq("detecta TOTAL fuera de la columna mapeada", eg.filter(e => e.cod === "FILA_RESUMEN").length, 1);
+
+console.log("— proyección —");
+eq("hay calendario de vencimientos", ml2().calendario.length > 0, true);
+function ml2() {
+  const tsvP = [
+    "Parque\tWTG\tFecha de Inspección\tIngreso WTG\tSalida WTG\tObservaciones",
+    "PE Proy\t1\t" + fechaHace(20) + "\t09:00\t11:00\t",
+    "PE Proy\t2\t" + fechaHace(18) + "\t09:00\t10:50\t",
+    "PE Proy\t3\t" + fechaHace(16) + "\t09:00\t10:40\t",
+    "PE Proy\t4\t" + fechaHace(6)  + "\t09:00\t09:50\tSTANDBY POR RENOVACION GWO",
+    "PE Proy\t5\t" + fechaHace(4)  + "\t09:00\t09:45\t",
+    "PE Proy\t6\t" + fechaHace(2)  + "\t09:00\t09:40\t"
+  ].join("\n");
+  const g3 = T.parseDelimited(tsvP, "\t");
+  const b3 = T.construir(g3.slice(1), g3[0], T.autoMap(g3[0]), opt);
+  return T.metricas(b3.filas, opt);
+}
+function fechaHace(n) {
+  const d = new Date(Date.now() - n * 86400000);
+  return `${String(d.getDate()).padStart(2,"0")}/${String(d.getMonth()+1).padStart(2,"0")}/${d.getFullYear()}`;
+}
+const mproy = ml2();
+eq("curva de aprendizaje calculada", mproy.curva !== null, true);
+eq("la curva detecta mejora", mproy.curva.cambio < 0, true);
+eq("primera mitad más lenta", mproy.curva.primera > mproy.curva.segunda, true);
+eq("reparto del tiempo tiene filas", mproy.reparto.length > 0, true);
+eq("aísla el standby planificable", mproy.reparto.some(r => r.etq === "Standby planificable"), true);
+
+console.log("— dos fuentes: externa e interna no se funden —");
+// Misma turbina, mismo día, inspeccionada por fuera y por dentro: es trabajo
+// distinto y debe contar dos veces, no una.
+function fuente(tsv, tipo) {
+  const g = T.parseDelimited(tsv, "\t");
+  const b = T.construir(g.slice(1), g[0], T.autoMap(g[0]), opt);
+  for (const x of b.filas) { if (tipo) { x.tipo = tipo; x.clave += "#" + tipo; } }
+  return b;
+}
+const cab = "Parque\tWTG\tFecha de Inspección\tZoomable";
+const fe = fuente([cab, "PE Mixto\t1\t01/06/2026\t10/06/2026",
+                        "PE Mixto\t2\t02/06/2026\t10/06/2026"].join("\n"), "externa");
+const fi = fuente([cab, "PE Mixto\t1\t01/06/2026\t",
+                        "PE Mixto\t3\t03/06/2026\t"].join("\n"), "interna");
+const todas = fe.filas.concat(fi.filas);
+const mmix = T.metricas(todas, opt);
+const emix = T.validar(todas, [], 0, opt);
+eq("dos campañas del mismo parque", mmix.resumen.length, 2);
+eq("cuatro turbinas en total, no tres", mmix.totWtg, 4);
+eq("la externa tiene 2 subidas", mmix.resumen.find(r => r.tipo === "externa").zoom, 2);
+eq("la interna tiene 2 pendientes", mmix.resumen.find(r => r.tipo === "interna").pend, 2);
+eq("no lo marca como duplicado", emix.filter(e => e.cod === "DUPLICADO").length, 0);
+
+// Sin etiquetar el tipo, sí se funden: es el comportamiento correcto para una
+// sola fuente y la razón por la que la etiqueta existe.
+const sinTipo = fuente([cab, "PE Mixto\t1\t01/06/2026\t10/06/2026"].join("\n"), "")
+  .filas.concat(fuente([cab, "PE Mixto\t1\t01/06/2026\t"].join("\n"), "").filas);
+eq("sin tipo se detecta como duplicado", T.validar(sinTipo, [], 0, opt).filter(e => e.cod === "DUPLICADO").length, 1);
+
+console.log("— techo de filas en las tablas —");
+// Un truncado silencioso se leería como "esto es todo lo que hay".
+const muchas = Array.from({ length: 500 }, (_, i) => [i, "x"]);
+const htmlCorto = T.tabla([{ t: "a" }, { t: "b" }], muchas);
+eq("recorta a 200 filas", (htmlCorto.match(/<tr/g) || []).length, 202);  // 200 + encabezado + aviso
+eq("declara cuánto recortó", /Se muestran 200 de 500 filas/.test(htmlCorto), true);
+const htmlCompleto = T.tabla([{ t: "a" }, { t: "b" }], muchas.slice(0, 10));
+eq("no recorta si cabe", /Se muestran/.test(htmlCompleto), false);
+
+console.log("— huella de encabezados —");
+eq("misma cabecera, misma huella",
+   T.huellaDe(["Parque", "WTG"]), T.huellaDe(["parque", "wtg"]));
+eq("distinta cabecera, distinta huella",
+   T.huellaDe(["Parque", "WTG"]) === T.huellaDe(["Parque", "Turbina"]), false);
+eq("el orden importa",
+   T.huellaDe(["A", "B"]) === T.huellaDe(["B", "A"]), false);
+
+console.log("— informe en markdown —");
+T.setEstado({ filas: bb.filas, errs: ee, met: mm, opt });
+const md = T.informe();
+eq("tiene encabezado", md.startsWith("# Auditoría"), true);
+eq("tiene tabla de avance", md.includes("## Avance por parque"), true);
+eq("tiene separación de relojes", md.includes("## Separación de relojes"), true);
+eq("longitud razonable", md.length > 800, true);
+
+console.log(`\n${ok} pruebas ok, ${fail} fallas`);
+process.exit(fail ? 1 : 0);

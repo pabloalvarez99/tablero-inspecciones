@@ -18,7 +18,7 @@
       ]
     },
     {
-      "source": "/(.*)",
+      "source": "/:ruta((?!mapa-3d\\.html).*)",
       "headers": [
         {
           "key": "Content-Security-Policy",
